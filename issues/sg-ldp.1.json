@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T08:54:51Z",
+  "description": "Update AGENTS.md and README.md: one concern per ticket/worktree/PR, push branch and open PR then stop, never merge locally or push main, user merges on GitHub, unrelated work such as observability gets its own PR, every PR description has a Mermaid diagram. Keep AGENTS.md under 100 lines.",
+  "id": "sg-ldp.1",
+  "labels": [],
+  "parent": "sg-ldp",
+  "priority": 2,
+  "status": "open",
+  "title": "Bake in small no-auto-merge PR workflow",
+  "type": "task",
+  "updated_at": "2026-11-28T08:54:51Z"
+}
