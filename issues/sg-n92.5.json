@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-n92.4"
+  ],
   "blocks": [],
   "created": "2026-11-28T08:01:22Z",
   "description": "lefthook.yml with format/credo/test before push; TDD tests; verify mix ci and hook pass.",

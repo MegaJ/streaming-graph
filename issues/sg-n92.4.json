@@ -3,7 +3,9 @@
   "blocked_by": [
     "sg-n92.1"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-n92.5"
+  ],
   "created": "2026-11-28T08:01:22Z",
   "description": "PromEx config plus Grafana/Loki/Tempo/Prometheus via Docker with per-worktree project and conflict-free host ports.",
   "id": "sg-n92.4",
