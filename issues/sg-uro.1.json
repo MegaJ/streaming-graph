@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "sg-uro.4"
+  ],
   "created": "2026-11-28T08:32:06Z",
   "description": "Own lib/streaming_graph/node_id.ex and test/streaming_graph/node_id_encoding_test.exs. Implement from_values/1 with canonical encoding from architecture 4.1 and SHA-256 first 16 bytes. Tags: 0 null, 1 false, 2 true, 3 integer, 4 big_integer, 5 float, 6 string, 7 list, 8 map. Counts and string lengths are 4-byte unsigned big-endian except the argument count (1 byte, 1..16). Map keys must be strings; sort entries by encoded key bytes. Unit tests: determinism, argument order, type sensitivity (1, 1.0, \"1\"), map key order independence, 16-argument limit, big integers. No string form.",
   "id": "sg-uro.1",

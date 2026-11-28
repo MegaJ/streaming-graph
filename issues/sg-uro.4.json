@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-uro.1"
+  ],
   "blocks": [],
   "created": "2026-11-28T08:32:06Z",
   "description": "After T1, T2, and T3 land. Own lib/streaming_graph/node_id.ex delegations and test/streaming_graph/node_id_properties_test.exs. Add to_string/1 and parse/1 delegations to StreamingGraph.NodeId.StringForm with typespecs. Use StreamingGraph.Testing.NodeIdGenerators.values/0 for StreamData properties covering determinism, argument-order sensitivity, type sensitivity, map-key order independence, 16-argument limit, and to_string/parse round trips.",
