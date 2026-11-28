@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T09:16:43Z",
   "created": "2026-11-28T09:03:07Z",
   "description": "Add GitHub Actions CI for this repo.\n\nAcceptance criteria:\n- Add `.github/workflows/ci.yml` triggered on `pull_request` and pushes to `main`.\n- Use `erlef/setup-beam` with the documented Elixir/OTP versions and cache `deps`/`_build`.\n- Install deps with `mix deps.get`, then run the same full gate as local `mix ci`: compile with warnings as errors, format check, tests, strict Credo (including Jump checks), ExDNA, and Reach.\n- Keep Dialyzer out; Ash and persistence are not part of this ticket.\n- Use `pnpm` only if the workflow needs lefthook; never `npm`/`npx`.\n- The workflow must be green on a clean checkout and produce a status check suitable for branch protection.\n- No deployment, publishing, or GitHub merge automation.\n\n```mermaid\ngraph LR\n  pr[PR or push to main] --\u003e ci[GitHub Actions CI]\n  ci --\u003e beam[setup-beam + deps cache]\n  beam --\u003e gate[mix ci gate]\n  gate --\u003e status[Required status check]\n```",
   "id": "sg-qcp",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Add GitHub Actions CI",
   "type": "task",
-  "updated_at": "2026-11-28T09:13:49Z"
+  "updated_at": "2026-11-28T09:16:43Z"
 }
