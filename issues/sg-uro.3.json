@@ -4,14 +4,15 @@
   "blocks": [
     "sg-uro.4"
   ],
+  "closed_at": "2026-11-28T08:37:20Z",
   "created": "2026-11-28T08:32:06Z",
   "description": "Own test/support/node_id_generators.ex and test/support/node_id_generators_test.exs, plus the elixirc_paths/1 change in mix.exs needed to compile test/support in the test env. Define StreamingGraph.Testing.NodeIdGenerators.values/0 as a StreamData stream of lists containing 1..16 supported values: nil, booleans, integers including big integers, floats, UTF-8 strings, lists, and maps with string keys. Add property tests proving length bounds and supported value types. Do not depend on NodeId implementation.",
   "id": "sg-uro.3",
   "labels": [],
   "parent": "sg-uro",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "M1 StreamData value generators",
   "type": "task",
-  "updated_at": "2026-11-28T08:32:36Z"
+  "updated_at": "2026-11-28T08:37:20Z"
 }
