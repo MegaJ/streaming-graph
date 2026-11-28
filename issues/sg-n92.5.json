@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T08:01:22Z",
+  "description": "lefthook.yml with format/credo/test before push; TDD tests; verify mix ci and hook pass.",
+  "id": "sg-n92.5",
+  "labels": [],
+  "parent": "sg-n92",
+  "priority": 2,
+  "status": "open",
+  "title": "Lefthook pre-push hook and tests",
+  "type": "task",
+  "updated_at": "2026-11-28T08:01:22Z"
+}
