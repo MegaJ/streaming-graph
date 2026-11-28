@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
-    "sg-n92.2"
+    "sg-n92.2",
+    "sg-n92.4"
   ],
   "created": "2026-11-28T08:01:22Z",
   "description": "mix new --sup; deps; vibe_kit minus Dialyzer; jump_credo_checks; MIT license; SOURCES.md.",
