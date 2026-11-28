@@ -1,21 +1,30 @@
 # StreamingGraph
 
-**TODO: Add description**
+A clean-room reimagining of a streaming graph engine on the BEAM: data arrives
+as a stream, nodes are processes, and standing queries fire as soon as a pattern
+completes. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full
+specification and milestone plan. The name "Quine" is deliberately not used.
 
-## Installation
+## Setup
 
-If [available in Hex](https://hex.pm/docs/publish), the package can be installed
-by adding `streaming_graph` to your list of dependencies in `mix.exs`:
-
-```elixir
-def deps do
-  [
-    {:streaming_graph, "~> 0.1.0"}
-  ]
-end
+```bash
+mix deps.get
+pnpm install          # installs lefthook via the prepare script
+bw prime              # required before any agent starts work
+mix ci                # format check, tests, Credo, ExDNA, Reach
 ```
 
-Documentation can be generated with [ExDoc](https://github.com/elixir-lang/ex_doc)
-and published on [HexDocs](https://hexdocs.pm). Once published, the docs can
-be found at <https://hexdocs.pm/streaming_graph>.
+Elixir >= 1.15 and OTP >= 26 are required. JavaScript tooling (only used for
+lefthook) is managed with `pnpm`; do not use `npm` or `npx`.
 
+## Working here
+
+- Work is tracked in `bw`; see [`AGENTS.md`](AGENTS.md) for the short rules.
+- Follow RED → GREEN → REFACTOR and run `mix ci` before pushing.
+- Local observability: `scripts/observability up` / `urls` / `down`
+  ([`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md)).
+
+## License
+
+MIT — see [`LICENSE`](LICENSE). Public design sources are listed in
+[`SOURCES.md`](SOURCES.md).
