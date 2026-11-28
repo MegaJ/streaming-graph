@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "sg-uro.4"
+  ],
   "created": "2026-11-28T08:38:09Z",
   "description": "ObservabilityScriptTest calls scripts/observability env from inside mix test. The script currently spawns mix run, which can wait on the compile lock and time out in fresh worktrees. Derive COMPOSE_PROJECT_NAME and PROMEX_PORT in the shell, and keep the Elixir helpers as the tested contract. Blocked integration sg-uro.4 until this lands.",
   "id": "sg-uro.5",

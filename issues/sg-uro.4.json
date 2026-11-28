@@ -3,7 +3,8 @@
   "blocked_by": [
     "sg-uro.1",
     "sg-uro.2",
-    "sg-uro.3"
+    "sg-uro.3",
+    "sg-uro.5"
   ],
   "blocks": [],
   "created": "2026-11-28T08:32:06Z",
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "M1 integration and property coverage",
   "type": "task",
-  "updated_at": "2026-11-28T08:32:06Z"
+  "updated_at": "2026-11-28T08:38:09Z"
 }
