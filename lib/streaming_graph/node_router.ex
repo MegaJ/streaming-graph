@@ -27,6 +27,27 @@ defmodule StreamingGraph.NodeRouter do
     GenServer.call(node_pid, :get_node_snapshot)
   end
 
+  @doc """
+  Creates an edge by delivering a half-edge to each endpoint.
+
+  Both deliveries go through `send_to_node/2`, so they are tracked for
+  quiescence. There is no cross-node transaction: one endpoint may temporarily
+  hold its half-edge before the other one does.
+  """
+  @spec create_edge(NodeState.node_id(), String.t(), NodeState.node_id()) :: :ok
+  def create_edge(source_id, edge_type, target_id) when is_binary(edge_type) do
+    :ok = send_to_node(source_id, {:add_half_edge, {:outgoing, edge_type, target_id}})
+    :ok = send_to_node(target_id, {:add_half_edge, {:incoming, edge_type, source_id}})
+  end
+
+  @doc "Applies a write batch to one node, returning once every write is applied."
+  @spec apply_write_operations(NodeState.node_id(), [term()]) :: :ok
+  def apply_write_operations(node_id, operations) when is_list(operations) do
+    node_pid = ensure_node_started(node_id)
+    :ok = InFlightCounter.increment()
+    :ok = GenServer.call(node_pid, {:apply_write_operations, operations})
+  end
+
   defp ensure_node_started(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
     case GenServer.whereis(NodeRegistry.via_tuple(node_id)) do
       nil -> start_node(node_id)
