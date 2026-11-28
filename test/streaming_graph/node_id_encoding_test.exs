@@ -10,7 +10,6 @@ defmodule StreamingGraph.NodeIdEncodingTest do
     expected_id = hashed_id(encoded_values)
 
     assert StreamingGraph.NodeId.from_values([nil, false, true, 1, "x"]) == expected_id
-    assert StreamingGraph.NodeId.from_values([nil, false, true, 1, "x"]) == expected_id
     assert byte_size(expected_id) == 16
   end
 
