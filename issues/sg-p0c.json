@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T10:08:00Z",
@@ -7,7 +7,7 @@
   "id": "sg-p0c",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Allow GitHub review comments",
   "type": "task",
   "updated_at": "2026-11-28T10:08:00Z"
