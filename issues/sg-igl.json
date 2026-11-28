@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T10:10:39Z",
+  "description": "Explore a lightweight per-node write-operation history for debugging and future visualization, prompted by review feedback on PR #5.\n\nThis is a design/study ticket, not an M2 implementation ticket. Architecture section 2.2 puts historical/time-travel queries out of MVP. Keep any debug history separate from MVP semantics and out of the current stacked M2 PRs.\n\nQuestions to answer:\n- Should `NodeState` keep a bounded list of applied write operations with sequence numbers?\n- What is retained: operation only, or also source/ingest id and timestamp?\n- How does it interact with idempotence, `:changed`/`:unchanged`, and the brute-force oracle?\n- Is it debug-only, or the seed of a later event-history API?\n\n```mermaid\ngraph LR\n  write[Write operation] --\u003e state[NodeState]\n  write --\u003e history[Bounded operation history]\n  history --\u003e debug[Debug and future visualization]\n```",
+  "id": "sg-igl",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Explore node write history",
+  "type": "task",
+  "updated_at": "2026-11-28T10:10:39Z"
+}
