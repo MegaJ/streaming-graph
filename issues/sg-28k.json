@@ -2,13 +2,14 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T09:36:22Z",
   "created": "2026-11-28T09:13:42Z",
   "description": "M2 from docs/ARCHITECTURE.md section 15: application tree, NodeRouter, Node, write operations, half-edge creation, and in-flight counter. Done when idempotence and permutation property tests pass and get_node_snapshot works.\n\n```mermaid\ngraph LR\n  writes[M2.1 NodeState + WriteOperations] --\u003e processes[M2.2 Application tree + Node processes]\n  processes --\u003e edges[M2.3 Half-edge creation + integration]\n```",
   "id": "sg-28k",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "M2 Node processes and writes",
   "type": "epic",
-  "updated_at": "2026-11-28T09:13:42Z"
+  "updated_at": "2026-11-28T09:36:22Z"
 }
