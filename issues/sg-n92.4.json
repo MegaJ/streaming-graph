@@ -6,14 +6,15 @@
   "blocks": [
     "sg-n92.5"
   ],
+  "closed_at": "2026-11-28T08:11:09Z",
   "created": "2026-11-28T08:01:22Z",
   "description": "PromEx config plus Grafana/Loki/Tempo/Prometheus via Docker with per-worktree project and conflict-free host ports.",
   "id": "sg-n92.4",
   "labels": [],
   "parent": "sg-n92",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Port-safe observability stack",
   "type": "task",
-  "updated_at": "2026-11-28T08:08:22Z"
+  "updated_at": "2026-11-28T08:11:09Z"
 }
