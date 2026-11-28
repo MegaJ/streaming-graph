@@ -5,14 +5,15 @@
     "sg-n92.2",
     "sg-n92.4"
   ],
+  "closed_at": "2026-11-28T08:06:18Z",
   "created": "2026-11-28T08:01:22Z",
   "description": "mix new --sup; deps; vibe_kit minus Dialyzer; jump_credo_checks; MIT license; SOURCES.md.",
   "id": "sg-n92.1",
   "labels": [],
   "parent": "sg-n92",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Mix skeleton and quality stack",
   "type": "task",
-  "updated_at": "2026-11-28T08:01:22Z"
+  "updated_at": "2026-11-28T08:06:18Z"
 }
