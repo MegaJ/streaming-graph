@@ -32,6 +32,32 @@ defmodule StreamingGraph.ObservabilityScriptTest do
 
     assert output =~ "export COMPOSE_PROJECT_NAME=#{project}\n"
     assert output =~ "export PROMEX_PORT=#{port}\n"
+
+    {override_output, 0} =
+      System.cmd("bash", [@script, "env"],
+        env: [
+          {"OBSERVABILITY_WORKTREE_ROOT", root},
+          {"OBSERVABILITY_PROMEX_PORT", "41234"}
+        ]
+      )
+
+    assert override_output =~ "export PROMEX_PORT=41234\n"
+  end
+
+  test "env works without Mix on PATH" do
+    bash = System.find_executable("bash")
+    root = "/worktrees/alpha"
+
+    {output, 0} =
+      System.cmd(bash, [@script, "env"],
+        env: [
+          {"OBSERVABILITY_WORKTREE_ROOT", root},
+          {"PATH", "/usr/bin:/bin"}
+        ]
+      )
+
+    port = StreamingGraph.Observability.metrics_port(root)
+    assert output =~ "export PROMEX_PORT=#{port}\n"
   end
 
   test "compose stack uses dynamic host ports and scrapes the rendered PromEx port" do
