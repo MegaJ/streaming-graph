@@ -3,7 +3,9 @@
   "blocked_by": [
     "sg-n92.2"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-n92.5"
+  ],
   "created": "2026-11-28T08:01:22Z",
   "description": "Custom .opencode skill to tear down dev servers/containers and remove worktrees.",
   "id": "sg-n92.3",
