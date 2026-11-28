@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [
     "sg-n92.2",
@@ -11,7 +11,7 @@
   "labels": [],
   "parent": "sg-n92",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Mix skeleton and quality stack",
   "type": "task",
   "updated_at": "2026-11-28T08:01:22Z"
