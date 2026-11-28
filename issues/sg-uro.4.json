@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [
     "sg-uro.1",
     "sg-uro.2",
@@ -13,8 +13,8 @@
   "labels": [],
   "parent": "sg-uro",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "M1 integration and property coverage",
   "type": "task",
-  "updated_at": "2026-11-28T08:38:09Z"
+  "updated_at": "2026-11-28T08:39:27Z"
 }
