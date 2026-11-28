@@ -43,13 +43,14 @@ duplicate design detail here; follow the links.
 
 ## Landing work
 
-- Commit referencing the ticket, `bw close`, `bw sync`, push the branch, open a
-  PR, then STOP. The user reviews and merges on GitHub; never merge locally and
-  never push `main`.
+- Commit referencing the ticket, `bw close`, `bw sync`, and push the branch or
+  `main` as appropriate. Open a PR when a change needs review, then STOP. The
+  user normally merges on GitHub; agents never merge locally or on GitHub unless
+  explicitly instructed.
 - Every PR description must include a fenced Mermaid diagram. Do not bundle
   unrelated concerns into one PR to save time.
-- Committing, closing, syncing, pushing a branch, and opening a PR need no extra
-  approval. Merging does.
+- Committing, closing, syncing, pushing a branch or `main`, and opening a PR need
+  no extra approval. Merging does.
 
 ## Tests
 
@@ -80,5 +81,5 @@ duplicate design detail here; follow the links.
 ## External actions
 
 Ask before sending email/messages, deploying, or writing to live systems.
-Pushing a branch and opening a PR are expected workflow steps and do not need
-approval. Merging is not: wait for the user.
+Pushing a branch or `main` and opening a PR are expected workflow steps and do
+not need approval. Merging is not: wait for explicit instruction.
