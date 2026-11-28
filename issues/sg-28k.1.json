@@ -4,14 +4,15 @@
   "blocks": [
     "sg-28k.2"
   ],
+  "closed_at": "2026-11-28T09:19:58Z",
   "created": "2026-11-28T09:13:42Z",
   "description": "Own lib/streaming_graph/node_state.ex, lib/streaming_graph/write_operations.ex, test/streaming_graph/node_state_test.exs, and test/streaming_graph/write_operations_property_test.exs. Implement the NodeState struct from architecture section 6 and apply_write_operation/2 for set_property, add_label, and add_half_edge using strings only. All operations idempotent, returning {:changed, new_state} or :unchanged. Add StreamData property tests for permutation and duplication convergence. No process or router code.",
   "id": "sg-28k.1",
   "labels": [],
   "parent": "sg-28k",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "M2 NodeState and write operations",
   "type": "task",
-  "updated_at": "2026-11-28T09:13:49Z"
+  "updated_at": "2026-11-28T09:19:58Z"
 }
