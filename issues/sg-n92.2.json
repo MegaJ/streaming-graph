@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T08:01:22Z",
+  "description": "AGENTS.md waypoint under 100 lines; bw prime/onboard; RED-GREEN-REFACTOR; pnpm/pnpm dlx rule.",
+  "id": "sg-n92.2",
+  "labels": [],
+  "parent": "sg-n92",
+  "priority": 2,
+  "status": "open",
+  "title": "Beadwork and TDD workflow docs",
+  "type": "task",
+  "updated_at": "2026-11-28T08:01:22Z"
+}
