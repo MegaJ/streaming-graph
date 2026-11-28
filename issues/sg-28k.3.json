@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T09:13:42Z",
+  "description": "After M2.2. Add NodeRouter.create_edge/3 and/or write-batch integration needed to send the two half-edge operations from architecture section 6.1, plus integration tests proving edge creation is idempotent under duplicates and random ordering and that get_node_snapshot shows both endpoints. Base this branch on the M2.2 branch and open its PR against that branch until M2.2 is merged into main.",
+  "id": "sg-28k.3",
+  "labels": [],
+  "parent": "sg-28k",
+  "priority": 2,
+  "status": "open",
+  "title": "M2 half-edge creation and integration",
+  "type": "task",
+  "updated_at": "2026-11-28T09:13:42Z"
+}
