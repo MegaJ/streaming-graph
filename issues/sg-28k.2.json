@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [
     "sg-28k.1"
   ],
@@ -12,8 +12,8 @@
   "labels": [],
   "parent": "sg-28k",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "M2 application tree and node processes",
   "type": "task",
-  "updated_at": "2026-11-28T09:13:42Z"
+  "updated_at": "2026-11-28T09:21:07Z"
 }
