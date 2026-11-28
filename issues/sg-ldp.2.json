@@ -2,14 +2,15 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T08:56:41Z",
   "created": "2026-11-28T08:54:51Z",
   "description": "test/streaming_graph/node_id_encoding_test.exs line 13 duplicates line 12. Remove the duplicate assertion only; no production change.",
   "id": "sg-ldp.2",
   "labels": [],
   "parent": "sg-ldp",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Remove duplicate NodeId encoding assertion",
   "type": "task",
-  "updated_at": "2026-11-28T08:54:57Z"
+  "updated_at": "2026-11-28T08:56:41Z"
 }
