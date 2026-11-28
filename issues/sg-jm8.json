@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T10:10:39Z",
+  "description": "Study the public Quine `/api/v2` response shapes as a model for a future read-only graph visualization API for this project.\n\nAcceptance criteria:\n- Use only public API documentation, currently https://quine.io/reference/rest-api/?av=v2, and black-box observation of a locally running Quine instance. Do NOT read or copy source from `github.com/thatdot/quine`.\n- Record that public docs URL in `SOURCES.md`.\n- Document the minimal response shapes our future read-only snapshot/query endpoints should mimic so a generic UI can consume them.\n- Keep this out of MVP scope (`docs/ARCHITECTURE.md` section 2.2); this is a design/study ticket only.\n\n```mermaid\ngraph LR\n  docs[Public /api/v2 docs] --\u003e shapes[Response shapes]\n  blackbox[Black-box Quine run] --\u003e shapes\n  shapes --\u003e design[Our read-only visualization API design]\n```",
+  "id": "sg-jm8",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Study Quine v2 API response shapes",
+  "type": "task",
+  "updated_at": "2026-11-28T10:10:39Z"
+}
