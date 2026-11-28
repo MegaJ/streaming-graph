@@ -32,35 +32,34 @@ worktree_root() {
   fi
 }
 
-evaluate_values() {
-  mix run --no-start --eval '
-    root = System.fetch_env!("OBSERVABILITY_WORKTREE_ROOT")
-    override =
-      case System.get_env("OBSERVABILITY_PROMEX_PORT") do
-        nil -> nil
-        value -> String.to_integer(value)
-      end
-
-    IO.puts("COMPOSE_PROJECT_NAME=#{StreamingGraph.Observability.project_name(root)}")
-    IO.puts("PROMEX_PORT=#{StreamingGraph.Observability.metrics_port(root, override)}")
-  ' | grep -E '^(COMPOSE_PROJECT_NAME|PROMEX_PORT)='
-}
-
 derive_env() {
-  local values project port
-  export OBSERVABILITY_WORKTREE_ROOT="$(worktree_root)"
+  local root digest suffix
 
-  values="$(evaluate_values)"
-  project="$(printf '%s\n' "$values" | sed -n 's/^COMPOSE_PROJECT_NAME=//p')"
-  port="$(printf '%s\n' "$values" | sed -n 's/^PROMEX_PORT=//p')"
+  root="$(worktree_root)"
 
-  if [[ -z "$project" || -z "$port" ]]; then
-    echo "error: could not derive observability values from the Elixir helpers" >&2
+  if command -v sha256sum >/dev/null 2>&1; then
+    digest="$(printf '%s' "$root" | sha256sum | cut -c1-8)"
+  elif command -v shasum >/dev/null 2>&1; then
+    digest="$(printf '%s' "$root" | shasum -a 256 | cut -c1-8)"
+  else
+    echo "error: sha256sum or shasum is required to derive the compose project" >&2
     exit 1
   fi
 
-  COMPOSE_PROJECT_NAME="$project"
-  PROMEX_PORT="$port"
+  COMPOSE_PROJECT_NAME="sg-obs-${digest}"
+
+  if [[ -n "${OBSERVABILITY_PROMEX_PORT:-}" ]]; then
+    PROMEX_PORT="$OBSERVABILITY_PROMEX_PORT"
+  else
+    suffix=$((16#${digest:0:4} % 20000))
+    PROMEX_PORT=$((25000 + suffix))
+  fi
+
+  if [[ ! "$PROMEX_PORT" =~ ^[0-9]+$ ]]; then
+    echo "error: OBSERVABILITY_PROMEX_PORT must be numeric" >&2
+    exit 1
+  fi
+
   export COMPOSE_PROJECT_NAME PROMEX_PORT
 }
 
