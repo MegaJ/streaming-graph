@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T09:26:40Z",
   "created": "2026-11-28T09:16:40Z",
   "description": "Write a Mermaid diagram set that documents the architecture and its pieces so the state of the design is easy to keep in mind.\n\nAcceptance criteria:\n- Add a dedicated doc (suggested: `docs/ARCHITECTURE_DIAGRAMS.md`) containing fenced Mermaid diagrams.\n- Cover: overall system shape, process tree from architecture section 5, data/write flow including half-edge creation from section 6, standing-query message flow from section 8.4 and evaluation from section 8.5, one-shot query pipeline from section 9, Cypher parser/planner pipeline from section 10, ingest/output flow, module map from section 13, and milestone dependency graph from section 15.\n- Keep diagrams tied to `docs/ARCHITECTURE.md`; do not invent new behavior.\n- Clean-room only: use public design sources already recorded in `SOURCES.md`; do not read or fetch Quine source.\n\n```mermaid\ngraph LR\n  spec[ARCHITECTURE.md] --\u003e diagrams[ARCHITECTURE_DIAGRAMS.md]\n  diagrams --\u003e review[Easy visual review]\n```",
   "id": "sg-wpg",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Write architecture Mermaid diagrams",
   "type": "task",
-  "updated_at": "2026-11-28T09:23:15Z"
+  "updated_at": "2026-11-28T09:26:40Z"
 }
