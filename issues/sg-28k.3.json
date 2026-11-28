@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [
     "sg-28k.2"
   ],
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "sg-28k",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "M2 half-edge creation and integration",
   "type": "task",
-  "updated_at": "2026-11-28T09:13:42Z"
+  "updated_at": "2026-11-28T09:31:08Z"
 }
