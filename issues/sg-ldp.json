@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T08:54:51Z",
+  "description": "Fix the review workflow surfaced after M1: small steps, small PRs, user merges on GitHub, and unrelated concerns stay separate.\n\n```mermaid\ngraph LR\n  rules[Workflow rules in AGENTS/README] --\u003e review[Small reviewable PRs]\n  cleanup[Remove duplicate assertion] --\u003e review\n```",
+  "id": "sg-ldp",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Review workflow hygiene",
+  "type": "epic",
+  "updated_at": "2026-11-28T08:54:51Z"
+}
