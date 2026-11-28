@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "$script_dir/.." && pwd)"
+compose_file="$repo_root/observability/docker-compose.yml"
+state_dir="${OBSERVABILITY_STATE_DIR:-/tmp/opencode/observability}"
+
+usage() {
+  cat <<'USAGE'
+Usage: scripts/observability <command>
+
+Commands:
+  up     Start Grafana, Prometheus, Loki, and Tempo with dynamic host ports
+  down   Stop only this worktree's observability containers
+  urls   Print the real localhost URLs for the running stack
+  env    Print shell exports for this worktree
+         eval "$(scripts/observability env)"
+
+Environment overrides:
+  OBSERVABILITY_WORKTREE_ROOT   Root used for the project name hash
+  OBSERVABILITY_PROMEX_PORT     Host port for the BEAM /metrics endpoint
+  OBSERVABILITY_STATE_DIR       Where rendered config files are written
+USAGE
+}
+
+worktree_root() {
+  if [[ -n "${OBSERVABILITY_WORKTREE_ROOT:-}" ]]; then
+    printf '%s\n' "$OBSERVABILITY_WORKTREE_ROOT"
+  else
+    git rev-parse --show-toplevel 2>/dev/null || pwd
+  fi
+}
+
+evaluate_values() {
+  mix run --no-start --eval '
+    root = System.fetch_env!("OBSERVABILITY_WORKTREE_ROOT")
+    override =
+      case System.get_env("OBSERVABILITY_PROMEX_PORT") do
+        nil -> nil
+        value -> String.to_integer(value)
+      end
+
+    IO.puts("COMPOSE_PROJECT_NAME=#{StreamingGraph.Observability.project_name(root)}")
+    IO.puts("PROMEX_PORT=#{StreamingGraph.Observability.metrics_port(root, override)}")
+  ' | grep -E '^(COMPOSE_PROJECT_NAME|PROMEX_PORT)='
+}
+
+derive_env() {
+  local values project port
+  export OBSERVABILITY_WORKTREE_ROOT="$(worktree_root)"
+
+  values="$(evaluate_values)"
+  project="$(printf '%s\n' "$values" | sed -n 's/^COMPOSE_PROJECT_NAME=//p')"
+  port="$(printf '%s\n' "$values" | sed -n 's/^PROMEX_PORT=//p')"
+
+  if [[ -z "$project" || -z "$port" ]]; then
+    echo "error: could not derive observability values from the Elixir helpers" >&2
+    exit 1
+  fi
+
+  COMPOSE_PROJECT_NAME="$project"
+  PROMEX_PORT="$port"
+  export COMPOSE_PROJECT_NAME PROMEX_PORT
+}
+
+require_docker() {
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "error: docker is required for the observability stack" >&2
+    exit 1
+  fi
+  if ! docker compose version >/dev/null 2>&1; then
+    echo "error: docker compose v2 is required" >&2
+    exit 1
+  fi
+}
+
+compose() {
+  docker compose \
+    --project-name "$COMPOSE_PROJECT_NAME" \
+    --file "$compose_file" \
+    "$@"
+}
+
+check_promex_port() {
+  if command -v ss >/dev/null 2>&1 &&
+     ss -ltn 2>/dev/null | grep -q ":${PROMEX_PORT} "; then
+    echo "warning: port ${PROMEX_PORT} is already listening; set OBSERVABILITY_PROMEX_PORT to another value" >&2
+  fi
+}
+
+render_configs() {
+  local rendered_dir rendered_prometheus
+  rendered_dir="$state_dir/$COMPOSE_PROJECT_NAME"
+  rendered_prometheus="$rendered_dir/prometheus.yml"
+  mkdir -p "$rendered_dir"
+
+  OBSERVABILITY_TEMPLATE="$repo_root/observability/prometheus.yml" \
+  OBSERVABILITY_RENDERED_CONFIG="$rendered_prometheus" \
+  mix run --no-start --eval '
+    template = File.read!(System.fetch_env!("OBSERVABILITY_TEMPLATE"))
+    output = System.fetch_env!("OBSERVABILITY_RENDERED_CONFIG")
+    values = %{
+      project_name: System.fetch_env!("COMPOSE_PROJECT_NAME"),
+      metrics_port: String.to_integer(System.fetch_env!("PROMEX_PORT"))
+    }
+
+    File.write!(output, StreamingGraph.Observability.render_prometheus_config(template, values))
+  ' >/dev/null
+
+  RENDERED_PROMETHEUS_CONFIG="$rendered_prometheus"
+  export RENDERED_PROMETHEUS_CONFIG
+}
+
+print_urls() {
+  local entries entry label service container_port scheme endpoint mapped_port
+  entries=(
+    "Grafana|grafana|3000|http"
+    "Prometheus|prometheus|9090|http"
+    "Loki|loki|3100|http"
+    "Tempo|tempo|3200|http"
+    "Tempo OTLP|tempo|4317|grpc"
+  )
+
+  for entry in "${entries[@]}"; do
+    IFS='|' read -r label service container_port scheme <<< "$entry"
+    if endpoint="$(compose port "$service" "$container_port" 2>/dev/null | tail -n 1)" &&
+       [[ -n "$endpoint" ]]; then
+      mapped_port="${endpoint##*:}"
+      mapped_port="${mapped_port%]}"
+      printf '%s: %s://localhost:%s\n' "$label" "$scheme" "$mapped_port"
+    else
+      printf '%s: not running\n' "$label"
+    fi
+  done
+
+  printf 'PromEx metrics: http://localhost:%s/metrics\n' "$PROMEX_PORT"
+}
+
+up() {
+  derive_env
+  require_docker
+  check_promex_port
+  render_configs
+  compose up --detach --remove-orphans
+  printf 'compose project: %s\n' "$COMPOSE_PROJECT_NAME"
+  print_urls
+}
+
+down() {
+  derive_env
+  require_docker
+  compose down --volumes --remove-orphans
+  printf 'stopped compose project: %s\n' "$COMPOSE_PROJECT_NAME"
+}
+
+urls() {
+  derive_env
+  require_docker
+  print_urls
+}
+
+env_exports() {
+  derive_env
+  printf 'export COMPOSE_PROJECT_NAME=%s\n' "$COMPOSE_PROJECT_NAME"
+  printf 'export PROMEX_PORT=%s\n' "$PROMEX_PORT"
+}
+
+case "${1:-help}" in
+  up) up ;;
+  down) down ;;
+  urls) urls ;;
+  env) env_exports ;;
+  help|--help|-h) usage ;;
+  *)
+    usage >&2
+    exit 1
+    ;;
+esac
