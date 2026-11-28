@@ -19,7 +19,8 @@
         {Jump.CredoChecks.TestHasNoAssertions, []},
         {Jump.CredoChecks.TooManyAssertions, [max_assertions: 20]},
         {Jump.CredoChecks.TopLevelAliasImportRequire, []},
-        {Jump.CredoChecks.VacuousTest, []},
+        # Tooling tests intentionally inspect config files, not application code.
+        {Jump.CredoChecks.VacuousTest, files: %{excluded: ["test/hooks/lefthook_test.exs"]}},
         {Jump.CredoChecks.WeakAssertion, []}
       ]
     }

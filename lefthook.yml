@@ -1,0 +1,9 @@
+pre-push:
+  parallel: false
+  commands:
+    format:
+      run: mix format --check-formatted
+    credo:
+      run: mix credo --strict
+    test:
+      run: mix test

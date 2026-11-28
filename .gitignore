@@ -22,3 +22,6 @@ erl_crash.dump
 # Ignore package tarball (built via "mix hex.build").
 streaming_graph-*.tar
 
+# JavaScript dependencies are managed with pnpm (lefthook only for now).
+/node_modules/
+
