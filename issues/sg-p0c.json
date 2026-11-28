@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T10:08:00Z",
+  "description": "Update AGENTS.md and README.md: posting GitHub PR comments/reviews is always allowed and needs no approval. Only merging remains gated by explicit instruction. Keep AGENTS.md under 100 lines.",
+  "id": "sg-p0c",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Allow GitHub review comments",
+  "type": "task",
+  "updated_at": "2026-11-28T10:08:00Z"
+}
