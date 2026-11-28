@@ -20,6 +20,10 @@ lefthook) is managed with `pnpm`; do not use `npm` or `npx`.
 ## Working here
 
 - Work is tracked in `bw`; see [`AGENTS.md`](AGENTS.md) for the short rules.
+- Work in small steps: one ticket, one worktree, one concern, one PR. Unrelated
+  work such as observability gets its own PR.
+- Push the branch and open a PR, then stop. The user merges on GitHub; agents
+  never merge locally or push `main`.
 - Follow RED → GREEN → REFACTOR and run `mix ci` before pushing.
 - Local observability: `scripts/observability up` / `urls` / `down`
   ([`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md)).

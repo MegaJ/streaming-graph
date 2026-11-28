@@ -18,8 +18,8 @@ duplicate design detail here; follow the links.
    plans in context do not survive compaction.
 2. Ask how the change should land if not already specified. Multi-step work:
    epic + children + dependencies (with a Mermaid diagram), one ticket and one
-   worktree per agent. Landing = commit referencing the ticket, `bw close`,
-   `bw sync`. Committing/closing/syncing needs no extra approval.
+   worktree per agent. Keep each change to one concern so it becomes one small
+   PR. Unrelated work (for example observability) gets its own ticket and PR.
 3. Check for a relevant skill before implementing (see Skills below).
 
 ## Development rules
@@ -40,6 +40,16 @@ duplicate design detail here; follow the links.
 - The `pre-push` hook runs formatting, Credo and tests. Never skip it with
   `--no-verify`; fix the failure instead.
 - Use `mix format`; keep `AGENTS.md` under 100 lines.
+
+## Landing work
+
+- Commit referencing the ticket, `bw close`, `bw sync`, push the branch, open a
+  PR, then STOP. The user reviews and merges on GitHub; never merge locally and
+  never push `main`.
+- Every PR description must include a fenced Mermaid diagram. Do not bundle
+  unrelated concerns into one PR to save time.
+- Committing, closing, syncing, pushing a branch, and opening a PR need no extra
+  approval. Merging does.
 
 ## Tests
 
@@ -70,5 +80,5 @@ duplicate design detail here; follow the links.
 ## External actions
 
 Ask before sending email/messages, deploying, or writing to live systems.
-Pushing a branch and opening a merge request are expected workflow steps and
-do not need approval; every MR description must include a Mermaid diagram.
+Pushing a branch and opening a PR are expected workflow steps and do not need
+approval. Merging is not: wait for the user.
