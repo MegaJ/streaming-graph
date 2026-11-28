@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-n92.2"
+  ],
   "blocks": [],
   "created": "2026-11-28T08:01:22Z",
   "description": "Custom .opencode skill to tear down dev servers/containers and remove worktrees.",
