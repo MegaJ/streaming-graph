@@ -1,0 +1,17 @@
+defmodule StreamingGraph.NodeRegistry do
+  @moduledoc """
+  Registry that maps each canonical node id to exactly one node process.
+  """
+
+  alias StreamingGraph.NodeState
+
+  @doc "Returns the child specification for the unique-keyed registry."
+  @spec child_spec(keyword()) :: map()
+  def child_spec(options \\ []) do
+    Registry.child_spec(Keyword.merge([keys: :unique, name: __MODULE__], options))
+  end
+
+  @doc "Returns the via tuple used to register and address a node process."
+  @spec via_tuple(NodeState.node_id()) :: {:via, Registry, {__MODULE__, NodeState.node_id()}}
+  def via_tuple(node_id), do: {:via, Registry, {__MODULE__, node_id}}
+end

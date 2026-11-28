@@ -1,0 +1,62 @@
+defmodule StreamingGraph.NodeTest do
+  use ExUnit.Case, async: false
+
+  alias StreamingGraph.InFlightCounter
+  alias StreamingGraph.Node
+  alias StreamingGraph.NodeId
+  alias StreamingGraph.NodeRegistry
+  alias StreamingGraph.NodeRouter
+  alias StreamingGraph.Testing
+
+  test "start_link registers the node through the registry via tuple" do
+    node_id = unique_node_id("direct-start")
+    assert {:ok, node_pid} = Node.start_link(node_id)
+    Process.unlink(node_pid)
+    on_exit(fn -> GenServer.stop(node_pid, :normal, 1_000) end)
+
+    assert [{^node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert node_pid == GenServer.whereis(NodeRegistry.via_tuple(node_id))
+    assert {:error, {:already_started, ^node_pid}} = Node.start_link(node_id)
+
+    node_snapshot = NodeRouter.get_node_snapshot(node_id)
+    assert node_snapshot.node_id == node_id
+  end
+
+  test "child specs mark node processes as temporary" do
+    assert %{restart: :temporary} = Node.child_spec(unique_node_id("temporary-child"))
+  end
+
+  test "write casts update state and release their in-flight count" do
+    node_id = unique_node_id("write-casts")
+    other_node_id = NodeId.from_values(["write-cast-neighbor"])
+
+    assert :ok = NodeRouter.send_to_node(node_id, {:set_property, "pid", 7})
+    assert :ok = NodeRouter.send_to_node(node_id, {:add_label, "Process"})
+
+    assert :ok =
+             NodeRouter.send_to_node(
+               node_id,
+               {:add_half_edge, {:incoming, "EVENT", other_node_id}}
+             )
+
+    assert :ok = Testing.wait_for_quiescence(1_000)
+
+    node_snapshot = NodeRouter.get_node_snapshot(node_id)
+
+    assert node_snapshot.properties == %{"pid" => 7}
+    assert MapSet.to_list(node_snapshot.labels) == ["Process"]
+    assert MapSet.to_list(node_snapshot.half_edges) == [{:incoming, "EVENT", other_node_id}]
+    assert 0 == InFlightCounter.read()
+  end
+
+  test "an unrecognized protocol message still releases its in-flight count" do
+    node_id = unique_node_id("unknown-message")
+
+    assert :ok = NodeRouter.send_to_node(node_id, :not_a_write_operation)
+    assert :ok = Testing.wait_for_quiescence(1_000)
+    assert 0 == InFlightCounter.read()
+  end
+
+  defp unique_node_id(prefix),
+    do: NodeId.from_values([prefix, System.unique_integer([:positive])])
+end

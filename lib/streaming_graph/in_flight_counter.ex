@@ -1,0 +1,53 @@
+defmodule StreamingGraph.InFlightCounter do
+  @moduledoc """
+  Counts protocol messages that have been sent but not yet handled.
+
+  The count lets `StreamingGraph.Testing.wait_for_quiescence/1` wait until all
+  casts have been processed. The counter itself is an Erlang `:counters` ref
+  owned by this supervised process.
+  """
+
+  use GenServer
+
+  @counter_index 1
+
+  @doc "Starts the counter under the name of this module."
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(options \\ []) do
+    GenServer.start_link(__MODULE__, :ok, Keyword.put(options, :name, __MODULE__))
+  end
+
+  @doc "Returns the number of protocol messages still in flight."
+  @spec read() :: integer()
+  def read, do: GenServer.call(__MODULE__, :read)
+
+  @doc "Records one protocol message as sent."
+  @spec increment() :: :ok
+  def increment, do: GenServer.call(__MODULE__, :increment)
+
+  @doc "Records one protocol message as handled."
+  @spec decrement() :: :ok
+  def decrement, do: GenServer.call(__MODULE__, :decrement)
+
+  @impl true
+  def init(:ok) do
+    {:ok, :counters.new(1, [:write_concurrency])}
+  end
+
+  @impl true
+  def handle_call(:read, _from, counter_ref) do
+    {:reply, :counters.get(counter_ref, @counter_index), counter_ref}
+  end
+
+  @impl true
+  def handle_call(:increment, _from, counter_ref) do
+    :counters.add(counter_ref, @counter_index, 1)
+    {:reply, :ok, counter_ref}
+  end
+
+  @impl true
+  def handle_call(:decrement, _from, counter_ref) do
+    :counters.sub(counter_ref, @counter_index, 1)
+    {:reply, :ok, counter_ref}
+  end
+end

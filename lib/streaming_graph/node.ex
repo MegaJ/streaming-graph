@@ -1,0 +1,67 @@
+defmodule StreamingGraph.Node do
+  @moduledoc """
+  GenServer that holds the in-memory state of one graph node.
+
+  Write operations arrive as casts from `StreamingGraph.NodeRouter`; reads use
+  calls so a caller can observe a consistent snapshot. Node processes are
+  temporary: a crash loses their state and lets tests fail loudly.
+  """
+
+  use GenServer
+
+  alias StreamingGraph.InFlightCounter
+  alias StreamingGraph.NodeRegistry
+  alias StreamingGraph.NodeState
+  alias StreamingGraph.WriteOperations
+
+  @doc "Starts a node registered under its canonical node id."
+  @spec start_link(NodeState.node_id()) :: GenServer.on_start()
+  def start_link(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
+    GenServer.start_link(__MODULE__, node_id, name: NodeRegistry.via_tuple(node_id))
+  end
+
+  @doc "Returns a temporary child specification for one node."
+  @spec child_spec(NodeState.node_id()) :: map()
+  def child_spec(node_id) do
+    %{
+      id: {__MODULE__, node_id},
+      start: {__MODULE__, :start_link, [node_id]},
+      restart: :temporary,
+      type: :worker
+    }
+  end
+
+  @impl true
+  def init(node_id), do: {:ok, %NodeState{node_id: node_id}}
+
+  @impl true
+  def handle_call(:get_node_snapshot, _from, node_state), do: {:reply, node_state, node_state}
+
+  @impl true
+  def handle_cast(message, node_state) do
+    updated_node_state = apply_supported_operation(message, node_state)
+
+    # M2 operations emit no outgoing casts, so the in-flight message is fully
+    # handled once the state update is complete.
+    InFlightCounter.decrement()
+    {:noreply, updated_node_state}
+  end
+
+  defp apply_supported_operation({:set_property, _property_key, _value} = operation, node_state),
+    do: apply_operation(operation, node_state)
+
+  defp apply_supported_operation({:add_label, _label} = operation, node_state),
+    do: apply_operation(operation, node_state)
+
+  defp apply_supported_operation({:add_half_edge, _half_edge} = operation, node_state),
+    do: apply_operation(operation, node_state)
+
+  defp apply_supported_operation(_unsupported_message, node_state), do: node_state
+
+  defp apply_operation(operation, node_state) do
+    case WriteOperations.apply_write_operation(node_state, operation) do
+      {:changed, updated_node_state} -> updated_node_state
+      :unchanged -> node_state
+    end
+  end
+end
