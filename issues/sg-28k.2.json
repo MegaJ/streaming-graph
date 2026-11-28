@@ -3,7 +3,9 @@
   "blocked_by": [
     "sg-28k.1"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-28k.3"
+  ],
   "created": "2026-11-28T09:13:42Z",
   "description": "After M2.1. Own the application tree, Registry, DynamicSupervisor, NodeRouter, Node GenServer, InFlightCounter, StreamingGraph.Testing.wait_for_quiescence/1, and their tests. NodeRouter.send_to_node/2 is the only way to address a node; Node applies writes via WriteOperations and supports get_node_snapshot. Track in-flight protocol messages and decrement after handling, including after outgoing messages are queued. Base this branch on the M2.1 branch and open its PR against that branch until M2.1 is merged into main.",
   "id": "sg-28k.2",
