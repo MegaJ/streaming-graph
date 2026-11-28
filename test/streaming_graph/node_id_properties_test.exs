@@ -6,6 +6,8 @@ defmodule StreamingGraph.NodeIdPropertiesTest do
   alias StreamingGraph.Testing.NodeIdGenerators
 
   @runs 25
+  @regression_runs 200
+  @regression_seed 42
 
   property "from_values is deterministic for the same values" do
     check all(values <- NodeIdGenerators.values(), max_runs: @runs) do
@@ -20,6 +22,16 @@ defmodule StreamingGraph.NodeIdPropertiesTest do
     check all(values <- order_sensitive_values(), max_runs: @runs) do
       refute NodeId.from_values(values) == NodeId.from_values(Enum.reverse(values))
     end
+  end
+
+  test "order_sensitive_values never generates palindromes" do
+    palindromes =
+      order_sensitive_values()
+      |> StreamData.seeded(@regression_seed)
+      |> Enum.take(@regression_runs)
+      |> Enum.filter(&(&1 == Enum.reverse(&1)))
+
+    assert palindromes == [], "generated palindromes: #{inspect(Enum.take(palindromes, 3))}"
   end
 
   property "integer, float, and string arguments with the same text produce different ids" do
@@ -63,12 +75,16 @@ defmodule StreamingGraph.NodeIdPropertiesTest do
 
   defp order_sensitive_values do
     NodeIdGenerators.values()
-    |> StreamData.map(fn values ->
-      case {length(values), Enum.uniq(values)} do
-        {1, [_value]} -> [hd(values), distinct_from(hd(values))]
-        {_length, [_value]} -> List.replace_at(values, -1, distinct_from(hd(values)))
-        _values -> values
-      end
+    |> StreamData.map(fn
+      [value] ->
+        [value, distinct_from(value)]
+
+      [first | _rest] = values ->
+        if List.last(values) == first do
+          List.replace_at(values, -1, distinct_from(first))
+        else
+          values
+        end
     end)
   end
 
