@@ -5,6 +5,8 @@ defmodule StreamingGraph.NodeId do
 
   @type t() :: <<_::128>>
 
+  alias StreamingGraph.NodeId.StringForm
+
   @tag_null 0
   @tag_false 1
   @tag_true 2
@@ -33,6 +35,14 @@ defmodule StreamingGraph.NodeId do
 
     :crypto.hash(:sha256, encoded_values) |> binary_part(0, 16)
   end
+
+  @doc "Converts a node id to lowercase hex in 8-4-4-4-12 groups."
+  @spec to_string(t()) :: String.t()
+  defdelegate to_string(node_id), to: StringForm
+
+  @doc "Parses a canonical string-form node id."
+  @spec parse(term()) :: {:ok, t()} | {:error, :invalid_node_id}
+  defdelegate parse(string), to: StringForm
 
   defp encode_value(nil), do: <<@tag_null>>
   defp encode_value(false), do: <<@tag_false>>
