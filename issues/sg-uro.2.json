@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T08:32:06Z",
+  "description": "Own lib/streaming_graph/node_id/string_form.ex and test/streaming_graph/node_id/string_form_test.exs. Implement to_string/1 (16-byte binary to lowercase 8-4-4-4-12 hex) and parse/1 returning {:ok, id} | {:error, :invalid_node_id}. Strict canonical lowercase input; reject wrong length, bad characters, and bad dash positions. Do not edit node_id.ex.",
+  "id": "sg-uro.2",
+  "labels": [],
+  "parent": "sg-uro",
+  "priority": 2,
+  "status": "open",
+  "title": "M1 NodeId string form codec",
+  "type": "task",
+  "updated_at": "2026-11-28T08:32:06Z"
+}
