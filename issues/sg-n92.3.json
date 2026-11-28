@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T08:01:22Z",
+  "description": "Custom .opencode skill to tear down dev servers/containers and remove worktrees.",
+  "id": "sg-n92.3",
+  "labels": [],
+  "parent": "sg-n92",
+  "priority": 2,
+  "status": "open",
+  "title": "Worktree cleanup skill",
+  "type": "task",
+  "updated_at": "2026-11-28T08:01:22Z"
+}
