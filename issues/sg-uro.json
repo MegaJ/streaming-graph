@@ -2,13 +2,14 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-28T08:42:36Z",
   "created": "2026-11-28T08:32:06Z",
   "description": "M1 from docs/ARCHITECTURE.md section 15: canonical 16-byte node ids, string form, and the unit/property tests in section 14.1.\n\n```mermaid\ngraph LR\n  encoding[M1.1 Canonical encoding] --\u003e integration[M1.4 Integration + properties]\n  string_form[M1.2 String form codec] --\u003e integration\n  generators[M1.3 StreamData generators] --\u003e integration\n```\n\nContract: StreamingGraph.NodeId.t() is a 16-byte binary. from_values/1 takes 1..16 Cypher values. to_string/1 emits lowercase 8-4-4-4-12 hex. parse/1 returns {:ok, id} or {:error, :invalid_node_id}. Never use :erlang.term_to_binary.",
   "id": "sg-uro",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "M1 Node identity",
   "type": "epic",
-  "updated_at": "2026-11-28T08:32:06Z"
+  "updated_at": "2026-11-28T08:42:36Z"
 }
