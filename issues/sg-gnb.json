@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T09:18:18Z",
+  "description": "CI work surfaced an intermittent `NodeIdPropertiesTest` failure. The \"argument order changes the id\" generator only checks that a list has more than one distinct value, but a list like `[a, b, a]` reverses to itself, so the property can legitimately fail.\n\nAcceptance criteria:\n- Fix the test generator so it never emits a sequence equal to its reverse.\n- Add a focused regression test proving the generator avoids palindromes.\n- Do not change `NodeId` production code.\n\n```mermaid\ngraph LR\n  palindrome[Palindromic generated list] --\u003e false_failure[False property failure]\n  false_failure --\u003e fix[Non-palindrome generator + regression test]\n```",
+  "id": "sg-gnb",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "Fix flaky NodeId order property",
+  "type": "bug",
+  "updated_at": "2026-11-28T09:18:18Z"
+}
