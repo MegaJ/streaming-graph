@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-28T08:01:22Z",
+  "description": "M0 setup for stream-graph: Mix skeleton, Elixir Vibe quality stack minus Dialyzer, bw workflow, TDD, lefthook pre-push, port-safe observability, waypoint AGENTS.md, worktree cleanup skill, tests.",
+  "id": "sg-n92",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Set up repo conventions and tooling",
+  "type": "epic",
+  "updated_at": "2026-11-28T08:01:22Z"
+}
