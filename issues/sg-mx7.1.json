@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T05:45:18Z",
+  "description": "First tooling PR. Add usage-rules only, wire it into the existing mix ci alias, and keep the diff to one concern. Do not start until GitHub Actions CI PR #4 has landed.",
+  "id": "sg-mx7.1",
+  "labels": [],
+  "parent": "sg-mx7",
+  "priority": 2,
+  "status": "open",
+  "title": "Add usage-rules",
+  "type": "task",
+  "updated_at": "2026-11-29T05:45:18Z"
+}
