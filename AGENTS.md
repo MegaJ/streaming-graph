@@ -49,8 +49,8 @@ duplicate design detail here; follow the links.
   explicitly instructed.
 - Every PR description must include a fenced Mermaid diagram. Do not bundle
   unrelated concerns into one PR to save time.
-- Committing, closing, syncing, pushing a branch or `main`, and opening a PR need
-  no extra approval. Merging does.
+- Committing, closing, syncing, pushing a branch or `main`, opening a PR, and
+  posting PR comments/reviews need no extra approval. Merging does.
 
 ## Tests
 
@@ -81,5 +81,6 @@ duplicate design detail here; follow the links.
 ## External actions
 
 Ask before sending email/messages, deploying, or writing to live systems.
-Pushing a branch or `main` and opening a PR are expected workflow steps and do
-not need approval. Merging is not: wait for explicit instruction.
+Pushing a branch or `main`, opening a PR, and posting PR comments/reviews are
+expected workflow steps and do not need approval. Merging is not: wait for
+explicit instruction.
