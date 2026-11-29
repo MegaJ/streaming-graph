@@ -3,12 +3,12 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T05:45:06Z",
-  "description": "Epic to add usage-rules, sobelow, quokka, mix_audit, and excoveralls one at a time, each in its own tiny PR. Gate all work on GitHub Actions CI PR #4 landing; do not introduce a new tool while CI is still unsettled. Keep each change to one concern and run mix ci locally plus GitHub CI before moving to the next child.\\n\\n",
+  "description": "Epic to add usage-rules, sobelow, quokka, mix_audit, and excoveralls one at a time, each in its own tiny PR. Gate all work on GitHub Actions CI PR #4 landing; do not introduce a new tool while CI is still unsettled. Keep each change to one concern and run mix ci locally plus GitHub CI before moving to the next child.\n\n```mermaid\ngraph LR\n  ci[CI PR #4 lands] --\u003e usage[usage-rules]\n  usage --\u003e sobelow[sobelow]\n  sobelow --\u003e quokka[quokka]\n  quokka --\u003e audit[mix_audit]\n  audit --\u003e coverage[excoveralls]\n```",
   "id": "sg-mx7",
   "labels": [],
   "priority": 2,
   "status": "open",
   "title": "Adopt static-analysis and coverage tooling incrementally",
   "type": "epic",
-  "updated_at": "2026-11-29T05:45:06Z"
+  "updated_at": "2026-11-29T05:45:14Z"
 }
