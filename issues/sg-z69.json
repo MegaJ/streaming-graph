@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T05:44:55Z",
+  "description": "Follow up on PR #8 review: replace bare @impl true with the specific behaviour module (e.g. @impl GenServer) in StreamGraph modules, and enable/verify the Credo/Jump check that enforces it. Also record the decision that @spec stays as API documentation/future set-theoretic typing rather than Dialyzer input. Small standalone PR after PR #8 lands or is retargeted.",
+  "id": "sg-z69",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Use explicit @impl behaviour names",
+  "type": "task",
+  "updated_at": "2026-11-29T05:44:55Z"
+}
