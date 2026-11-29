@@ -30,7 +30,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 
 ### 1.3 Toolchain
 
-- Elixir >= 1.15, OTP >= 26.
+- Elixir >= 1.20.5, OTP >= 29.
 - Dependencies: `nimble_parsec` (parser), `jason` (JSON), `stream_data` (property tests, test only).
 - No persistence in the MVP. Everything is in memory.
 
