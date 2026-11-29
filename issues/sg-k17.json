@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-29T05:51:14Z",
   "created": "2026-11-29T05:44:51Z",
   "description": "Replace docs/ARCHITECTURE.md with the user-supplied draft at ~/Downloads/ARCHITECTURE.md. Preserve clean-room rules and SOURCES.md provenance. Explicitly flag the parser decision: use an existing external parser (decypher/Port) with nimble_parsec only as fallback if the M5a spike fails; ask the user if this tradeoff is not acceptable. Delegate the implementation to a subagent in its own worktree.",
   "id": "sg-k17",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Adopt revised architecture document",
   "type": "task",
-  "updated_at": "2026-11-29T05:46:07Z"
+  "updated_at": "2026-11-29T05:51:14Z"
 }
