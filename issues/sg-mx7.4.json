@@ -3,7 +3,9 @@
   "blocked_by": [
     "sg-mx7.3"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-mx7.5"
+  ],
   "created": "2026-11-29T05:45:27Z",
   "description": "Fourth tooling PR, after sg-mx7.3 is green and landed. Add mix_audit only, wire it into mix ci, and keep the diff to one concern.",
   "id": "sg-mx7.4",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "Add mix_audit",
   "type": "task",
-  "updated_at": "2026-11-29T05:45:40Z"
+  "updated_at": "2026-11-29T05:45:43Z"
 }
