@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-11-29T08:18:34Z",
   "created": "2026-11-29T08:13:06Z",
   "description": "Pin mise runtimes globally and locally, bump mix.exs Elixir requirement, add OTP \u003e= 29 guard, update docs.",
   "id": "sg-6i6",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Upgrade toolchain to Elixir 1.20.5 and OTP 29",
   "type": "task",
-  "updated_at": "2026-11-29T08:13:11Z"
+  "updated_at": "2026-11-29T08:18:34Z"
 }
