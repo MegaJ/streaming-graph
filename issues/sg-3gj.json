@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-11-29T05:45:00Z",
+  "description": "Follow up on PR #8: the global InFlightCounter is only valid for closed-batch tests. Under continuous streaming it may never reach zero, so it cannot gate snapshots. Also handle the crash window after a write is applied but before the counter is decremented. Design batch/watermark-scoped quiescence (no in-flight writes for a given ingestion batch), define retry/idempotency semantics with persisted sequence numbers or event ids, and remove or gate wait_for_quiescence/1 when the real design lands. Do not fix inside PR #8.",
+  "id": "sg-3gj",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Redesign quiescence around ingestion batches",
+  "type": "task",
+  "updated_at": "2026-11-29T05:45:00Z"
+}
