@@ -14,7 +14,7 @@ bw prime              # required before any agent starts work
 mix ci                # format check, tests, Credo, ExDNA, Reach
 ```
 
-Elixir >= 1.15 and OTP >= 26 are required. JavaScript tooling (only used for
+Elixir >= 1.20.5 and OTP >= 29 are required. JavaScript tooling (only used for
 lefthook) is managed with `pnpm`; do not use `npm` or `npx`.
 
 ## Working here

@@ -30,7 +30,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 
 ### 1.3 Toolchain
 
-- Elixir >= 1.15, OTP >= 26.
+- Elixir >= 1.20.5, OTP >= 29.
 - Dependencies: `jason` (JSON), `stream_data` (property tests, test only), plus the existing Elixir Vibe quality stack (`mix ci`; Dialyzer excluded). `nimble_parsec` is already a dependency and is the fallback parser. A Rust toolchain is needed to build the preferred parser Port (section 10, M5a); do not add new parser dependencies before that spike.
 - No persistence in the MVP. Everything is in memory.
 
