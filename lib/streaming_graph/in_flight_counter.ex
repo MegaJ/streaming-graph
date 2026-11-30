@@ -5,6 +5,11 @@ defmodule StreamingGraph.InFlightCounter do
   The count lets `StreamingGraph.Testing.wait_for_quiescence/1` wait until all
   casts have been processed. The counter itself is an Erlang `:counters` ref
   owned by this supervised process.
+
+  Temporary: this global counter is only a closed-batch test synchronization aid.
+  It is not a snapshot barrier and is not valid under continuous streaming, where
+  it may never reach zero. Plan to replace/reimplement with batch/watermark-scoped
+  completion tracking; see https://github.com/MegaJ/streaming-graph/issues/14.
   """
 
   use GenServer
