@@ -3,12 +3,12 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T05:45:00Z",
-  "description": "Follow up on PR #8: the global InFlightCounter is only valid for closed-batch tests. Under continuous streaming it may never reach zero, so it cannot gate snapshots. Also handle the crash window after a write is applied but before the counter is decremented. Design batch/watermark-scoped quiescence (no in-flight writes for a given ingestion batch), define retry/idempotency semantics with persisted sequence numbers or event ids, and remove or gate wait_for_quiescence/1 when the real design lands. Do not fix inside PR #8.",
+  "description": "Follow up on PR #8 / GH #14: the global InFlightCounter is only valid for closed-batch tests. Under continuous streaming it may never reach zero, so it cannot gate snapshots. Design batch/watermark-scoped completion: W tracks direct_pending + inflight tokens; commit when direct acks in and inflight(W)==0. Direct coordinator-\u003enode writes use handle_call with concurrent fanout; node-to-node standing-query/subscription propagation uses casts carrying W and deterministic dedupe IDs. On handling a W message: apply idempotent mutation, register k downstream W messages, emit, then mark current done (net +k-1); register before done. Timeout/uncertainty =\u003e replay W; redo handlers safely with dedupe (do not skip propagation on already-applied). Keep ordered durable watermark commits; continuous ingest must not starve older W. Remove/gate wait_for_quiescence/1 and update ARCHITECTURE.md §5/§5.1/§8/§11.1 when implemented.",
   "id": "sg-3gj",
   "labels": [],
   "priority": 2,
   "status": "open",
   "title": "Redesign quiescence around ingestion batches",
   "type": "task",
-  "updated_at": "2026-11-29T05:45:00Z"
+  "updated_at": "2026-12-02T00:12:08Z"
 }
