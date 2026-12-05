@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [
     "sg-031.2",
@@ -11,8 +11,8 @@
   "labels": [],
   "parent": "sg-031",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Add core telemetry contract and node lifecycle events",
   "type": "task",
-  "updated_at": "2026-12-05T21:18:10Z"
+  "updated_at": "2026-12-05T21:19:39Z"
 }
