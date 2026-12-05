@@ -2,9 +2,11 @@ defmodule StreamingGraph.Node do
   @moduledoc """
   GenServer that holds the in-memory state of one graph node.
 
-  Write operations arrive as casts from `StreamingGraph.NodeRouter`; reads use
-  calls so a caller can observe a consistent snapshot. Node processes are
-  temporary: a crash loses their state and lets tests fail loudly.
+  Single protocol messages arrive as casts from `StreamingGraph.NodeRouter`;
+  read snapshots and direct write batches from the executor use calls. Direct
+  writes take the call path; propagated/cascade messages stay casts. Node
+  processes are temporary: a crash loses their state and lets tests fail
+  loudly.
   """
 
   use GenServer
@@ -39,6 +41,16 @@ defmodule StreamingGraph.Node do
 
   @impl true
   def handle_call(:get_node_snapshot, _from, node_state), do: {:reply, node_state, node_state}
+
+  @impl true
+  def handle_call({:apply_write_operations, operations}, _from, node_state)
+      when is_list(operations) do
+    updated_node_state = Enum.reduce(operations, node_state, &apply_supported_operation/2)
+
+    # The router counted this batch as in flight when it sent it.
+    InFlightCounter.decrement()
+    {:reply, :ok, updated_node_state}
+  end
 
   @impl true
   def handle_cast(message, node_state) do
