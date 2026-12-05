@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T21:18:10Z",
+  "description": "Epic for GitHub #19: https://github.com/MegaJ/streaming-graph/issues/19\n\nAdd graph-domain observability: standing queries, node GenServers, edges, per-node memory, top-N heaviest nodes, matches fired, and future watermarks.\n\nDecisions:\n- Core depends only on :telemetry and owns the event contract plus StreamingGraph.Metrics.\n- PromEx is an optional in-repo adapter. It is not a core runtime dependency and is never auto-started for library users.\n- Consumers expose metrics by mounting PromEx.Plug in their own HTTP stack (Bandit preferred). Do not use the PromEx metrics_server convenience server.\n- Local development runs PromEx with a dev-only Bandit server so we can observe while building.\n- Memory collection is periodic over graph node pids with Process.info(:memory); detailed :erts_debug.size is only for the top N. No full scan on every scrape.\n- Top-N metrics use bounded rank labels by default. Node ids come from StreamingGraph.Metrics.top_nodes/1 and optional dev-only node_id labels.\n- Watermarks are documented but deferred until after #14 and #15.\n\nSequencing:\n```mermaid\ngraph LR\n  T1[Telemetry contract] --\u003e T2[NodeMetrics and snapshots]\n  T1 --\u003e T3[Standing-query telemetry]\n  T2 --\u003e T4[PromEx adapter]\n  T4 --\u003e T5[Dev Bandit metrics exposure]\n  T5 --\u003e T6[Observability docs]\n```\n\nOut of scope for this epic: watermark implementation and metrics. Open a follow-up after #14/#15 land.",
+  "id": "sg-031",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "[EPIC] Graph observability: telemetry, metrics, and optional PromEx integration",
+  "type": "epic",
+  "updated_at": "2026-12-05T21:18:10Z"
+}
