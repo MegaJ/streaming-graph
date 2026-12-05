@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-xom.1"
+  ],
   "blocks": [],
   "created": "2026-12-05T09:40:57Z",
   "description": "Track https://github.com/MegaJ/streaming-graph/issues/22. Keep a monorepo while separating core from visualization/UI packages. Document the package map, choose umbrella apps vs path dependencies, enforce that core does not depend on Phoenix, LiveView, Sigma, Kino, or Livebook, and add a compile/CI boundary check. Link back to GitHub #16.",
