@@ -9,9 +9,9 @@
   "id": "sg-xom.2",
   "labels": [],
   "parent": "sg-xom",
-  "priority": 2,
+  "priority": 1,
   "status": "open",
   "title": "Add experimental Livebook/Kino state and supervision-tree view",
   "type": "task",
-  "updated_at": "2026-12-05T09:41:17Z"
+  "updated_at": "2026-12-05T09:48:10Z"
 }
