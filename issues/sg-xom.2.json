@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T09:40:57Z",
+  "description": "Add notebooks/visualization.livemd using Kino.Process.sup_tree(StreamingGraph.Supervisor) plus the snapshot API. Keep kino as an optional dev/test dependency and notebook code outside core. This is the earliest visual state-inspection surface.",
+  "id": "sg-xom.2",
+  "labels": [],
+  "parent": "sg-xom",
+  "priority": 2,
+  "status": "open",
+  "title": "Add experimental Livebook/Kino state and supervision-tree view",
+  "type": "task",
+  "updated_at": "2026-12-05T09:40:57Z"
+}
