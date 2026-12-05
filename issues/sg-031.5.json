@@ -3,7 +3,9 @@
   "blocked_by": [
     "sg-031.4"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-031.6"
+  ],
   "created": "2026-12-05T21:18:10Z",
   "description": "Make PromEx local-development-only: default off in Application/config, with dev config opting in. Add a dev-only Bandit server mounting PromEx.Plug instead of the PromEx Cowboy metrics_server convenience server. Remove prom_ex, plug, and plug_cowboy from the core runtime dependency set and add :telemetry. Update scripts/observability to scrape the dev server. Add tests.",
   "id": "sg-031.5",
