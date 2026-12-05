@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T09:50:17Z",
+  "description": "Extend .opencode/skills/worktree-cleanup/SKILL.md: after removing a worktree for a merged PR, delete the local branch and the remote branch, with safety checks (PR merged, clean tree, tip reachable from origin/main or PR head recorded). Document GitHub refs/pull/\u003cn\u003e/head as the recovery path. Also capture lessons from 2026-12-05 cleanup: tools.opencode.worktree_list may list only the main checkout, so fall back to git worktree remove; check Emacs autosave/modified buffers; force only after listing untracked artifacts; stop scoped observability stacks for every target.",
+  "id": "sg-vy6",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Update worktree-cleanup skill to delete merged branches locally and remotely",
+  "type": "task",
+  "updated_at": "2026-12-05T09:50:17Z"
+}
