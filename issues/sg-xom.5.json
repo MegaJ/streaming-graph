@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-xom.4"
+  ],
   "blocks": [],
   "created": "2026-12-05T09:40:57Z",
   "description": "Implement Viz.write_artifact!/2, an artifact manifest, and an open-artifact view. A snapshot must remain viewable after the originating test process exits.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Add manual test visualization artifact export and viewer",
   "type": "task",
-  "updated_at": "2026-12-05T09:40:57Z"
+  "updated_at": "2026-12-05T09:41:17Z"
 }
