@@ -4,7 +4,9 @@
     "sg-xom.1",
     "sg-xom.5"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-xom.10"
+  ],
   "created": "2026-12-05T09:40:57Z",
   "description": "Add StreamingGraph.TestViz, a viz_test wrapper, an external recorder watchdog, and on_exit fallback. Capture state before re-raising assertion failures, write artifacts synchronously, and print the artifact path/viewer link. Never depend on querying a dead test process.",
   "id": "sg-xom.6",
