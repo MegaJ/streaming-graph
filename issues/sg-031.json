@@ -8,7 +8,7 @@
   "labels": [],
   "priority": 2,
   "status": "open",
-  "title": "[EPIC] Graph observability: telemetry, metrics, and optional PromEx integration",
+  "title": "Graph observability: telemetry, metrics, and optional PromEx integration",
   "type": "epic",
-  "updated_at": "2026-12-05T21:18:10Z"
+  "updated_at": "2026-12-05T21:18:18Z"
 }
