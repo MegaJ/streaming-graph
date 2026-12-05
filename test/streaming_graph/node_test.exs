@@ -1,6 +1,8 @@
 defmodule StreamingGraph.NodeTest do
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.Node
   alias StreamingGraph.NodeId
@@ -49,11 +51,19 @@ defmodule StreamingGraph.NodeTest do
     assert 0 == InFlightCounter.read()
   end
 
-  test "an unrecognized protocol message still releases its in-flight count" do
+  test "an unrecognized protocol message logs a warning and releases its in-flight count" do
     node_id = unique_node_id("unknown-message")
 
-    assert :ok = NodeRouter.send_to_node(node_id, :not_a_write_operation)
-    assert :ok = Testing.wait_for_quiescence(1_000)
+    log =
+      capture_log(fn ->
+        assert :ok = NodeRouter.send_to_node(node_id, :not_a_write_operation)
+        assert :ok = Testing.wait_for_quiescence(1_000)
+      end)
+
+    assert log =~ "[warning]"
+    assert log =~ NodeId.to_string(node_id)
+    assert log =~ "ignored unsupported message"
+    assert log =~ inspect(:not_a_write_operation)
     assert 0 == InFlightCounter.read()
   end
 

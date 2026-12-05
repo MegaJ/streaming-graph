@@ -9,7 +9,10 @@ defmodule StreamingGraph.Node do
 
   use GenServer
 
+  require Logger
+
   alias StreamingGraph.InFlightCounter
+  alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeState
   alias StreamingGraph.WriteOperations
@@ -56,7 +59,14 @@ defmodule StreamingGraph.Node do
   defp apply_supported_operation({:add_half_edge, _half_edge} = operation, node_state),
     do: apply_operation(operation, node_state)
 
-  defp apply_supported_operation(_unsupported_message, node_state), do: node_state
+  defp apply_supported_operation(unsupported_message, node_state) do
+    Logger.warning(
+      "node #{NodeId.to_string(node_state.node_id)} ignored unsupported message: " <>
+        inspect(unsupported_message, limit: 10, printable_limit: 200)
+    )
+
+    node_state
+  end
 
   defp apply_operation(operation, node_state) do
     case WriteOperations.apply_write_operation(node_state, operation) do
