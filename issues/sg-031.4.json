@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T21:18:10Z",
+  "description": "Add StreamingGraph.PromEx.Plugin implementing event_metrics/1 and polling_metrics/1. Map the counters and snapshot gauges, with polling_metrics calling StreamingGraph.Metrics.measure/0 at a configurable rate. Make prom_ex optional and compile the adapter only when PromEx is available. No auto-start and no metrics_server. Ship a Grafana dashboard JSON in priv/. Add adapter tests.",
+  "id": "sg-031.4",
+  "labels": [],
+  "parent": "sg-031",
+  "priority": 2,
+  "status": "open",
+  "title": "Add optional PromEx adapter plugin",
+  "type": "task",
+  "updated_at": "2026-12-05T21:18:10Z"
+}
