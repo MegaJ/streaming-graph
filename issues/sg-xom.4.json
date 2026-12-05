@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T09:40:57Z",
+  "description": "Add a minimal Phoenix endpoint using Bandit.PhoenixAdapter, a LiveView /debug page for raw node state, and dev-only Phoenix LiveDashboard at /dashboard. No Sigma yet. Endpoint must not start in production.",
+  "id": "sg-xom.4",
+  "labels": [],
+  "parent": "sg-xom",
+  "priority": 2,
+  "status": "open",
+  "title": "Add dev-only Phoenix Bandit LiveView debug shell",
+  "type": "task",
+  "updated_at": "2026-12-05T09:40:57Z"
+}
