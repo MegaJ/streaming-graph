@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T09:40:57Z",
+  "description": "Add artifact retention/cleanup, bounded NodeDetail, patch coalescing/reconnect behavior, debug-route authorization, SOURCES and third-party license notes, ARCHITECTURE link, and CI artifact upload.",
+  "id": "sg-xom.12",
+  "labels": [],
+  "parent": "sg-xom",
+  "priority": 2,
+  "status": "open",
+  "title": "Harden visualization boundaries, docs, and CI artifacts",
+  "type": "task",
+  "updated_at": "2026-12-05T09:40:57Z"
+}
