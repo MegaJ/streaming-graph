@@ -12,9 +12,9 @@
   "id": "sg-xom.6",
   "labels": [],
   "parent": "sg-xom",
-  "priority": 2,
+  "priority": 1,
   "status": "open",
   "title": "Add failure-proof test capture and artifact links",
   "type": "task",
-  "updated_at": "2026-12-05T09:41:17Z"
+  "updated_at": "2026-12-05T09:48:10Z"
 }
