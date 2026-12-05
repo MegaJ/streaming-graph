@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T09:40:57Z",
+  "description": "Add the stage scrubber, expected/actual diff panel, subscription overlay (asked/answer edges, required half-edge, subpattern metadata), and standing-query panel showing registrations, matches, and match state changes. Include an optional protocol trace timeline.",
+  "id": "sg-xom.10",
+  "labels": [],
+  "parent": "sg-xom",
+  "priority": 2,
+  "status": "open",
+  "title": "Add debug overlays for stages, diffs, subscriptions, and standing queries",
+  "type": "task",
+  "updated_at": "2026-12-05T09:40:57Z"
+}
