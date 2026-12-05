@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
-    "sg-031.2"
+    "sg-031.2",
+    "sg-031.3"
   ],
   "created": "2026-12-05T21:18:10Z",
   "description": "Create StreamingGraph.Telemetry with documented event names and emit helpers. Add node process started events and any node lifecycle events needed by the metrics work. Only depend on :telemetry. Add tests that attach a handler and assert events. No PromEx coupling.",

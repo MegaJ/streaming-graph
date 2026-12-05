@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-031.1"
+  ],
   "blocks": [],
   "created": "2026-12-05T21:18:10Z",
   "description": "Emit [:streaming_graph, :standing_query, :registered], :unregistered, :match, and :output_error events. Expose the active standing-query gauge. Add tests with a fake or real manager. This requires the M4 standing-query manager; do not start before M4.",
