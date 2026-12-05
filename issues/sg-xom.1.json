@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "sg-xom.2"
+  ],
   "created": "2026-12-05T09:40:57Z",
   "description": "Project NodeState and SubpatternState into read-only NodeSnapshot/NodeDetail: properties, labels, half_edges, standing_query_states, subscribers, subscribed_neighbors, neighbor_answers, last_answers_sent. Keep this layer free of Phoenix, LiveView, Sigma, Kino, and Livebook. Add focused tests.",
   "id": "sg-xom.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Add read-only node and subscription snapshot API",
   "type": "task",
-  "updated_at": "2026-12-05T09:40:57Z"
+  "updated_at": "2026-12-05T09:41:17Z"
 }
