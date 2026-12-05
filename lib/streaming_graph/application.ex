@@ -10,7 +10,10 @@ defmodule StreamingGraph.Application do
     children = [
       # PromEx starts first so it can capture Telemetry events from the rest
       # of the supervision tree. Disabled in the test environment.
-      StreamingGraph.PromEx
+      StreamingGraph.PromEx,
+      StreamingGraph.NodeRegistry,
+      StreamingGraph.NodeSupervisor,
+      StreamingGraph.InFlightCounter
     ]
 
     # See https://hexdocs.pm/elixir/Supervisor.html
