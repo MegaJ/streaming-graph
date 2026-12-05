@@ -14,9 +14,9 @@
   "id": "sg-xom.1",
   "labels": [],
   "parent": "sg-xom",
-  "priority": 2,
+  "priority": 1,
   "status": "open",
   "title": "Add read-only node and subscription snapshot API",
   "type": "task",
-  "updated_at": "2026-12-05T09:41:17Z"
+  "updated_at": "2026-12-05T09:48:10Z"
 }
