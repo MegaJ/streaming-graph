@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T21:18:10Z",
+  "description": "Update docs/OBSERVABILITY.md and docs/ARCHITECTURE.md with metric names, cardinality rules, collection cadence, StreamingGraph.Metrics.top_nodes/1, local dev setup, and the watermark follow-up. Include an example host PromEx module showing PromEx.Plug mounted in the host HTTP stack and how to install the dashboard.",
+  "id": "sg-031.6",
+  "labels": [],
+  "parent": "sg-031",
+  "priority": 2,
+  "status": "open",
+  "title": "Document graph observability and watermark follow-up",
+  "type": "task",
+  "updated_at": "2026-12-05T21:18:10Z"
+}
