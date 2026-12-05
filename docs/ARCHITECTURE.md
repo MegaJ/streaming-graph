@@ -124,7 +124,7 @@ StreamingGraph.Application
 - **`NodeRouter.send_to_node(node_id, message)`** is the only way to address a node. It looks up or starts the process and does a `GenServer.cast`.
 - Mailbox ordering is guaranteed only between one sender and one receiver. **The algorithm must be correct under any interleaving.** Never rely on global ordering.
 - Node processes are `:temporary`. If one crashes, its state is lost; let tests fail loudly. (Persistence later makes this recoverable.)
-- A `GenServer.call` is used only for reads (`:get_node_snapshot`) and for write batches from the executor, which returns `:ok` once the writes are applied (not once standing-query cascades finish).
+- A `GenServer.call` is used only for reads (`:get_node_snapshot`) and for **direct** write batches from the executor, which returns `:ok` once the writes are applied (not once standing-query cascades finish). Propagated/cascade messages stay casts.
 
 ### 5.1 Quiescence (test support)
 
@@ -436,7 +436,7 @@ A multi-node `MATCH (a), (b), (c) WHERE id(a) = ... AND id(b) = ... AND id(c) = 
 
 ### 9.5 Writes during a query
 
-Write operations are batched per node and sent with `GenServer.call` so the executor knows they were applied before it returns. Standing-query cascades triggered by the writes continue asynchronously.
+**Direct** write operations from the executor are batched per node and sent with `GenServer.call`, so the executor knows they were applied before it returns. The ack also confirms that any cascades the writes triggered have been registered. Standing-query cascades themselves are cast-based and continue asynchronously; they are never part of the executor's call tree.
 
 ---
 

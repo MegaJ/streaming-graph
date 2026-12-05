@@ -40,7 +40,12 @@ defmodule StreamingGraph.NodeRouter do
     :ok = send_to_node(target_id, {:add_half_edge, {:incoming, edge_type, source_id}})
   end
 
-  @doc "Applies a write batch to one node, returning once every write is applied."
+  @doc """
+  Applies a direct write batch to one node, returning once every write is applied.
+
+  Direct writes use a call for the ack. Propagated node-to-node messages still
+  go through `send_to_node/2` and stay casts.
+  """
   @spec apply_write_operations(NodeState.node_id(), [term()]) :: :ok
   def apply_write_operations(node_id, operations) when is_list(operations) do
     node_pid = ensure_node_started(node_id)

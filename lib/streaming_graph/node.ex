@@ -2,9 +2,11 @@ defmodule StreamingGraph.Node do
   @moduledoc """
   GenServer that holds the in-memory state of one graph node.
 
-  Single write operations arrive as casts from `StreamingGraph.NodeRouter`,
-  while read snapshots and write batches use calls. Node processes are
-  temporary: a crash loses their state and lets tests fail loudly.
+  Single protocol messages arrive as casts from `StreamingGraph.NodeRouter`;
+  read snapshots and direct write batches from the executor use calls. Direct
+  writes take the call path; propagated/cascade messages stay casts. Node
+  processes are temporary: a crash loses their state and lets tests fail
+  loudly.
   """
 
   use GenServer
