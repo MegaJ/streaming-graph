@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T21:18:10Z",
+  "description": "Add a StreamingGraph.NodeMetrics ETS side table updated by nodes after changed state transitions with O(1) counts for half-edges, properties, labels, and standing-query states. Add StreamingGraph.Metrics.snapshot/0 and measure/0: periodic collection over Registry node pids, cheap Process.info(:memory) census with total/average/max, a top-N heap, and optional detailed :erts_debug.size for only the top N via bounded :collect_metrics calls. Cache the snapshot so scrapes do not trigger full scans. Include tests with synthetic nodes.",
+  "id": "sg-031.2",
+  "labels": [],
+  "parent": "sg-031",
+  "priority": 2,
+  "status": "open",
+  "title": "Add NodeMetrics side table and graph snapshot metrics",
+  "type": "task",
+  "updated_at": "2026-12-05T21:18:10Z"
+}
