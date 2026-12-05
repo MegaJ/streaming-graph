@@ -19,7 +19,7 @@ A merged branch is recoverable: its commits are in `main`, and GitHub keeps
 
 ```mermaid
 graph LR
-  verify[Verify landed + clean] --> scope[Scope target(s)]
+  verify[Verify landed + clean] --> scope["Scope target(s)"]
   scope --> stop[Stop owned dev servers]
   stop --> containers[Down scoped observability]
   containers --> unsaved[Check unsaved work]
