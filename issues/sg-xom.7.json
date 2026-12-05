@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "sg-xom.8"
+  ],
   "created": "2026-12-05T09:40:57Z",
   "description": "Spike Sigma.js edge labels/arrows. Prefer a maintained plugin or license-compatible example; record source and license in SOURCES.md. Fall back to a small custom program rather than forking Sigma. Blocks the shared graph canvas.",
   "id": "sg-xom.7",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Evaluate Sigma edge labels and arrow support",
   "type": "task",
-  "updated_at": "2026-12-05T09:40:57Z"
+  "updated_at": "2026-12-05T09:41:17Z"
 }
