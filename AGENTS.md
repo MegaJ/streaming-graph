@@ -74,7 +74,8 @@ duplicate design detail here; follow the links.
 
 - `.opencode/skills/worktree-cleanup/SKILL.md` — invoke when work is done: stop
   dev servers, tear down this worktree's observability containers, then remove
-  the worktree (never another agent's).
+  the worktree and delete its merged branch locally and on `origin` (never
+  another agent's).
 - Other skills live in `.opencode/skills/`; prefer a matching skill over ad hoc
   procedure.
 
