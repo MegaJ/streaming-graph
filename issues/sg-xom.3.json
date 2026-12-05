@@ -11,9 +11,9 @@
   "id": "sg-xom.3",
   "labels": [],
   "parent": "sg-xom",
-  "priority": 2,
+  "priority": 4,
   "status": "open",
   "title": "Separate core and visualization capabilities into packages",
   "type": "task",
-  "updated_at": "2026-12-05T09:41:17Z"
+  "updated_at": "2026-12-05T09:48:10Z"
 }
