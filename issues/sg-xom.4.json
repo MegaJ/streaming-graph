@@ -14,9 +14,9 @@
   "id": "sg-xom.4",
   "labels": [],
   "parent": "sg-xom",
-  "priority": 2,
+  "priority": 1,
   "status": "open",
   "title": "Add dev-only Phoenix Bandit LiveView debug shell",
   "type": "task",
-  "updated_at": "2026-12-05T09:41:17Z"
+  "updated_at": "2026-12-05T09:48:10Z"
 }
