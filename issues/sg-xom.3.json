@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T09:40:57Z",
+  "description": "Resolve the package boundary from the separate GitHub issue. Keep a monorepo. Decide umbrella apps vs path dependencies; enforce that core does not depend on Phoenix, LiveView, Sigma, Kino, or Livebook; add a compile/CI guard. Link back to GitHub #16.",
+  "id": "sg-xom.3",
+  "labels": [],
+  "parent": "sg-xom",
+  "priority": 2,
+  "status": "open",
+  "title": "Separate core and visualization capabilities into packages",
+  "type": "task",
+  "updated_at": "2026-12-05T09:40:57Z"
+}
