@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-xom.8"
+  ],
   "blocks": [],
   "created": "2026-12-05T09:40:57Z",
   "description": "Add Cypher/query input, result table, referenced-nodes/edges subgraph projection, row-to-graph focus, query limits, and a toggleable diagnostic explanation mode. Real execution depends on the Cypher parser/planner; fixtures may be used first.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Add end-user Cypher Graph Explorer",
   "type": "task",
-  "updated_at": "2026-12-05T09:40:57Z"
+  "updated_at": "2026-12-05T09:41:17Z"
 }

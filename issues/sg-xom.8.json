@@ -6,7 +6,8 @@
     "sg-xom.7"
   ],
   "blocks": [
-    "sg-xom.10"
+    "sg-xom.10",
+    "sg-xom.11"
   ],
   "created": "2026-12-05T09:40:57Z",
   "description": "Implement GraphDocument projection and a shared GraphView LiveView component backed by a Sigma.js/graphology JS hook. Support full-document load, selection events, and lazy NodeDetail loading.",
