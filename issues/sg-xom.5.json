@@ -3,7 +3,9 @@
   "blocked_by": [
     "sg-xom.4"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-xom.6"
+  ],
   "created": "2026-12-05T09:40:57Z",
   "description": "Implement Viz.write_artifact!/2, an artifact manifest, and an open-artifact view. A snapshot must remain viewable after the originating test process exits.",
   "id": "sg-xom.5",
