@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T09:40:37Z",
+  "description": "Track the work from https://github.com/MegaJ/streaming-graph/issues/16: one visualization system for test debugging and end-user Cypher subgraph exploration. Core engine stays UI-free; visualization is layered on read-only snapshot/projection APIs. First usable milestone is a raw GenServer state view.",
+  "id": "sg-xom",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Graph visualization for test debugging and Cypher exploration",
+  "type": "epic",
+  "updated_at": "2026-12-05T09:40:37Z"
+}
