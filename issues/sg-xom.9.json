@@ -4,7 +4,9 @@
     "sg-xom.1",
     "sg-xom.4"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-xom.10"
+  ],
   "created": "2026-12-05T09:40:57Z",
   "description": "Add an optional node state-change telemetry/tap and a visualization adapter that publishes over Phoenix.PubSub. NodeServer must not know Phoenix. LiveView tracks selected node ids/runs and subscribes/unsubscribes as needed. Start with polling if the tap is not ready.",
   "id": "sg-xom.9",
