@@ -6,7 +6,8 @@
   ],
   "blocks": [
     "sg-xom.5",
-    "sg-xom.8"
+    "sg-xom.8",
+    "sg-xom.9"
   ],
   "created": "2026-12-05T09:40:57Z",
   "description": "Add a minimal Phoenix endpoint using Bandit.PhoenixAdapter, a LiveView /debug page for raw node state, and dev-only Phoenix LiveDashboard at /dashboard. No Sigma yet. Endpoint must not start in production.",
