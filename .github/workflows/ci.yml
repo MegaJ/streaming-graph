@@ -22,7 +22,7 @@ jobs:
         uses: erlef/setup-beam@v1.24.1
         with:
           elixir-version: '1.20.5'
-          otp-version: '29'
+          otp-version: '29.0'
           version-type: strict
 
       - name: Cache deps and _build
