@@ -1,5 +1,5 @@
 defmodule StreamingGraph.TelemetryTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
@@ -35,6 +35,8 @@ defmodule StreamingGraph.TelemetryTest do
     refute_receive {:telemetry_event, _, _, _}, 100
   end
 
+  # Temporary contract test (GH #30): remove once the standing-query and
+  # watermark behavior tests assert the event names directly.
   test "reserves event names for later observability work" do
     assert Telemetry.event_name(:node_started) == @node_started_event
 

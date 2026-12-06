@@ -79,6 +79,8 @@ defmodule StreamingGraph.Telemetry do
   """
   @spec node_started(NodeState.node_id()) :: :ok
   def node_started(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
+    # `:count` is the measurement key that counter metrics aggregate. Each event
+    # is one node start, so the measurement is 1, not a running total.
     :telemetry.execute(event_name(:node_started), %{count: 1}, %{node_id: node_id})
   end
 end
