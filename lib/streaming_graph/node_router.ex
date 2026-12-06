@@ -28,6 +28,20 @@ defmodule StreamingGraph.NodeRouter do
   end
 
   @doc """
+  Returns a node's snapshot only when the node is already running.
+
+  This is a read-only path for inspection. It does not start nodes and returns
+  `{:error, :not_started}` when the node is not currently registered.
+  """
+  @spec fetch_node_snapshot(NodeState.node_id()) :: {:ok, NodeState.t()} | {:error, :not_started}
+  def fetch_node_snapshot(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
+    case GenServer.whereis(NodeRegistry.via_tuple(node_id)) do
+      nil -> {:error, :not_started}
+      node_pid -> safe_get_node_snapshot(node_pid)
+    end
+  end
+
+  @doc """
   Creates an edge by delivering a half-edge to each endpoint.
 
   Both deliveries go through `send_to_node/2`, so they are tracked for
@@ -51,6 +65,12 @@ defmodule StreamingGraph.NodeRouter do
     node_pid = ensure_node_started(node_id)
     :ok = InFlightCounter.increment()
     :ok = GenServer.call(node_pid, {:apply_write_operations, operations})
+  end
+
+  defp safe_get_node_snapshot(node_pid) do
+    {:ok, GenServer.call(node_pid, :get_node_snapshot)}
+  catch
+    :exit, _reason -> {:error, :not_started}
   end
 
   defp ensure_node_started(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
