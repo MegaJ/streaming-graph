@@ -5,14 +5,15 @@
     "sg-031.2",
     "sg-031.3"
   ],
+  "closed_at": "2026-12-06T07:25:53Z",
   "created": "2026-12-05T21:18:10Z",
   "description": "Create StreamingGraph.Telemetry with documented event names and emit helpers. Add node process started events and any node lifecycle events needed by the metrics work. Only depend on :telemetry. Add tests that attach a handler and assert events. No PromEx coupling.",
   "id": "sg-031.1",
   "labels": [],
   "parent": "sg-031",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Add core telemetry contract and node lifecycle events",
   "type": "task",
-  "updated_at": "2026-12-05T21:19:39Z"
+  "updated_at": "2026-12-06T07:25:53Z"
 }
