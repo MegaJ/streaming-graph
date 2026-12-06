@@ -17,6 +17,7 @@ defmodule StreamingGraph.Node do
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeState
+  alias StreamingGraph.Telemetry
   alias StreamingGraph.WriteOperations
 
   @doc "Starts a node registered under its canonical node id."
@@ -37,7 +38,10 @@ defmodule StreamingGraph.Node do
   end
 
   @impl true
-  def init(node_id), do: {:ok, %NodeState{node_id: node_id}}
+  def init(node_id) do
+    Telemetry.node_started(node_id)
+    {:ok, %NodeState{node_id: node_id}}
+  end
 
   @impl true
   def handle_call(:get_node_snapshot, _from, node_state), do: {:reply, node_state, node_state}
