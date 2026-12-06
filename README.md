@@ -14,7 +14,7 @@ bw prime              # required before any agent starts work
 mix ci                # format check, tests, Credo, ExDNA, Reach
 ```
 
-Elixir >= 1.15 and OTP >= 26 are required. JavaScript tooling (only used for
+Elixir >= 1.20.5 and OTP >= 29 are required. JavaScript tooling (only used for
 lefthook) is managed with `pnpm`; do not use `npm` or `npx`.
 
 ## Working here
@@ -22,9 +22,9 @@ lefthook) is managed with `pnpm`; do not use `npm` or `npx`.
 - Work is tracked in `bw`; see [`AGENTS.md`](AGENTS.md) for the short rules.
 - Work in small steps: one ticket, one worktree, one concern, one PR. Unrelated
   work such as observability gets its own PR.
-- Push the branch or `main` as appropriate and open a PR when review is needed,
-  then stop. Agents never merge unless explicitly instructed; the user normally
-  merges on GitHub.
+- Push the branch or `main` as appropriate, open a PR when review is needed, and
+  post review comments freely, then stop. Agents never merge unless explicitly
+  instructed; the user normally merges on GitHub.
 - Follow RED → GREEN → REFACTOR and run `mix ci` before pushing.
 - Local observability: `scripts/observability up` / `urls` / `down`
   ([`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md)).

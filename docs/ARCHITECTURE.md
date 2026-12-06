@@ -15,7 +15,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 - The project is licensed **MIT**. Every source file is original work or comes from a permissively licensed dependency.
 - The design is inspired by Quine (thatDot), which is MIT with the Commons Clause. We do **not** copy its code, structure, UI, recipes, or sample data.
 - **Do not fetch or read source code from `github.com/thatdot/quine`.** Design from the public documentation only (section 17).
-- Do not copy recipe YAML or sample data into the repository. Write our own queries and generate our own synthetic data. A test that downloads thatDot's sample data at test time is allowed only behind an opt-in tag (`@tag :external_data`), and the data must never be committed.
+- Do not copy recipe YAML into the repository; write our own queries. The published sample data (the endpoint and network JSON files linked from the APT detection recipe page) is the best acceptance test and **should be used**: fetch it explicitly with `mix streaming_graph.fetch_sample_data` (URLs taken from the recipe page) into the git-ignored `tmp/sample_data/` directory. Tests that consume it must be opt-in with `@tag :external_data` and excluded from the default test suite (section 14.3). We found no license statement for that data, so never commit it or ship it in the package. Also keep a synthetic generator for CI runs without network access.
 - Keep a `SOURCES.md` listing every public document each design decision came from.
 - Material copied from the openCypher project (grammar, TCK scenarios) is Apache-2.0. Keep its license notice next to anything copied.
 - Do not use the trademark "Quine" in names, package names, or UI.
@@ -26,12 +26,12 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 - Message tags are fully descriptive atoms, e.g. `:subpattern_answer_changed`.
 - Edge types, labels, and property keys are **strings**, never atoms, because they come from user input (atoms are never garbage collected).
 - Pure functions return `{new_state, outgoing_messages}`; processes do the sending. Keep logic out of `handle_*` callbacks.
-- Typespecs on every public function. `mix format` clean. Dialyzer is welcome but optional.
+- Typespecs on every public function. `mix format` clean and `mix ci` green (compile with warnings as errors, format check, tests, strict Credo, ExDNA, Reach). Dialyzer is deliberately excluded from this repo.
 
 ### 1.3 Toolchain
 
-- Elixir >= 1.15, OTP >= 26.
-- Dependencies: `nimble_parsec` (parser), `jason` (JSON), `stream_data` (property tests, test only).
+- Elixir >= 1.20.5, OTP >= 29.
+- Dependencies: `jason` (JSON), `stream_data` (property tests, test only), plus the existing Elixir Vibe quality stack (`mix ci`; Dialyzer excluded). `nimble_parsec` is already a dependency and is the fallback parser. A Rust toolchain is needed to build the preferred parser Port (section 10, M5a); do not add new parser dependencies before that spike.
 - No persistence in the MVP. Everything is in memory.
 
 ---
@@ -42,7 +42,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 
 - Nodes as processes with properties, labels, and directed typed edges, all in memory.
 - Deterministic node identity via an `idFrom` function.
-- A Cypher subset (grown in tiers, section 10) parsed with `nimble_parsec`.
+- A Cypher subset (grown in tiers, section 10), parsed by `decypher` run as a Port (`nimble_parsec` as fallback).
 - **One-shot queries**, including ingest queries and result-enrichment queries.
 - **Standing queries** in `DISTINCT_ID` mode over tree-shaped patterns.
 - Ingest of newline-delimited JSON files, driven by an ingest query.
@@ -54,7 +54,7 @@ REST API, exploration UI, persistence/journals/snapshots, historical (time-trave
 
 ### 2.3 MVP acceptance
 
-A test ingests synthetic endpoint and network events (section 14.3), registers the exfiltration standing query, and observes **exactly one** match, for the correct file node. The enrichment query then creates `NEXT` edges and returns a URL-shaped string.
+A default-suite test ingests synthetic endpoint and network events (section 14.3), registers the exfiltration standing query, and observes **exactly one** match, for the correct file node. The enrichment query then creates `NEXT` edges and returns a URL-shaped string. The same assertion runs against the published sample data behind the opt-in `@tag :external_data`.
 
 ---
 
@@ -124,7 +124,7 @@ StreamingGraph.Application
 - **`NodeRouter.send_to_node(node_id, message)`** is the only way to address a node. It looks up or starts the process and does a `GenServer.cast`.
 - Mailbox ordering is guaranteed only between one sender and one receiver. **The algorithm must be correct under any interleaving.** Never rely on global ordering.
 - Node processes are `:temporary`. If one crashes, its state is lost; let tests fail loudly. (Persistence later makes this recoverable.)
-- A `GenServer.call` is used only for reads (`:get_node_snapshot`) and for write batches from the executor, which returns `:ok` once the writes are applied (not once standing-query cascades finish).
+- A `GenServer.call` is used only for reads (`:get_node_snapshot`) and for **direct** write batches from the executor, which returns `:ok` once the writes are applied (not once standing-query cascades finish). Propagated/cascade messages stay casts.
 
 ### 5.1 Quiescence (test support)
 
@@ -436,19 +436,28 @@ A multi-node `MATCH (a), (b), (c) WHERE id(a) = ... AND id(b) = ... AND id(c) = 
 
 ### 9.5 Writes during a query
 
-Write operations are batched per node and sent with `GenServer.call` so the executor knows they were applied before it returns. Standing-query cascades triggered by the writes continue asynchronously.
+**Direct** write operations from the executor are batched per node and sent with `GenServer.call`, so the executor knows they were applied before it returns. The ack also confirms that any cascades the writes triggered have been registered. Standing-query cascades themselves are cast-based and continue asynchronously; they are never part of the executor's call tree.
 
 ---
 
-## 10. Cypher front end (`nimble_parsec`)
+## 10. Cypher front end
 
-Goal: be compatible with the dialect Quine documents (openCypher v9 plus its documented differences), not invent a new language. We try `nimble_parsec` first. Keep a clean AST boundary so the parser can be replaced later (for example by a Port to an external parser) without touching the planner.
+Goal: be compatible with the dialect Quine documents (openCypher v9 plus its documented differences), not invent a new language.
+
+Checked against Quine's public Cypher pages (differences, enhancements, functions, procedures) and release notes: every Quine extension is a function, a procedure, a data-type or storage difference (maps and lists as property values), or a semantic rule. We found **no new grammar**. The one syntax-adjacent item is access to duration units (`duration.unit` and `duration["unit"]`), which uses ordinary property and subscript syntax. Bare relationship patterns used as booleans are, as far as we know, already part of openCypher's expression grammar; Quine's pages describe them as semantic support.
+
+So we prefer an **existing parser** to produce the AST, and we write only the lowering from its output into our own AST structs. Keep `Cypher.Parser` a behaviour so implementations are swappable. Decision: use **`decypher`** (github.com/sunsided/decypher): a Rust parser with a typed AST, source spans for errors, optional `serde` support, and an explicit "unsupported production" error instead of a panic. It is triple-licensed (EUPL-1.2, MIT, Apache-2.0); we use it under MIT. It is young and its AST is documented as unstable, so pin an exact version and keep golden-file tests. Run it as a Port that prints the AST as JSON. Fallbacks, only if the M5a spike fails: `open_cypher`, `libcypher-parser` (C, Apache-2.0, beta), or a parser we write with `nimble_parsec`. Avoid NIFs for parsing: a crash would take down the VM. Parsing is cheap and happens once per query, so Port overhead does not matter.
+
+> **Decision to revisit:** M5a commits to the external `decypher` parser via a
+> Port; `nimble_parsec` is only a fallback if the spike fails. Do not add new
+> parser dependencies until the spike is resolved. If a pure-Elixir parser is
+> preferred from the start, revisit this decision before M5b.
 
 ### 10.1 Pipeline
 
 ```
 query text
-  -> Cypher.Parser (nimble_parsec)      -> AST            (mirrors syntax)
+  -> Cypher.Parser (behaviour, see M5a) -> AST            (our own structs)
   -> Cypher.Planner                     -> IR             (normalized: pattern graph + predicates + projections)
   -> StandingQuery.Compiler             -> compiled tree  (section 8)
   -> OneShot.Executor                   -> rows           (section 9)
@@ -528,7 +537,7 @@ Construct checklist for tier 0:
 
 Quine-specific features are almost entirely **function and procedure names** (`idFrom`, `strId`, `text.urlencode`, `recentNodes`, ...), which parse as ordinary calls. The dialect differences live in the planner and executors, not in the grammar.
 
-### 10.4 `nimble_parsec` notes
+### 10.4 `nimble_parsec` notes (only if the fallback is used)
 
 - Organize as modules: lexical helpers (whitespace, comments, identifiers, literals, a case-insensitive `keyword/1`), patterns, expressions, clauses, and a top-level statement parser. Use `defcombinatorp` and `parsec/1` for recursion; split across modules if compile times grow.
 - No built-in left recursion: write the expression grammar as precedence levels (`OR` > `XOR` > `AND` > `NOT` > comparison > additive > multiplicative > power > unary > postfix > atom). If this becomes painful, keep `nimble_parsec` for lexing and clauses and write the expression part as a hand-written precedence-climbing parser.
@@ -623,8 +632,8 @@ lib/streaming_graph/standing_query/compiler.ex
 lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, notify_subscribers_if_changed/4
 lib/streaming_graph/standing_query/manager.ex
 lib/streaming_graph/standing_query/registry.ex
-lib/streaming_graph/cypher/lexical.ex          shared combinators
-lib/streaming_graph/cypher/parser.ex           nimble_parsec
+lib/streaming_graph/cypher/lexical.ex          shared combinators (fallback parser only)
+lib/streaming_graph/cypher/parser.ex           Cypher.Parser behaviour; implementation chosen in M5a (decypher Port preferred, nimble_parsec fallback)
 lib/streaming_graph/cypher/ast.ex
 lib/streaming_graph/cypher/planner.ex          AST -> IR
 lib/streaming_graph/cypher/functions.ex        idFrom, id, strId, text.urlencode, ...
@@ -662,13 +671,13 @@ This one property covers half-edge races, duplicate delivery, and lost updates. 
 
 ### 14.3 APT acceptance data
 
-Generate synthetic data in the same shape (do not commit thatDot's files):
+The published sample data is the primary end-to-end acceptance fixture, but it is opt-in: fetch it into git-ignored `tmp/sample_data/` with `mix streaming_graph.fetch_sample_data` and tag those tests `@tag :external_data` so the default suite never downloads it. For CI without network access, generate synthetic data in the same shape:
 
 - Endpoint events: `pid`, `event_type` in {WRITE, READ, DELETE, SEND, SPAWN, RECEIVE}, `time`, `object` (a file path or an address).
 - Network events: `src_ip`, `src_port`, `dst_ip`, `dst_port`, `proto`, `time`, `detail`.
 - Mostly benign noise, plus **one** planted exfiltration sequence (write by one process, read by another, delete by the reader, send by the reader), in shuffled positions.
 
-Assertions: exactly one match, for the planted file; the enrichment output contains the expected `NEXT` edges and a URL string. Optionally (tagged `:external_data`, excluded by default) run the same assertion against the published sample data and expect one match.
+Assertions: exactly one match (for the synthetic data, the planted file); the enrichment output contains the expected `NEXT` edges and a URL string. Run the same assertion against the fetched published sample data (`@tag :external_data`, excluded by default, needs network) and expect exactly one match.
 
 ### 14.4 Parser conformance
 
@@ -692,7 +701,9 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 
 **M4. Incremental standing-query engine.** Compiler from IR, evaluator (section 8), manager, registration, quiescence. *Done when:* the oracle property test (14.2) passes at 1,000+ generated cases, and the synthetic APT data produces exactly one match, **using hand-built IR (no Cypher yet)**.
 
-**M5. Cypher parser tier 0 and planner.** `nimble_parsec` parser for section 10.2; planner producing the same IR as M3/M4. *Done when:* all four example queries parse; the compiled standing query equals the hand-built one from M3.
+**M5a. Parser spike (timeboxed, about one day).** Build a small Rust command-line program (`cypher_ast_port`) that depends on `decypher` with its `serde` feature, reads one query per request on standard input (4-byte big-endian length prefix), and writes the AST as JSON, or the error with its span, on standard output with the same framing. Drive it from Elixir with an Erlang Port (`Port.open({:spawn_executable, path}, [:binary, packet: 4])`). Feed it the four tier-0 queries in section 10.2 and the tier-0 construct checklist (dotted function names such as `text.urlencode`, property access on parameters such as `$that.pid`, `SET x:Label`, chained `CREATE`, `RETURN DISTINCT ... AS`, string `+`). Record what parses, what the JSON looks like, the build and install story, and error quality. *Done when:* every tier-0 construct parses and the JSON for each fixture is saved as a golden file; or the failures are listed and a fallback decision is recorded in `SOURCES.md`.
+
+**M5b. Cypher front end tier 0 and planner.** `Cypher.Parser` behaviour with the selected implementation; lowering into our own AST structs; planner producing the same IR as M3/M4. *Done when:* all four example queries parse; the compiled standing query equals the hand-built one from M3.
 
 **M6. One-shot executor and ingest.** Anchors, expand, filter, set, create, with, return; `ingest_ndjson_file`; outputs with enrichment. *Done when:* the MVP acceptance in section 2.3 passes end to end from Cypher text.
 
@@ -710,7 +721,7 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 6. **Stale property overwrites.** Last-write-wins can be regressed by replays of older records for mutable properties. Not an issue for the immutable data in the MVP.
 7. **Relationship uniqueness.** Cypher forbids reusing one relationship twice within a match; existence-checking subscriptions are looser. Irrelevant for the exfiltration pattern, but write a test documenting the difference.
 8. **Non-monotonic changes.** Property overwrites and (later) deletions can retract answers; retraction of emitted matches is unspecified.
-9. **Compile time.** A large `nimble_parsec` grammar in one module compiles slowly. Split early.
+9. **Compile time.** A large `nimble_parsec` grammar in one module compiles slowly (fallback parser only). Split early.
 
 ---
 
@@ -718,7 +729,8 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 
 Design from public documentation only. Record each use in `SOURCES.md`.
 
-- Quine documentation site (`quine.io`): the Cypher-vs-Neo4j differences page, standing queries, ingest streams, core concepts (architecture, indexing / id provider, delivery guarantees, data modeling), and the APT detection recipe page (for behavior and scenario only; do not copy its YAML).
+- Quine documentation site (`quine.io`): the Cypher-vs-Neo4j differences, Cypher enhancements, functions, and procedures pages, standing queries, ingest streams, core concepts (architecture, indexing / id provider, delivery guarantees, data modeling), and the APT detection recipe page (for behavior and scenario only; do not copy its YAML).
+- Quine public REST API reference: https://quine.io/reference/rest-api/?av=v2#/ (API shape only; REST API is out of MVP scope).
 - The openCypher project: language specification, grammar (EBNF/XML), and TCK, under Apache-2.0.
 - `nimble_parsec`, `jason`, and `stream_data` documentation.
 

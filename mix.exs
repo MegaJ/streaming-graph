@@ -1,16 +1,37 @@
 defmodule StreamingGraph.MixProject do
   use Mix.Project
 
+  @minimum_elixir_requirement "~> 1.20.5"
+  @minimum_otp_release 29
+
   def project do
+    ensure_otp_version!()
+
     [
       app: :streaming_graph,
       version: "0.1.0",
-      elixir: "~> 1.15",
+      elixir: @minimum_elixir_requirement,
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
       deps: deps(),
       aliases: aliases()
     ]
+  end
+
+  @spec otp_supported?(String.t()) :: boolean()
+  def otp_supported?(otp_release) when is_binary(otp_release) do
+    String.to_integer(otp_release) >= @minimum_otp_release
+  end
+
+  defp ensure_otp_version! do
+    otp_release = System.otp_release()
+
+    unless otp_supported?(otp_release) do
+      raise Mix.Error,
+        message:
+          "streaming_graph requires OTP #{@minimum_otp_release} or newer, but OTP #{otp_release} " <>
+            "is running. Install OTP #{@minimum_otp_release} with mise and use `mise exec -- mix ...`."
+    end
   end
 
   # Run "mix help compile.app" to learn about applications.

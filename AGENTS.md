@@ -26,7 +26,7 @@ duplicate design detail here; follow the links.
 
 - **RED → GREEN → REFACTOR.** Write the failing test first, make it pass with
   the smallest change, then clean up. No implementation without a test.
-- Elixir >= 1.15 / OTP >= 26. Run `mix ci` before pushing: compile with warnings
+- Elixir >= 1.20.5 / OTP >= 29. Run `mix ci` before pushing: compile with warnings
   as errors, format check, tests, strict Credo (including Jump checks), ExDNA
   and Reach. Dialyzer is deliberately excluded from this repo.
 - Spell out every name (`standing_query`, not `sq`). Typespecs on public
@@ -49,8 +49,8 @@ duplicate design detail here; follow the links.
   explicitly instructed.
 - Every PR description must include a fenced Mermaid diagram. Do not bundle
   unrelated concerns into one PR to save time.
-- Committing, closing, syncing, pushing a branch or `main`, and opening a PR need
-  no extra approval. Merging does.
+- Committing, closing, syncing, pushing a branch or `main`, opening a PR, and
+  posting PR comments/reviews need no extra approval. Merging does.
 
 ## Tests
 
@@ -74,12 +74,14 @@ duplicate design detail here; follow the links.
 
 - `.opencode/skills/worktree-cleanup/SKILL.md` — invoke when work is done: stop
   dev servers, tear down this worktree's observability containers, then remove
-  the worktree (never another agent's).
+  the worktree and delete its merged branch locally and on `origin` (never
+  another agent's).
 - Other skills live in `.opencode/skills/`; prefer a matching skill over ad hoc
   procedure.
 
 ## External actions
 
 Ask before sending email/messages, deploying, or writing to live systems.
-Pushing a branch or `main` and opening a PR are expected workflow steps and do
-not need approval. Merging is not: wait for explicit instruction.
+Pushing a branch or `main`, opening a PR, and posting PR comments/reviews are
+expected workflow steps and do not need approval. Merging is not: wait for
+explicit instruction.
