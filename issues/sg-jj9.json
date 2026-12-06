@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T08:52:16Z",
+  "description": "From PR #27 review: standing_query_id should be unique UUIDv7 represented in binary (time-order hint). Consider ID provider module (uuidv7 provider + fixed/string provider for tests). Update IR type/docs/registry/message shape as needed. GitHub: follow-up from #27.",
+  "id": "sg-jj9",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Define standing_query_id format and provider",
+  "type": "task",
+  "updated_at": "2026-12-06T08:52:16Z"
+}
