@@ -60,12 +60,12 @@ defmodule StreamingGraph.StandingQuery.Subpattern do
   """
 
   alias StreamingGraph.StandingQuery
-  alias StreamingGraph.StandingQuery.ChildRequirement
+  alias StreamingGraph.StandingQuery.ChildSubpatternRequirement
 
   @type t :: %__MODULE__{
           subpattern_id: StandingQuery.subpattern_id() | nil,
           local_predicates: [StandingQuery.local_predicate()],
-          child_requirements: [ChildRequirement.t()]
+          child_requirements: [ChildSubpatternRequirement.t()]
         }
 
   defstruct subpattern_id: nil,
@@ -73,9 +73,9 @@ defmodule StreamingGraph.StandingQuery.Subpattern do
             child_requirements: []
 end
 
-defmodule StreamingGraph.StandingQuery.ChildRequirement do
+defmodule StreamingGraph.StandingQuery.ChildSubpatternRequirement do
   @moduledoc """
-  A requirement that a neighbor satisfies a child subpattern over a typed edge.
+  A requirement that a neighboring node satisfies a child subpattern over a typed edge.
   """
 
   alias StreamingGraph.StandingQuery

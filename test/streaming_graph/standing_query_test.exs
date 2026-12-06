@@ -2,7 +2,7 @@ defmodule StreamingGraph.StandingQueryTest do
   use ExUnit.Case, async: true
 
   alias StreamingGraph.StandingQuery
-  alias StreamingGraph.StandingQuery.ChildRequirement
+  alias StreamingGraph.StandingQuery.ChildSubpatternRequirement
   alias StreamingGraph.StandingQuery.Subpattern
 
   test "represents the exfiltration standing query shape from the architecture" do
@@ -16,17 +16,17 @@ defmodule StreamingGraph.StandingQueryTest do
           subpattern_id: "root_file",
           local_predicates: [],
           child_requirements: [
-            %ChildRequirement{
+            %ChildSubpatternRequirement{
               direction: :incoming,
               edge_type: "EVENT",
               child_subpattern_id: "write_event"
             },
-            %ChildRequirement{
+            %ChildSubpatternRequirement{
               direction: :incoming,
               edge_type: "EVENT",
               child_subpattern_id: "read_event"
             },
-            %ChildRequirement{
+            %ChildSubpatternRequirement{
               direction: :incoming,
               edge_type: "EVENT",
               child_subpattern_id: "delete_event"
@@ -45,7 +45,7 @@ defmodule StreamingGraph.StandingQueryTest do
           subpattern_id: "delete_event",
           local_predicates: [{:property_equals, "type", "DELETE"}],
           child_requirements: [
-            %ChildRequirement{
+            %ChildSubpatternRequirement{
               direction: :incoming,
               edge_type: "EVENT",
               child_subpattern_id: "process"
@@ -55,7 +55,7 @@ defmodule StreamingGraph.StandingQueryTest do
         "process" => %Subpattern{
           subpattern_id: "process",
           child_requirements: [
-            %ChildRequirement{
+            %ChildSubpatternRequirement{
               direction: :outgoing,
               edge_type: "EVENT",
               child_subpattern_id: "send_event"
@@ -84,17 +84,17 @@ defmodule StreamingGraph.StandingQueryTest do
     assert root_subpattern.local_predicates == []
 
     assert [
-             %ChildRequirement{
+             %ChildSubpatternRequirement{
                direction: :incoming,
                edge_type: "EVENT",
                child_subpattern_id: "write_event"
              },
-             %ChildRequirement{
+             %ChildSubpatternRequirement{
                direction: :incoming,
                edge_type: "EVENT",
                child_subpattern_id: "read_event"
              },
-             %ChildRequirement{
+             %ChildSubpatternRequirement{
                direction: :incoming,
                edge_type: "EVENT",
                child_subpattern_id: "delete_event"
