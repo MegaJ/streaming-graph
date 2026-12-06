@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "sg-9u7.2"
+  ],
   "created": "2026-12-06T07:43:44Z",
   "description": "Implement IR structs per ARCHITECTURE.md §8.2 in lib/streaming_graph/standing_query.ex: StreamingGraph.StandingQuery (standing_query_id, name, root_subpattern_id, result_column_name, subpatterns, parent_subpattern_ids), Subpattern (subpattern_id, local_predicates, child_requirements), ChildRequirement (direction, edge_type, child_subpattern_id). Predicates: {:property_equals,key,literal}, {:property_is_null,key}, {:property_is_not_null,key}, {:property_matches_regex,key,compiled_regex}, {:has_label,label}. Add typespecs; strings not atoms for labels/edge types/property keys.",
   "id": "sg-9u7.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Define standing-query IR structs",
   "type": "task",
-  "updated_at": "2026-12-06T07:43:44Z"
+  "updated_at": "2026-12-06T07:43:48Z"
 }
