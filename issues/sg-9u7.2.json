@@ -6,14 +6,15 @@
   "blocks": [
     "sg-9u7.4"
   ],
+  "closed_at": "2026-12-07T04:24:10Z",
   "created": "2026-12-06T07:43:44Z",
   "description": "Construct the tier-0 exfiltration pattern (ARCHITECTURE.md §10.2/§8.2) by hand as IR rooted at file. Shape: file \u003c-[:EVENT]- write_event(type=WRITE), file \u003c-[:EVENT]- read_event(type=READ), file \u003c-[:EVENT]- delete_event(type=DELETE), delete_event \u003c-[:EVENT]- process, process -[:EVENT]-\u003e send_event(type=SEND). Use string edge types/property keys; compile regex predicates only where needed.",
   "id": "sg-9u7.2",
   "labels": [],
   "parent": "sg-9u7",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Build exfiltration standing-query pattern as hand-written IR",
   "type": "task",
-  "updated_at": "2026-12-06T07:43:49Z"
+  "updated_at": "2026-12-07T04:24:10Z"
 }
