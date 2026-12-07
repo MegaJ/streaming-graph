@@ -33,7 +33,7 @@ defmodule StreamingGraph.StandingQuery do
           standing_query_id: standing_query_id() | nil,
           name: String.t() | nil,
           root_subpattern_id: subpattern_id() | nil,
-          result_column_name: String.t() | nil,
+          result_name: String.t() | nil,
           subpatterns: subpatterns(),
           parent_subpattern_ids: parent_subpattern_ids()
         }
@@ -41,7 +41,7 @@ defmodule StreamingGraph.StandingQuery do
   defstruct standing_query_id: nil,
             name: nil,
             root_subpattern_id: nil,
-            result_column_name: nil,
+            result_name: nil,
             subpatterns: %{},
             parent_subpattern_ids: %{}
 

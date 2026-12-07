@@ -10,7 +10,7 @@ defmodule StreamingGraph.StandingQueryTest do
       standing_query_id: "exfiltration",
       name: "exfiltration-watch",
       root_subpattern_id: "root_file",
-      result_column_name: "fileId",
+      result_name: "fileId",
       subpatterns: %{
         "root_file" => %Subpattern{
           subpattern_id: "root_file",
@@ -78,7 +78,7 @@ defmodule StreamingGraph.StandingQueryTest do
 
     assert standing_query.standing_query_id == "exfiltration"
     assert standing_query.root_subpattern_id == "root_file"
-    assert standing_query.result_column_name == "fileId"
+    assert standing_query.result_name == "fileId"
 
     root_subpattern = StandingQuery.root_subpattern(standing_query)
     assert root_subpattern.local_predicates == []

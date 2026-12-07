@@ -204,7 +204,7 @@ defmodule StreamingGraph.StandingQuery do
     :standing_query_id,
     :name,
     :root_subpattern_id,
-    :result_column_name,                 # e.g. "fileId"
+    :result_name,                        # e.g. "fileId"
     subpatterns: %{},                    # %{subpattern_id => Subpattern}
     parent_subpattern_ids: %{}           # %{child_subpattern_id => parent_subpattern_id}
   ]
@@ -372,7 +372,7 @@ Notes for implementers:
 - "Never sent" is treated as `false`, so an unchanged `false` costs nothing.
 - `half_edge_requirement_met?(node_state, nil)` is `true`. The manager is a subscriber with no requirement.
 - `required_half_edge` in a subscription is the **reverse** of the child requirement: if the parent's requirement is `:incoming "EVENT"` from the neighbor, the neighbor must hold `{:outgoing, "EVENT", parent_node_id}`.
-- The manager emits `{:standing_query_matched, ...}` handling: on each `false -> true` transition of the root answer, call the output callback once with `%{result_column_name => root_node_id}`. Open question: whether a later `true -> false -> true` should emit again (section 16).
+- The manager emits `{:standing_query_matched, ...}` handling: on each `false -> true` transition of the root answer, call the output callback once with `%{result_name => root_node_id}`. Open question: whether a later `true -> false -> true` should emit again (section 16).
 
 ### 8.6 When to call `evaluate_subpattern`
 
