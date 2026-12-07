@@ -6,14 +6,15 @@
   "blocks": [
     "sg-9u7.4"
   ],
+  "closed_at": "2026-12-07T04:24:10Z",
   "created": "2026-12-06T07:43:44Z",
   "description": "Add test/support/batch_matcher.ex (ARCHITECTURE.md §14.2). Pure in-memory reference matcher over a plain map graph (no Node/NodeRouter/process boundaries). Brute force: try each node as candidate root (with local-predicate pruning), recursively satisfy ChildRequirements by scanning half-edges/edges of required direction/type, backtrack. Returns matched root node ids. Keep simple/trustworthy; performance follow-up is GitHub #26.",
   "id": "sg-9u7.3",
   "labels": [],
   "parent": "sg-9u7",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Implement brute-force BatchMatcher oracle",
   "type": "task",
-  "updated_at": "2026-12-06T07:43:49Z"
+  "updated_at": "2026-12-07T04:24:10Z"
 }
