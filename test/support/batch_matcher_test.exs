@@ -57,16 +57,18 @@ defmodule StreamingGraph.Testing.BatchMatcherTest do
     assert MapSet.new(["root"]) == BatchMatcher.match(graph, nested_standing_query())
   end
 
-  test "ignores a candidate neighbor that does not hold the reciprocal half-edge" do
-    # The root sees an incoming EVENT edge, but write_event does not hold the
-    # matching outgoing EVENT half-edge back to root. The incremental engine
-    # would never confirm this neighbor, so the oracle must not either.
+  test "raises when a candidate neighbor is missing the reciprocal half-edge" do
+    # This is a fully reified graph, not a live graph with a write still in
+    # flight. A half-edge without its complement is therefore an invariant
+    # violation, so the oracle must fail loudly instead of reporting no match.
     graph = %{
       "root" => node(%{}, [], [{:incoming, "EVENT", "write_event"}]),
       "write_event" => node(%{"type" => "WRITE"}, [], [])
     }
 
-    assert MapSet.new() == BatchMatcher.match(graph, one_event_standing_query())
+    assert_raise ArgumentError, ~r/missing reciprocal half-edge/, fn ->
+      BatchMatcher.match(graph, one_event_standing_query())
+    end
   end
 
   test "matches files named alpha with a .txt path that are not deleted and labeled File" do

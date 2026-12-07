@@ -21,6 +21,11 @@ defmodule StreamingGraph.Testing.BatchMatcher do
   requirements are satisfied recursively by scanning the node's half-edges and
   backtracking over every candidate neighbor. There is no incremental state and
   no process involvement; the only goal is to be simple and trustworthy.
+
+  The graph is fully reified, not a live graph with writes still in flight, so
+  every edge must already exist as reciprocal half-edges on both endpoints.
+  `match/2` raises `ArgumentError` when a half-edge is one-sided or points to a
+  missing node.
   """
 
   alias StreamingGraph.StandingQuery
@@ -76,29 +81,43 @@ defmodule StreamingGraph.Testing.BatchMatcher do
   end
 
   # Candidate neighbors are the ones reachable by a half-edge of the required
-  # direction and type whose endpoint holds the reciprocal half-edge back.
+  # direction and type. Every such half-edge must have its reciprocal already,
+  # because the graph is fully reified.
   defp candidate_neighbor_ids(graph, node_id, node, child_requirement) do
     node
     |> half_edges()
-    |> Enum.filter(fn {direction, edge_type, neighbor_id} ->
-      direction == child_requirement.direction and
-        edge_type == child_requirement.edge_type and
-        reciprocal_half_edge?(graph, neighbor_id, direction, edge_type, node_id)
+    |> Enum.filter(fn {direction, edge_type, _neighbor_id} ->
+      direction == child_requirement.direction and edge_type == child_requirement.edge_type
     end)
-    |> Enum.map(fn {_direction, _edge_type, neighbor_id} -> neighbor_id end)
+    |> Enum.map(fn {direction, edge_type, neighbor_id} ->
+      ensure_reciprocal_half_edge!(graph, node_id, direction, edge_type, neighbor_id)
+      neighbor_id
+    end)
   end
 
-  # The engine stores both directions of every edge, so a candidate neighbor only
-  # counts when it holds the half-edge pointing back at this node. A malformed
-  # graph with one-sided half-edges therefore cannot produce a match.
-  defp reciprocal_half_edge?(graph, neighbor_id, direction, edge_type, node_id) do
-    case Map.fetch(graph, neighbor_id) do
-      {:ok, neighbor} ->
-        reciprocal = {complementary_direction(direction), edge_type, node_id}
-        MapSet.member?(half_edges(neighbor), reciprocal)
+  # The live engine stores both directions of every edge, and a missing half-edge
+  # there only means the write has not arrived yet. In a fully reified graph it is
+  # an invariant violation, so fail loudly instead of treating it as a non-match.
+  defp ensure_reciprocal_half_edge!(graph, node_id, direction, edge_type, neighbor_id) do
+    neighbor =
+      case Map.fetch(graph, neighbor_id) do
+        {:ok, neighbor} ->
+          neighbor
 
-      :error ->
-        false
+        :error ->
+          raise ArgumentError,
+                "malformed graph: #{inspect(node_id)}'s " <>
+                  "#{inspect({direction, edge_type, neighbor_id})} half-edge points to " <>
+                  "missing node #{inspect(neighbor_id)}"
+      end
+
+    reciprocal = {complementary_direction(direction), edge_type, node_id}
+
+    unless MapSet.member?(half_edges(neighbor), reciprocal) do
+      raise ArgumentError,
+            "malformed graph: node #{inspect(neighbor_id)} is missing reciprocal half-edge " <>
+              "#{inspect(reciprocal)} for #{inspect(node_id)}'s " <>
+              "#{inspect({direction, edge_type, neighbor_id})} half-edge"
     end
   end
 
