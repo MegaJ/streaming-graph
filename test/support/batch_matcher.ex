@@ -24,7 +24,6 @@ defmodule StreamingGraph.Testing.BatchMatcher do
   """
 
   alias StreamingGraph.StandingQuery
-  alias StreamingGraph.StandingQuery.ChildSubpatternRequirement
   alias StreamingGraph.StandingQuery.Subpattern
 
   @type node_id :: term()
@@ -35,7 +34,12 @@ defmodule StreamingGraph.Testing.BatchMatcher do
         }
   @type graph :: %{optional(node_id()) => node_data()}
 
-  @doc "Returns the ids of every node that satisfies the standing query's root subpattern."
+  @doc """
+  Returns the set of ids of every node that satisfies the standing query's root subpattern.
+
+  The result is a `MapSet` so callers can compare matches as a set regardless of
+  graph iteration order.
+  """
   @spec match(graph(), StandingQuery.t()) :: MapSet.t(node_id())
   def match(graph, %StandingQuery{} = standing_query) do
     root_subpattern = StandingQuery.root_subpattern(standing_query)
@@ -50,34 +54,56 @@ defmodule StreamingGraph.Testing.BatchMatcher do
 
   defp subpattern_satisfied?(graph, node_id, %Subpattern{} = subpattern, standing_query, visited) do
     with false <- MapSet.member?(visited, subpattern.subpattern_id),
-         {:ok, node} <- Map.fetch(graph, node_id) do
+         {:ok, node} <- Map.fetch(graph, node_id),
+         true <- local_predicates_hold?(node, subpattern.local_predicates) do
       visited = MapSet.put(visited, subpattern.subpattern_id)
 
-      local_predicates_hold?(node, subpattern.local_predicates) and
-        Enum.all?(subpattern.child_requirements, fn requirement ->
-          child_requirement_satisfied?(graph, node, requirement, standing_query, visited)
-        end)
+      Enum.all?(subpattern.child_requirements, fn child_requirement ->
+        child_subpattern =
+          Map.fetch!(standing_query.subpatterns, child_requirement.child_subpattern_id)
+
+        candidate_neighbor_ids =
+          candidate_neighbor_ids(graph, node_id, node, child_requirement)
+
+        Enum.any?(
+          candidate_neighbor_ids,
+          &subpattern_satisfied?(graph, &1, child_subpattern, standing_query, visited)
+        )
+      end)
     else
       _unsatisfied -> false
     end
   end
 
-  defp child_requirement_satisfied?(
-         graph,
-         node,
-         %ChildSubpatternRequirement{} = requirement,
-         standing_query,
-         visited
-       ) do
-    child_subpattern = Map.fetch!(standing_query.subpatterns, requirement.child_subpattern_id)
-
+  # Candidate neighbors are the ones reachable by a half-edge of the required
+  # direction and type whose endpoint holds the reciprocal half-edge back.
+  defp candidate_neighbor_ids(graph, node_id, node, child_requirement) do
     node
     |> half_edges()
-    |> Enum.any?(fn {direction, edge_type, neighbor_id} ->
-      direction == requirement.direction and edge_type == requirement.edge_type and
-        subpattern_satisfied?(graph, neighbor_id, child_subpattern, standing_query, visited)
+    |> Enum.filter(fn {direction, edge_type, neighbor_id} ->
+      direction == child_requirement.direction and
+        edge_type == child_requirement.edge_type and
+        reciprocal_half_edge?(graph, neighbor_id, direction, edge_type, node_id)
     end)
+    |> Enum.map(fn {_direction, _edge_type, neighbor_id} -> neighbor_id end)
   end
+
+  # The engine stores both directions of every edge, so a candidate neighbor only
+  # counts when it holds the half-edge pointing back at this node. A malformed
+  # graph with one-sided half-edges therefore cannot produce a match.
+  defp reciprocal_half_edge?(graph, neighbor_id, direction, edge_type, node_id) do
+    case Map.fetch(graph, neighbor_id) do
+      {:ok, neighbor} ->
+        reciprocal = {complementary_direction(direction), edge_type, node_id}
+        MapSet.member?(half_edges(neighbor), reciprocal)
+
+      :error ->
+        false
+    end
+  end
+
+  defp complementary_direction(:incoming), do: :outgoing
+  defp complementary_direction(:outgoing), do: :incoming
 
   defp local_predicates_hold?(node, local_predicates) do
     Enum.all?(local_predicates, fn predicate -> predicate_holds?(node, predicate) end)

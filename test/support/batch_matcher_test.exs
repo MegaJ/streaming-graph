@@ -57,7 +57,22 @@ defmodule StreamingGraph.Testing.BatchMatcherTest do
     assert MapSet.new(["root"]) == BatchMatcher.match(graph, nested_standing_query())
   end
 
-  test "evaluates every supported local predicate against properties and labels" do
+  test "ignores a candidate neighbor that does not hold the reciprocal half-edge" do
+    # The root sees an incoming EVENT edge, but write_event does not hold the
+    # matching outgoing EVENT half-edge back to root. The incremental engine
+    # would never confirm this neighbor, so the oracle must not either.
+    graph = %{
+      "root" => node(%{}, [], [{:incoming, "EVENT", "write_event"}]),
+      "write_event" => node(%{"type" => "WRITE"}, [], [])
+    }
+
+    assert MapSet.new() == BatchMatcher.match(graph, one_event_standing_query())
+  end
+
+  test "matches files named alpha with a .txt path that are not deleted and labeled File" do
+    # The pattern describes a File node with name "alpha", a path ending in
+    # ".txt", and a null deleted_at property. Cypher treats a missing property
+    # as null, so a node without deleted_at also counts as "not deleted".
     matching_properties = %{
       "name" => "alpha",
       "deleted_at" => nil,
@@ -65,13 +80,20 @@ defmodule StreamingGraph.Testing.BatchMatcherTest do
     }
 
     graph = %{
+      # Satisfies every predicate.
       "matching" => node(matching_properties, ["File"], []),
+      # deleted_at is absent instead of explicitly nil; both mean null.
       "missing_null_property" =>
         node(%{"name" => "alpha", "path" => "/tmp/file.txt"}, ["File"], []),
+      # Fails property_equals because the name is "beta".
       "wrong_name" => node(%{matching_properties | "name" => "beta"}, ["File"], []),
+      # Fails property_is_null because deleted_at has a timestamp.
       "not_null" => node(%{matching_properties | "deleted_at" => "2026-12-06"}, ["File"], []),
+      # Fails property_is_not_null because the path is absent.
       "missing_path" => node(%{"name" => "alpha", "deleted_at" => nil}, ["File"], []),
+      # Fails the regex because the path does not end in ".txt".
       "not_txt" => node(%{matching_properties | "path" => "/tmp/file.log"}, ["File"], []),
+      # Fails has_label because the node has no labels.
       "unlabeled" => node(matching_properties, [], [])
     }
 
@@ -154,6 +176,25 @@ defmodule StreamingGraph.Testing.BatchMatcherTest do
         }
       },
       parent_subpattern_ids: %{"write_event" => "root", "marker" => "write_event"}
+    }
+  end
+
+  defp one_event_standing_query do
+    %StandingQuery{
+      standing_query_id: "one-event",
+      root_subpattern_id: "root",
+      result_name: "rootId",
+      subpatterns: %{
+        "root" => %Subpattern{
+          subpattern_id: "root",
+          child_requirements: [requirement(:incoming, "EVENT", "write_event")]
+        },
+        "write_event" => %Subpattern{
+          subpattern_id: "write_event",
+          local_predicates: [{:property_equals, "type", "WRITE"}]
+        }
+      },
+      parent_subpattern_ids: %{"write_event" => "root"}
     }
   end
 
