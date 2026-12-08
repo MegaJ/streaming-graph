@@ -34,7 +34,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     refute Map.has_key?(snapshot.standing_query_states, {"exfiltration", "file"})
   end
 
-  test "node handles standing-query registration, subscription, and answer messages" do
+  test "node handles standing-query subscription and answer messages" do
     standing_query = Patterns.exfiltration()
     :ok = StandingQueryRegistry.put(standing_query)
 
@@ -45,10 +45,8 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     required_half_edge = {:outgoing, "EVENT", node_id}
     answer_satisfied? = true
 
-    :ok = NodeRouter.send_to_node(node_id, {:register_standing_query, standing_query})
-    # Registration is idempotent: a duplicate message should not create extra state.
-    :ok = NodeRouter.send_to_node(node_id, {:register_standing_query, standing_query})
-
+    # The node started after this query was put into the registry, so init already
+    # recorded root participation for it.
     :ok =
       NodeRouter.send_to_node(
         node_id,
@@ -72,7 +70,25 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     assert subpattern_state.neighbor_answers == %{
              {"write_event", answering_node_id} => answer_satisfied?
            }
+  end
 
+  test "registering the same standing query twice is idempotent" do
+    standing_query = Patterns.exfiltration()
+    :ok = StandingQueryRegistry.put(standing_query)
+
+    node_id = NodeId.from_values(["m4b-node-idempotent", System.unique_integer([:positive])])
+    _snapshot_from_init = NodeRouter.get_node_snapshot(node_id)
+
+    :ok = NodeRouter.send_to_node(node_id, {:register_standing_query, standing_query})
+    :ok = NodeRouter.send_to_node(node_id, {:register_standing_query, standing_query})
+    Testing.wait_for_quiescence()
+
+    snapshot = NodeRouter.get_node_snapshot(node_id)
+    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    assert %SubpatternState{} = subpattern_state
+    assert subpattern_state.subscribers == %{}
+    assert subpattern_state.neighbor_answers == %{}
     assert map_size(snapshot.standing_query_states) == 1
   end
 end
