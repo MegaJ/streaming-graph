@@ -97,13 +97,12 @@ defmodule StreamingGraph.Node do
           required_half_edge_or_nil},
          node_state
        ) do
-    record_subscriber(
-      node_state,
-      standing_query_id,
-      subpattern_id,
-      subscriber_id,
-      required_half_edge_or_nil
-    )
+    record_subscriber(node_state, %{
+      standing_query_id: standing_query_id,
+      subpattern_id: subpattern_id,
+      subscriber_id: subscriber_id,
+      required_half_edge: required_half_edge_or_nil
+    })
   end
 
   defp apply_supported_operation(
@@ -112,13 +111,12 @@ defmodule StreamingGraph.Node do
          node_state
        )
        when is_boolean(satisfied?) do
-    record_neighbor_answer(
-      node_state,
-      standing_query_id,
-      subpattern_id,
-      answering_node_id,
-      satisfied?
-    )
+    record_neighbor_answer(node_state, %{
+      standing_query_id: standing_query_id,
+      child_subpattern_id: subpattern_id,
+      answering_node_id: answering_node_id,
+      satisfied?: satisfied?
+    })
   end
 
   defp apply_supported_operation(
@@ -148,86 +146,73 @@ defmodule StreamingGraph.Node do
   @spec register_standing_query(NodeState.t(), StandingQuery.t()) :: NodeState.t()
   defp register_standing_query(node_state, %StandingQuery{} = standing_query) do
     # M4-B plumbing: record root participation. Evaluation is wired in M4-C.
-    ensure_subpattern_state(
+    update_subpattern_state(
       node_state,
       standing_query.standing_query_id,
-      standing_query.root_subpattern_id
+      standing_query.root_subpattern_id,
+      &Function.identity/1
     )
   end
 
-  @spec record_subscriber(
-          NodeState.t(),
-          StandingQuery.standing_query_id(),
-          StandingQuery.subpattern_id(),
-          term(),
-          NodeState.half_edge() | nil
-        ) :: NodeState.t()
-  defp record_subscriber(
-         node_state,
-         standing_query_id,
-         subpattern_id,
-         subscriber_id,
-         required_half_edge_or_nil
-       ) do
+  @spec record_subscriber(NodeState.t(), %{
+          standing_query_id: StandingQuery.standing_query_id(),
+          subpattern_id: StandingQuery.subpattern_id(),
+          subscriber_id: term(),
+          required_half_edge: NodeState.half_edge() | nil
+        }) :: NodeState.t()
+  defp record_subscriber(node_state, %{
+         standing_query_id: standing_query_id,
+         subpattern_id: subpattern_id,
+         subscriber_id: subscriber_id,
+         required_half_edge: required_half_edge
+       }) do
     update_subpattern_state(node_state, standing_query_id, subpattern_id, fn subpattern_state ->
       %{
         subpattern_state
-        | subscribers:
-            Map.put(subpattern_state.subscribers, subscriber_id, required_half_edge_or_nil)
+        | subscribers: Map.put(subpattern_state.subscribers, subscriber_id, required_half_edge)
       }
     end)
   end
 
-  @spec record_neighbor_answer(
-          NodeState.t(),
-          StandingQuery.standing_query_id(),
-          StandingQuery.subpattern_id(),
-          NodeState.node_id(),
-          boolean()
-        ) :: NodeState.t()
-  defp record_neighbor_answer(
-         node_state,
-         standing_query_id,
-         child_subpattern_id,
-         answering_node_id,
-         satisfied?
-       ) do
+  @spec record_neighbor_answer(NodeState.t(), %{
+          standing_query_id: StandingQuery.standing_query_id(),
+          child_subpattern_id: StandingQuery.subpattern_id(),
+          answering_node_id: NodeState.node_id(),
+          satisfied?: boolean()
+        }) :: NodeState.t()
+  defp record_neighbor_answer(node_state, %{
+         standing_query_id: standing_query_id,
+         child_subpattern_id: child_subpattern_id,
+         answering_node_id: answering_node_id,
+         satisfied?: satisfied?
+       }) do
     case StandingQueryRegistry.get(standing_query_id) do
       {:ok, standing_query} ->
-        parent_subpattern_id = Map.get(standing_query.parent_subpattern_ids, child_subpattern_id)
-
-        store_neighbor_answer(
-          node_state,
-          standing_query_id,
-          parent_subpattern_id,
-          child_subpattern_id,
-          answering_node_id,
-          satisfied?
-        )
+        store_neighbor_answer(node_state, %{
+          standing_query_id: standing_query_id,
+          parent_subpattern_id:
+            Map.get(standing_query.parent_subpattern_ids, child_subpattern_id),
+          child_subpattern_id: child_subpattern_id,
+          answering_node_id: answering_node_id,
+          satisfied?: satisfied?
+        })
 
       :error ->
         node_state
     end
   end
 
-  defp store_neighbor_answer(
-         node_state,
-         _standing_query_id,
-         nil,
-         _child_subpattern_id,
-         _answering_node_id,
-         _satisfied?
-       ),
-       do: node_state
+  # Root subpatterns have no parent; their match status is reported to the
+  # manager, not stored as a parent's neighbor answer.
+  defp store_neighbor_answer(node_state, %{parent_subpattern_id: nil}), do: node_state
 
-  defp store_neighbor_answer(
-         node_state,
-         standing_query_id,
-         parent_subpattern_id,
-         child_subpattern_id,
-         answering_node_id,
-         satisfied?
-       ) do
+  defp store_neighbor_answer(node_state, %{
+         standing_query_id: standing_query_id,
+         parent_subpattern_id: parent_subpattern_id,
+         child_subpattern_id: child_subpattern_id,
+         answering_node_id: answering_node_id,
+         satisfied?: satisfied?
+       }) do
     update_subpattern_state(
       node_state,
       standing_query_id,
@@ -243,16 +228,6 @@ defmodule StreamingGraph.Node do
         %{subpattern_state | neighbor_answers: neighbor_answers}
       end
     )
-  end
-
-  @spec ensure_subpattern_state(
-          NodeState.t(),
-          StandingQuery.standing_query_id(),
-          StandingQuery.subpattern_id()
-        ) ::
-          NodeState.t()
-  defp ensure_subpattern_state(node_state, standing_query_id, subpattern_id) do
-    update_subpattern_state(node_state, standing_query_id, subpattern_id, & &1)
   end
 
   @spec update_subpattern_state(

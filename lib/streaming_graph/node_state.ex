@@ -17,7 +17,7 @@ defmodule StreamingGraph.NodeState do
   @type standing_query_states :: %{optional(standing_query_state_key()) => SubpatternState.t()}
 
   @type t :: %__MODULE__{
-          node_id: node_id() | nil,
+          node_id: node_id(),
           properties: %{String.t() => term()},
           labels: MapSet.t(String.t()),
           half_edges: MapSet.t(half_edge()),

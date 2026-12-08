@@ -25,6 +25,15 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
              Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
   end
 
+  test "node with no registered standing queries has no standing-query state" do
+    node_id = NodeId.from_values(["m4b-node-no-sq", System.unique_integer([:positive])])
+
+    snapshot = NodeRouter.get_node_snapshot(node_id)
+
+    assert snapshot.standing_query_states == %{}
+    refute Map.has_key?(snapshot.standing_query_states, {"exfiltration", "file"})
+  end
+
   test "node handles standing-query registration, subscription, and answer messages" do
     standing_query = Patterns.exfiltration()
     :ok = StandingQueryRegistry.put(standing_query)
@@ -33,19 +42,24 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     subscriber_id = NodeId.from_values(["m4b-subscriber", System.unique_integer([:positive])])
     answering_node_id = NodeId.from_values(["m4b-answering", System.unique_integer([:positive])])
 
+    required_half_edge = {:outgoing, "EVENT", node_id}
+    answer_satisfied? = true
+
+    :ok = NodeRouter.send_to_node(node_id, {:register_standing_query, standing_query})
+    # Registration is idempotent: a duplicate message should not create extra state.
     :ok = NodeRouter.send_to_node(node_id, {:register_standing_query, standing_query})
 
     :ok =
       NodeRouter.send_to_node(
         node_id,
-        {:subscribe_to_subpattern, "exfiltration", "file", subscriber_id,
-         {:outgoing, "EVENT", node_id}}
+        {:subscribe_to_subpattern, "exfiltration", "file", subscriber_id, required_half_edge}
       )
 
     :ok =
       NodeRouter.send_to_node(
         node_id,
-        {:subpattern_answer_changed, "exfiltration", "write_event", answering_node_id, true}
+        {:subpattern_answer_changed, "exfiltration", "write_event", answering_node_id,
+         answer_satisfied?}
       )
 
     Testing.wait_for_quiescence()
@@ -53,10 +67,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     snapshot = NodeRouter.get_node_snapshot(node_id)
     subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
 
-    assert subpattern_state.subscribers == %{subscriber_id => {:outgoing, "EVENT", node_id}}
+    assert subpattern_state.subscribers == %{subscriber_id => required_half_edge}
 
     assert subpattern_state.neighbor_answers == %{
-             {"write_event", answering_node_id} => true
+             {"write_event", answering_node_id} => answer_satisfied?
            }
+
+    assert map_size(snapshot.standing_query_states) == 1
   end
 end
