@@ -113,7 +113,11 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
           end
         end)
 
-      assert NodeRouter.get_node_snapshot(node_id) == expected_state
+      snapshot = NodeRouter.get_node_snapshot(node_id)
+      assert snapshot.node_id == expected_state.node_id
+      assert snapshot.properties == expected_state.properties
+      assert snapshot.labels == expected_state.labels
+      assert snapshot.half_edges == expected_state.half_edges
     end
   end
 
