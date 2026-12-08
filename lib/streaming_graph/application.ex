@@ -13,7 +13,9 @@ defmodule StreamingGraph.Application do
       StreamingGraph.PromEx,
       StreamingGraph.NodeRegistry,
       StreamingGraph.NodeSupervisor,
-      StreamingGraph.InFlightCounter
+      StreamingGraph.InFlightCounter,
+      StreamingGraph.StandingQuery.Registry,
+      StreamingGraph.StandingQuery.Manager
     ]
 
     # See https://hexdocs.pm/elixir/Supervisor.html
