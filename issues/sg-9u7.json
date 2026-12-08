@@ -2,13 +2,14 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-08T07:46:53Z",
   "created": "2026-12-06T07:43:33Z",
   "description": "ARCHITECTURE.md §15 M3. Deliver standing-query IR structs, the exfiltration pattern built by hand as IR, and a brute-force BatchMatcher oracle. Done when the oracle finds the planted file in a hand-built graph. Reference: §8.2 (IR), §14.2 (oracle), §10.2 (exfiltration pattern). GitHub note: #26 tracks future faster in-process matcher.",
   "id": "sg-9u7",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "M3 Pattern IR and oracle",
   "type": "epic",
-  "updated_at": "2026-12-06T07:43:33Z"
+  "updated_at": "2026-12-08T07:46:53Z"
 }
