@@ -5,14 +5,15 @@
     "sg-9u7.3"
   ],
   "blocks": [],
+  "closed_at": "2026-12-08T07:46:53Z",
   "created": "2026-12-06T07:43:44Z",
   "description": "Add test proving M3 acceptance: build a hand-made graph containing the planted exfiltration file plus benign noise, run BatchMatcher with the hand-built exfiltration IR, assert it finds exactly the planted file/root. Uses test/support graph shape compatible with NodeState facts (properties/labels/edges).",
   "id": "sg-9u7.4",
   "labels": [],
   "parent": "sg-9u7",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Add M3 acceptance test: oracle finds planted file",
   "type": "task",
-  "updated_at": "2026-12-06T07:43:49Z"
+  "updated_at": "2026-12-08T07:46:53Z"
 }
