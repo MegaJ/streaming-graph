@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-hvz.1"
+  ],
   "blocks": [],
   "created": "2026-12-08T10:50:30Z",
   "description": "M4 slice B (one PR/worktree).\n\nScope:\n- Add StreamingGraph.SubpatternState struct per §8.3 (subscribers, subscribed_neighbors, neighbor_answers, last_answers_sent).\n- Extend NodeState with standing_query_states: %{{standing_query_id, subpattern_id} =\u003e SubpatternState}.\n- Extend Node to handle SQ protocol messages: {:register_standing_query, standing_query}, {:subscribe_to_subpattern, standing_query_id, subpattern_id, subscriber_id, required_half_edge_or_nil}, {:subpattern_answer_changed, standing_query_id, subpattern_id, answering_node_id, satisfied?} (plumbing/state updates). :standing_query_matched routes via manager/output path (wired with C/manager contract).\n- On node init, read registered queries from StandingQueryRegistry and record participation hook for root subpatterns (evaluation invoked once evaluator exists).\n- Ensure unsupported-message handling remains safe.\n\nNotes:\n- Depends on A for registry/manager contract.\n- Keep logic pure where possible; evaluator functions land in C.\n\nAcceptance:\n- Node state can hold per-subpattern state.\n- Node accepts/registers/subscribes/records answers without crashing.\n- mix ci green.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "M4-B: node-side standing-query state and subscription messages",
   "type": "task",
-  "updated_at": "2026-12-08T10:50:30Z"
+  "updated_at": "2026-12-08T10:50:45Z"
 }
