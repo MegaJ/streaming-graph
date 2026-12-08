@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T10:49:43Z",
+  "description": "M4 milestone (§15): incremental standing-query engine — compiler from IR, evaluator (§8.5), manager, registration, quiescence. Done when the oracle property test (§14.2) passes at 1,000+ generated cases and synthetic APT data produces exactly one match, using hand-built IR (no Cypher yet).\n\nSlices (one PR/worktree each):\n- A: compiler-from-IR + StandingQueryRegistry (ETS) + manager/registration\n- B: node-side standing-query state/subscription messages\n- C: evaluator + incremental delivery\n- D: oracle property test (1k+) + synthetic APT acceptance\n\n",
+  "id": "sg-hvz",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "M4: incremental standing-query engine",
+  "type": "epic",
+  "updated_at": "2026-12-08T10:49:43Z"
+}
