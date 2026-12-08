@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-hvz.2"
+  ],
   "blocks": [],
   "created": "2026-12-08T10:50:37Z",
   "description": "M4 slice C (one PR/worktree).\n\nScope:\n- Implement pure evaluator per §8.5: evaluate_subpattern/3 and notify_subscribers_if_changed/4 (and helpers predicate_holds?/neighbor_ids?/subscription bookkeeping) returning {new_state, messages}.\n- Wire re-evaluation triggers per §8.6: after changed write ops; after stored :subpattern_answer_changed; after new subscriber recorded; on :register_standing_query and node start for root subpattern.\n- Enforce half-edge timing rule (§8.4/§8.5): answer true to subscriber only if subpattern matches AND required_half_edge is held (nil means true for manager).\n- Emit {:standing_query_matched,...} to StandingQueryManager on root false-\u003etrue transition (manager dispatch/callback).\n- Ensure only :changed writes trigger work; duplicate/no-op produces no cascade.\n\nNotes:\n- Uses hand-built IR / existing Patterns.exfiltration.\n- Correct under arbitrary interleaving; no global ordering assumptions.\n\nAcceptance:\n- Evaluator unit tests cover local predicates, child requirements, half-edge gating, change-only notifications.\n- End-to-end incremental match works for hand-built exfiltration graph with quiescence.\n- mix ci green.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "M4-C: evaluator and incremental standing-query delivery",
   "type": "task",
-  "updated_at": "2026-12-08T10:50:37Z"
+  "updated_at": "2026-12-08T10:50:45Z"
 }
