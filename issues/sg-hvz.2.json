@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [
     "sg-hvz.1"
   ],
@@ -12,8 +12,8 @@
   "labels": [],
   "parent": "sg-hvz",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "M4-B: node-side standing-query state and subscription messages",
   "type": "task",
-  "updated_at": "2026-12-08T10:50:45Z"
+  "updated_at": "2026-12-08T11:07:36Z"
 }
