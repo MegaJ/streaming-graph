@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T10:50:24Z",
+  "description": "M4 slice A (one PR/worktree).\n\nScope:\n- Add StandingQueryRegistry (ETS table, read-only for nodes) per §5/§8.7.\n- Add StandingQueryManager GenServer (owns registry, receives root match notifications/callback dispatch surface).\n- Add registration API: store compiled query in registry and send {:register_standing_query, standing_query} to every live node (enumerate NodeRegistry) per §8.7.\n- Wire children into StreamingGraph.Application supervision tree.\n- Provide public/internal API surface needed by node side (read all registered queries for init).\n\nNotes:\n- Hand-built IR only (no Cypher). Uses existing StreamingGraph.StandingQuery structs.\n- Keep minimal; evaluator/node message handling lands in B/C.\n\nAcceptance:\n- Registry stores/returns registered queries.\n- Manager can register a query and broadcast to live nodes.\n- Application starts registry+manager.\n- mix ci green.",
+  "id": "sg-hvz.1",
+  "labels": [],
+  "parent": "sg-hvz",
+  "priority": 2,
+  "status": "open",
+  "title": "M4-A: StandingQueryRegistry + manager/registration",
+  "type": "task",
+  "updated_at": "2026-12-08T10:50:24Z"
+}
