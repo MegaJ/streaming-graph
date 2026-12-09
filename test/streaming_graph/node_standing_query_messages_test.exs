@@ -72,6 +72,64 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
            }
   end
 
+  test "node ignores standing-query match notifications" do
+    node_id = NodeId.from_values(["m4b-node-match", System.unique_integer([:positive])])
+    _snapshot_from_init = NodeRouter.get_node_snapshot(node_id)
+
+    :ok = NodeRouter.send_to_node(node_id, {:standing_query_matched, "exfiltration", node_id})
+    Testing.wait_for_quiescence()
+
+    snapshot = NodeRouter.get_node_snapshot(node_id)
+
+    assert snapshot.standing_query_states == %{}
+  end
+
+  test "node ignores answers for unknown standing queries" do
+    standing_query = Patterns.exfiltration()
+    :ok = StandingQueryRegistry.put(standing_query)
+
+    node_id = NodeId.from_values(["m4b-node-unknown-sq", System.unique_integer([:positive])])
+    answering_node_id = NodeId.from_values(["m4b-answering", System.unique_integer([:positive])])
+    _snapshot_from_init = NodeRouter.get_node_snapshot(node_id)
+
+    :ok =
+      NodeRouter.send_to_node(
+        node_id,
+        {:subpattern_answer_changed, "unknown-query", "write_event", answering_node_id, true}
+      )
+
+    Testing.wait_for_quiescence()
+
+    snapshot = NodeRouter.get_node_snapshot(node_id)
+    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    assert subpattern_state.neighbor_answers == %{}
+  end
+
+  test "node ignores answers for the root subpattern" do
+    standing_query = Patterns.exfiltration()
+    :ok = StandingQueryRegistry.put(standing_query)
+
+    node_id = NodeId.from_values(["m4b-node-root-answer", System.unique_integer([:positive])])
+    answering_node_id = NodeId.from_values(["m4b-answering", System.unique_integer([:positive])])
+    _snapshot_from_init = NodeRouter.get_node_snapshot(node_id)
+
+    # The root has no parent subpattern, so there is nowhere to record this answer;
+    # root matches are reported to the manager instead.
+    :ok =
+      NodeRouter.send_to_node(
+        node_id,
+        {:subpattern_answer_changed, "exfiltration", "file", answering_node_id, true}
+      )
+
+    Testing.wait_for_quiescence()
+
+    snapshot = NodeRouter.get_node_snapshot(node_id)
+    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    assert subpattern_state.neighbor_answers == %{}
+  end
+
   test "registering the same standing query twice is idempotent" do
     standing_query = Patterns.exfiltration()
     :ok = StandingQueryRegistry.put(standing_query)
