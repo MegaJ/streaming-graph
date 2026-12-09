@@ -1,18 +1,30 @@
 defmodule StreamingGraph.StandingQuery.Manager do
   @moduledoc """
-  Owns standing-query registration and receives root match notifications.
+  Owns standing-query registration and delivers root match notifications.
 
-  Registration stores the compiled query in the registry and broadcasts it to
-  every live node. Match delivery/output handling is wired up in later M4 slices.
+  Registration stores the compiled query in `StreamingGraph.StandingQuery.Registry`
+  and broadcasts `{:register_standing_query, standing_query}` to every live node.
+  When a node reports a root `false -> true` transition via
+  `{:standing_query_matched, standing_query_id, root_node_id}`, the manager
+  records the match and invokes any registered `:on_match` callback with
+  `%{result_name => root_node_id}`.
   """
 
   use GenServer
 
+  require Logger
+
+  alias StreamingGraph.InFlightCounter
+  alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeRouter
+  alias StreamingGraph.NodeState
   alias StreamingGraph.StandingQuery
   alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
 
+  @type match_row :: %{optional(String.t()) => NodeState.node_id()}
+  @type on_match_callback :: (match_row() -> term())
+  @type register_option :: {:on_match, on_match_callback() | nil}
   @type register_result :: {:ok, StandingQuery.standing_query_id()} | {:error, term()}
 
   @spec start_link(keyword()) :: GenServer.on_start()
@@ -20,27 +32,171 @@ defmodule StreamingGraph.StandingQuery.Manager do
     GenServer.start_link(__MODULE__, options, name: __MODULE__)
   end
 
-  @spec register(StandingQuery.t()) :: register_result()
-  def register(%StandingQuery{} = standing_query) do
-    GenServer.call(__MODULE__, {:register_standing_query, standing_query})
+  @doc """
+  Registers a compiled standing query and broadcasts it to all live nodes.
+
+  Supports `:on_match`, a 1-arity callback invoked with `%{result_name => root_node_id}`
+  on each root `false -> true` match notification.
+  """
+  @spec register(StandingQuery.t(), [register_option()]) :: register_result()
+  def register(%StandingQuery{} = standing_query, options \\ []) when is_list(options) do
+    on_match = Keyword.get(options, :on_match)
+
+    if on_match != nil and not is_function(on_match, 1) do
+      raise ArgumentError, "expected :on_match to be a 1-arity function or nil"
+    end
+
+    GenServer.call(__MODULE__, {:register_standing_query, standing_query, on_match})
+  end
+
+  @doc """
+  Delivers a root match notification from a node to the manager.
+
+  Increments `InFlightCounter` before casting so `Testing.wait_for_quiescence/1`
+  waits until match callbacks and recording complete.
+  """
+  @spec notify_match(StandingQuery.standing_query_id(), NodeState.node_id()) :: :ok
+  def notify_match(standing_query_id, root_node_id)
+      when is_binary(standing_query_id) and is_binary(root_node_id) and
+             byte_size(root_node_id) == 16 do
+    :ok = InFlightCounter.increment()
+    GenServer.cast(__MODULE__, {:standing_query_matched, standing_query_id, root_node_id})
+  end
+
+  @doc "Returns recorded match rows in emission order for `standing_query_id`."
+  @spec matches(StandingQuery.standing_query_id()) :: [match_row()]
+  def matches(standing_query_id) when is_binary(standing_query_id) do
+    GenServer.call(__MODULE__, {:matches, standing_query_id})
+  end
+
+  @doc "Returns the set of matched root node ids recorded for `standing_query_id`."
+  @spec matched_node_ids(StandingQuery.standing_query_id()) :: MapSet.t(NodeState.node_id())
+  def matched_node_ids(standing_query_id) when is_binary(standing_query_id) do
+    GenServer.call(__MODULE__, {:matched_node_ids, standing_query_id})
+  end
+
+  @doc "Clears recorded matches and callbacks. Intended for tests."
+  @spec clear() :: :ok
+  def clear do
+    GenServer.call(__MODULE__, :clear)
   end
 
   @impl GenServer
   def init(_options) do
-    {:ok, %{}}
+    {:ok, initial_state()}
   end
 
   @impl GenServer
-  def handle_call({:register_standing_query, %StandingQuery{} = standing_query}, _from, state) do
+  def handle_call(
+        {:register_standing_query, %StandingQuery{} = standing_query, on_match},
+        _from,
+        state
+      ) do
+    standing_query_id = standing_query.standing_query_id
     :ok = StandingQueryRegistry.put(standing_query)
     :ok = broadcast_to_live_nodes({:register_standing_query, standing_query})
-    {:reply, {:ok, standing_query.standing_query_id}, state}
+
+    updated_state = %{
+      state
+      | callbacks: Map.put(state.callbacks, standing_query_id, on_match),
+        matches_by_query: Map.put(state.matches_by_query, standing_query_id, []),
+        matched_node_ids_by_query:
+          Map.put(state.matched_node_ids_by_query, standing_query_id, MapSet.new())
+    }
+
+    {:reply, {:ok, standing_query_id}, updated_state}
   end
 
   @impl GenServer
-  def handle_cast({:standing_query_matched, _standing_query_id, _root_node_id}, state) do
-    # Match dispatch/output callbacks are wired in slice C.
-    {:noreply, state}
+  def handle_call({:matches, standing_query_id}, _from, state) do
+    matches =
+      state.matches_by_query
+      |> Map.get(standing_query_id, [])
+      |> Enum.reverse()
+
+    {:reply, matches, state}
+  end
+
+  @impl GenServer
+  def handle_call({:matched_node_ids, standing_query_id}, _from, state) do
+    node_ids = Map.get(state.matched_node_ids_by_query, standing_query_id, MapSet.new())
+    {:reply, node_ids, state}
+  end
+
+  @impl GenServer
+  def handle_call(:clear, _from, _state) do
+    {:reply, :ok, initial_state()}
+  end
+
+  @impl GenServer
+  def handle_cast({:standing_query_matched, standing_query_id, root_node_id}, state) do
+    updated_state =
+      try do
+        record_and_dispatch_match(state, standing_query_id, root_node_id)
+      after
+        InFlightCounter.decrement()
+      end
+
+    {:noreply, updated_state}
+  end
+
+  defp initial_state do
+    %{
+      callbacks: %{},
+      matches_by_query: %{},
+      matched_node_ids_by_query: %{}
+    }
+  end
+
+  defp record_and_dispatch_match(state, standing_query_id, root_node_id) do
+    case StandingQueryRegistry.get(standing_query_id) do
+      {:ok, %StandingQuery{} = standing_query} ->
+        result_key = standing_query.result_name || standing_query.root_subpattern_id || "root"
+        match_row = %{result_key => root_node_id}
+
+        invoke_callback(Map.get(state.callbacks, standing_query_id), standing_query_id, match_row)
+
+        %{
+          state
+          | matches_by_query:
+              Map.update(
+                state.matches_by_query,
+                standing_query_id,
+                [match_row],
+                &[match_row | &1]
+              ),
+            matched_node_ids_by_query:
+              Map.update(
+                state.matched_node_ids_by_query,
+                standing_query_id,
+                MapSet.new([root_node_id]),
+                &MapSet.put(&1, root_node_id)
+              )
+        }
+
+      :error ->
+        Logger.warning(
+          "StandingQueryManager ignored match notification for unknown standing query " <>
+            "#{inspect(standing_query_id)} (root node #{NodeId.to_string(root_node_id)})"
+        )
+
+        state
+    end
+  end
+
+  defp invoke_callback(nil, _standing_query_id, _match_row), do: :ok
+
+  defp invoke_callback(callback, standing_query_id, match_row) when is_function(callback, 1) do
+    callback.(match_row)
+    :ok
+  rescue
+    exception ->
+      Logger.warning(
+        "StandingQueryManager on_match callback failed for #{inspect(standing_query_id)}: " <>
+          Exception.message(exception)
+      )
+
+      :ok
   end
 
   @spec broadcast_to_live_nodes(term()) :: :ok

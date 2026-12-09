@@ -5,6 +5,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
 
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
+  alias StreamingGraph.StandingQuery.Manager, as: StandingQueryManager
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
   alias StreamingGraph.SubpatternState
@@ -12,6 +13,13 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
 
   setup do
     StandingQueryRegistry.clear()
+    StandingQueryManager.clear()
+
+    on_exit(fn ->
+      StandingQueryRegistry.clear()
+      StandingQueryManager.clear()
+    end)
+
     :ok
   end
 
@@ -184,7 +192,8 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
 
     assert %SubpatternState{} = subpattern_state
-    assert subpattern_state.subscribers == %{}
+    # Root registration subscribes the StandingQueryManager with no half-edge requirement.
+    assert subpattern_state.subscribers == %{:standing_query_manager => nil}
     assert subpattern_state.neighbor_answers == %{}
     assert map_size(snapshot.standing_query_states) == 1
   end

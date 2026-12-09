@@ -20,8 +20,11 @@ defmodule StreamingGraph.Node do
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
+  alias StreamingGraph.NodeRouter
   alias StreamingGraph.NodeState
   alias StreamingGraph.StandingQuery
+  alias StreamingGraph.StandingQuery.Evaluator
+  alias StreamingGraph.StandingQuery.Manager, as: StandingQueryManager
   alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
   alias StreamingGraph.SubpatternState
   alias StreamingGraph.Telemetry
@@ -48,11 +51,20 @@ defmodule StreamingGraph.Node do
   def init(node_id) do
     Telemetry.node_started(node_id)
 
-    node_state =
-      Enum.reduce(StandingQueryRegistry.all(), %NodeState{node_id: node_id}, fn standing_query,
-                                                                                node_state ->
-        register_standing_query(node_state, standing_query)
-      end)
+    {node_state, reversed_message_batches} =
+      Enum.reduce(
+        StandingQueryRegistry.all(),
+        {%NodeState{node_id: node_id}, []},
+        fn standing_query, {current_state, message_batches} ->
+          {updated_state, messages} = register_and_evaluate_root(current_state, standing_query)
+          {updated_state, [messages | message_batches]}
+        end
+      )
+
+    reversed_message_batches
+    |> Enum.reverse()
+    |> List.flatten()
+    |> dispatch_messages()
 
     {:ok, node_state}
   end
@@ -63,37 +75,69 @@ defmodule StreamingGraph.Node do
   @impl GenServer
   def handle_call({:apply_write_operations, operations}, _from, node_state)
       when is_list(operations) do
-    updated_node_state = Enum.reduce(operations, node_state, &apply_supported_operation/2)
+    {updated_node_state, outgoing_messages} = apply_write_batch(operations, node_state)
+    dispatch_messages(outgoing_messages)
 
-    # The router counted this batch as in flight when it sent it.
+    # The router counted this batch as in flight when it sent it. Dispatch
+    # outgoing messages before decrementing so quiescence never observes zero
+    # while a cascade is still pending.
     InFlightCounter.decrement()
     {:reply, :ok, updated_node_state}
   end
 
   @impl GenServer
   def handle_cast(message, node_state) do
-    updated_node_state = apply_supported_operation(message, node_state)
+    {updated_node_state, outgoing_messages} = apply_supported_operation(message, node_state)
+    dispatch_messages(outgoing_messages)
 
-    # M2 operations emit no outgoing casts, so the in-flight message is fully
-    # handled once the state update is complete.
     InFlightCounter.decrement()
     {:noreply, updated_node_state}
   end
 
+  defp apply_write_batch(operations, node_state) do
+    {updated_node_state, changed?} =
+      Enum.reduce(operations, {node_state, false}, fn operation, {current_state, any_changed?} ->
+        case apply_write_only(operation, current_state) do
+          {:changed, next_state} -> {next_state, true}
+          :unchanged -> {current_state, any_changed?}
+        end
+      end)
+
+    if changed? do
+      evaluate_all_participating(updated_node_state)
+    else
+      {updated_node_state, []}
+    end
+  end
+
+  defp apply_write_only({:set_property, _property_key, _value} = operation, node_state),
+    do: WriteOperations.apply_write_operation(node_state, operation)
+
+  defp apply_write_only({:add_label, _label} = operation, node_state),
+    do: WriteOperations.apply_write_operation(node_state, operation)
+
+  defp apply_write_only({:add_half_edge, _half_edge} = operation, node_state),
+    do: WriteOperations.apply_write_operation(node_state, operation)
+
+  defp apply_write_only(unsupported_operation, node_state) do
+    log_unsupported_message(node_state, unsupported_operation)
+    :unchanged
+  end
+
   defp apply_supported_operation({:set_property, _property_key, _value} = operation, node_state),
-    do: apply_operation(operation, node_state)
+    do: apply_operation_and_evaluate(operation, node_state)
 
   defp apply_supported_operation({:add_label, _label} = operation, node_state),
-    do: apply_operation(operation, node_state)
+    do: apply_operation_and_evaluate(operation, node_state)
 
   defp apply_supported_operation({:add_half_edge, _half_edge} = operation, node_state),
-    do: apply_operation(operation, node_state)
+    do: apply_operation_and_evaluate(operation, node_state)
 
   defp apply_supported_operation(
          {:register_standing_query, %StandingQuery{} = standing_query},
          node_state
        ) do
-    register_standing_query(node_state, standing_query)
+    register_and_evaluate_root(node_state, standing_query)
   end
 
   defp apply_supported_operation(
@@ -101,7 +145,7 @@ defmodule StreamingGraph.Node do
           required_half_edge_or_nil},
          node_state
        ) do
-    record_subscriber(node_state, %{
+    record_subscriber_and_evaluate(node_state, %{
       standing_query_id: standing_query_id,
       subpattern_id: subpattern_id,
       subscriber_id: subscriber_id,
@@ -115,7 +159,7 @@ defmodule StreamingGraph.Node do
          node_state
        )
        when is_boolean(satisfied?) do
-    record_neighbor_answer(node_state, %{
+    record_neighbor_answer_and_evaluate(node_state, %{
       standing_query_id: standing_query_id,
       child_subpattern_id: subpattern_id,
       answering_node_id: answering_node_id,
@@ -136,63 +180,91 @@ defmodule StreamingGraph.Node do
         "(root node #{inspect(root_node_id)}); ignoring it"
     )
 
-    node_state
+    {node_state, []}
   end
 
   defp apply_supported_operation(unsupported_message, node_state) do
-    Logger.warning(
-      "node #{NodeId.to_string(node_state.node_id)} ignored unsupported message: " <>
-        inspect(unsupported_message, limit: 10, printable_limit: 200)
-    )
-
-    node_state
+    log_unsupported_message(node_state, unsupported_message)
+    {node_state, []}
   end
 
-  defp apply_operation(operation, node_state) do
+  defp apply_operation_and_evaluate(operation, node_state) do
     case WriteOperations.apply_write_operation(node_state, operation) do
-      {:changed, updated_node_state} -> updated_node_state
-      :unchanged -> node_state
+      {:changed, updated_node_state} -> evaluate_all_participating(updated_node_state)
+      :unchanged -> {node_state, []}
     end
   end
 
-  @spec register_standing_query(NodeState.t(), StandingQuery.t()) :: NodeState.t()
-  defp register_standing_query(node_state, %StandingQuery{} = standing_query) do
-    # M4-B plumbing: record root participation. Evaluation is wired in M4-C.
-    update_subpattern_state(
-      node_state,
-      standing_query.standing_query_id,
-      standing_query.root_subpattern_id,
-      &Function.identity/1
+  @spec register_and_evaluate_root(NodeState.t(), StandingQuery.t()) ::
+          {NodeState.t(), [Evaluator.outgoing_message()]}
+  defp register_and_evaluate_root(node_state, %StandingQuery{} = standing_query) do
+    updated_node_state =
+      update_subpattern_state(
+        node_state,
+        standing_query.standing_query_id,
+        standing_query.root_subpattern_id,
+        fn subpattern_state ->
+          %{
+            subpattern_state
+            | subscribers: Map.put_new(subpattern_state.subscribers, :standing_query_manager, nil)
+          }
+        end
+      )
+
+    Evaluator.evaluate_subpattern(
+      updated_node_state,
+      standing_query,
+      standing_query.root_subpattern_id
     )
   end
 
-  @spec record_subscriber(NodeState.t(), %{
+  @spec record_subscriber_and_evaluate(NodeState.t(), %{
           standing_query_id: StandingQuery.standing_query_id(),
           subpattern_id: StandingQuery.subpattern_id(),
-          subscriber_id: term(),
-          required_half_edge: NodeState.half_edge() | nil
-        }) :: NodeState.t()
-  defp record_subscriber(node_state, %{
+          subscriber_id: SubpatternState.subscriber_id(),
+          required_half_edge: SubpatternState.required_half_edge()
+        }) :: {NodeState.t(), [Evaluator.outgoing_message()]}
+  defp record_subscriber_and_evaluate(node_state, %{
          standing_query_id: standing_query_id,
          subpattern_id: subpattern_id,
          subscriber_id: subscriber_id,
          required_half_edge: required_half_edge
        }) do
-    update_subpattern_state(node_state, standing_query_id, subpattern_id, fn subpattern_state ->
-      %{
-        subpattern_state
-        | subscribers: Map.put(subpattern_state.subscribers, subscriber_id, required_half_edge)
-      }
-    end)
+    current_subpattern_state =
+      Map.get(
+        node_state.standing_query_states,
+        {standing_query_id, subpattern_id},
+        %SubpatternState{}
+      )
+
+    if Map.fetch(current_subpattern_state.subscribers, subscriber_id) == {:ok, required_half_edge} do
+      {node_state, []}
+    else
+      updated_node_state =
+        update_subpattern_state(
+          node_state,
+          standing_query_id,
+          subpattern_id,
+          fn subpattern_state ->
+            %{
+              subpattern_state
+              | subscribers:
+                  Map.put(subpattern_state.subscribers, subscriber_id, required_half_edge)
+            }
+          end
+        )
+
+      evaluate_if_registered(updated_node_state, standing_query_id, subpattern_id)
+    end
   end
 
-  @spec record_neighbor_answer(NodeState.t(), %{
+  @spec record_neighbor_answer_and_evaluate(NodeState.t(), %{
           standing_query_id: StandingQuery.standing_query_id(),
           child_subpattern_id: StandingQuery.subpattern_id(),
           answering_node_id: NodeState.node_id(),
           satisfied?: boolean()
-        }) :: NodeState.t()
-  defp record_neighbor_answer(node_state, %{
+        }) :: {NodeState.t(), [Evaluator.outgoing_message()]}
+  defp record_neighbor_answer_and_evaluate(node_state, %{
          standing_query_id: standing_query_id,
          child_subpattern_id: child_subpattern_id,
          answering_node_id: answering_node_id,
@@ -200,7 +272,7 @@ defmodule StreamingGraph.Node do
        }) do
     case StandingQueryRegistry.get(standing_query_id) do
       {:ok, standing_query} ->
-        store_neighbor_answer(node_state, %{
+        store_neighbor_answer_and_evaluate(node_state, standing_query, %{
           standing_query_id: standing_query_id,
           parent_subpattern_id:
             Map.get(standing_query.parent_subpattern_ids, child_subpattern_id),
@@ -210,35 +282,91 @@ defmodule StreamingGraph.Node do
         })
 
       :error ->
-        node_state
+        {node_state, []}
     end
   end
 
   # Root subpatterns have no parent; their match status is reported to the
   # manager, not stored as a parent's neighbor answer.
-  defp store_neighbor_answer(node_state, %{parent_subpattern_id: nil}), do: node_state
+  defp store_neighbor_answer_and_evaluate(
+         node_state,
+         _standing_query,
+         %{parent_subpattern_id: nil}
+       ),
+       do: {node_state, []}
 
-  defp store_neighbor_answer(node_state, %{
+  defp store_neighbor_answer_and_evaluate(node_state, standing_query, %{
          standing_query_id: standing_query_id,
          parent_subpattern_id: parent_subpattern_id,
          child_subpattern_id: child_subpattern_id,
          answering_node_id: answering_node_id,
          satisfied?: satisfied?
        }) do
-    update_subpattern_state(
-      node_state,
-      standing_query_id,
-      parent_subpattern_id,
-      fn subpattern_state ->
-        neighbor_answers =
-          Map.put(
-            subpattern_state.neighbor_answers,
-            {child_subpattern_id, answering_node_id},
-            satisfied?
-          )
+    updated_node_state =
+      update_subpattern_state(
+        node_state,
+        standing_query_id,
+        parent_subpattern_id,
+        fn subpattern_state ->
+          neighbor_answers =
+            Map.put(
+              subpattern_state.neighbor_answers,
+              {child_subpattern_id, answering_node_id},
+              satisfied?
+            )
 
-        %{subpattern_state | neighbor_answers: neighbor_answers}
-      end
+          %{subpattern_state | neighbor_answers: neighbor_answers}
+        end
+      )
+
+    Evaluator.evaluate_subpattern(updated_node_state, standing_query, parent_subpattern_id)
+  end
+
+  defp evaluate_all_participating(node_state) do
+    {evaluated_state, reversed_message_batches} =
+      node_state.standing_query_states
+      |> Map.keys()
+      |> Enum.sort()
+      |> Enum.reduce({node_state, []}, fn {standing_query_id, subpattern_id},
+                                          {current_state, message_batches} ->
+        {updated_state, new_messages} =
+          evaluate_if_registered(current_state, standing_query_id, subpattern_id)
+
+        {updated_state, [new_messages | message_batches]}
+      end)
+
+    {evaluated_state, reversed_message_batches |> Enum.reverse() |> List.flatten()}
+  end
+
+  defp evaluate_if_registered(node_state, standing_query_id, subpattern_id) do
+    case StandingQueryRegistry.get(standing_query_id) do
+      {:ok, %StandingQuery{} = standing_query} ->
+        if Map.has_key?(standing_query.subpatterns, subpattern_id) do
+          Evaluator.evaluate_subpattern(node_state, standing_query, subpattern_id)
+        else
+          {node_state, []}
+        end
+
+      :error ->
+        {node_state, []}
+    end
+  end
+
+  defp dispatch_messages(messages) do
+    Enum.each(messages, fn
+      {:standing_query_manager, {:standing_query_matched, standing_query_id, root_node_id}} ->
+        StandingQueryManager.notify_match(standing_query_id, root_node_id)
+
+      {target_node_id, protocol_message}
+      when is_binary(target_node_id) and byte_size(target_node_id) == 16 ->
+        NodeRouter.send_to_node(target_node_id, protocol_message)
+    end)
+  end
+
+  defp log_unsupported_message(node_state, unsupported_message) do
+    Logger.warning(
+      "node #{NodeId.to_string(node_state.node_id)} ignored unsupported message: " <>
+        inspect(unsupported_message, limit: 10, printable_limit: 200)
     )
   end
 
