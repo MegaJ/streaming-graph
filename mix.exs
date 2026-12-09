@@ -13,6 +13,7 @@ defmodule StreamingGraph.MixProject do
       elixir: @minimum_elixir_requirement,
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
+      test_coverage: [tool: ExCoveralls],
       deps: deps(),
       aliases: aliases()
     ]
@@ -44,7 +45,12 @@ defmodule StreamingGraph.MixProject do
 
   def cli do
     [
-      preferred_envs: [ci: :test]
+      preferred_envs: [
+        ci: :test,
+        coveralls: :test,
+        "coveralls.html": :test,
+        "coveralls.detail": :test
+      ]
     ]
   end
 
@@ -67,6 +73,7 @@ defmodule StreamingGraph.MixProject do
       {:nimble_parsec, "~> 1.4"},
       {:jason, "~> 1.4"},
       {:stream_data, "~> 1.0", only: :test},
+      {:excoveralls, "~> 0.18", only: :test},
       # Observability. PromEx.Plug needs Plug in the host project even though
       # this MVP exposes metrics via PromEx's standalone HTTP server.
       {:plug, "~> 1.20"},
@@ -80,7 +87,7 @@ defmodule StreamingGraph.MixProject do
       ci: [
         "compile --warnings-as-errors",
         "format --check-formatted",
-        "test",
+        "coveralls",
         "credo --strict",
         "ex_dna --max-clones 0",
         "reach.check --arch --smells"
