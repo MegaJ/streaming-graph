@@ -7,6 +7,10 @@ defmodule StreamingGraph.Node do
   writes take the call path; propagated/cascade messages stay casts. Node
   processes are temporary: a crash loses their state and lets tests fail
   loudly.
+
+  The standing-query protocol message vocabulary is documented in
+  `docs/ARCHITECTURE.md` section 8.4. In particular,
+  `:standing_query_matched` is manager-facing; a node receiving one is a bug.
   """
 
   use GenServer
@@ -120,10 +124,18 @@ defmodule StreamingGraph.Node do
   end
 
   defp apply_supported_operation(
-         {:standing_query_matched, _standing_query_id, _root_node_id},
+         {:standing_query_matched, standing_query_id, root_node_id},
          node_state
        ) do
-    # Match delivery is manager-facing; nodes ignore this message in M4-B.
+    # Issue #45: decide whether a match notification should clean up/retract
+    # subpattern state. `:standing_query_matched` is manager-facing (§8.4), so
+    # receiving it here is a bug; log it instead of ignoring it silently.
+    Logger.warning(
+      "node #{NodeId.to_string(node_state.node_id)} received manager-facing " <>
+        "standing-query match notification for #{inspect(standing_query_id)} " <>
+        "(root node #{inspect(root_node_id)}); ignoring it"
+    )
+
     node_state
   end
 

@@ -1,6 +1,8 @@
 defmodule StreamingGraph.NodeStandingQueryMessagesTest do
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.StandingQuery.Patterns
@@ -99,12 +101,22 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     assert subpattern_state.subscribers == %{parent_id => required_half_edge}
   end
 
-  test "node ignores standing-query match notifications" do
+  # Issue #45: decide whether a match notification should clean up/retract the
+  # subpattern state on the answering node. `:standing_query_matched` is
+  # manager-facing (docs/ARCHITECTURE.md §8.4); nodes only log it as a bug for now.
+  test "node logs and ignores standing-query match notifications" do
     node_id = NodeId.from_values(["m4b-node-match", System.unique_integer([:positive])])
     _snapshot_from_init = NodeRouter.get_node_snapshot(node_id)
 
-    :ok = NodeRouter.send_to_node(node_id, {:standing_query_matched, "exfiltration", node_id})
-    Testing.wait_for_quiescence()
+    log =
+      capture_log(fn ->
+        :ok =
+          NodeRouter.send_to_node(node_id, {:standing_query_matched, "exfiltration", node_id})
+
+        Testing.wait_for_quiescence()
+      end)
+
+    assert log =~ "received manager-facing standing-query match notification"
 
     snapshot = NodeRouter.get_node_snapshot(node_id)
 
