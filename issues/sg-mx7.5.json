@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-11-29T05:45:31Z",
-  "description": "Fifth and final tooling PR, after sg-mx7.4 is green and landed. Add excoveralls only, wire it into mix ci, and keep the diff to one concern.",
+  "description": "Add excoveralls and gate CI on measured coverage.\n\n- test_coverage: [tool: ExCoveralls]; {:excoveralls, \"~\u003e 0.18\", only: :test}\n- coveralls.json sets coverage_options.minimum_coverage to the measured baseline 96 (actual 96.7, excluding test/support/) and treats no-relevant-lines files as covered.\n- mix ci runs coveralls in place of plain test, so the threshold gates every PR.\n\nRequested ahead of the epic's incremental order. Ratchet the threshold up as coverage climbs; never lower it to land a change.",
   "id": "sg-mx7.5",
   "labels": [],
   "parent": "sg-mx7",
@@ -13,5 +13,5 @@
   "status": "in_progress",
   "title": "Add excoveralls",
   "type": "task",
-  "updated_at": "2026-12-09T05:59:32Z"
+  "updated_at": "2026-12-09T05:59:39Z"
 }
