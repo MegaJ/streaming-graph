@@ -34,42 +34,69 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     refute Map.has_key?(snapshot.standing_query_states, {"exfiltration", "file"})
   end
 
-  test "node handles standing-query subscription and answer messages" do
+  test "root node records its manager subscription and child answers" do
     standing_query = Patterns.exfiltration()
     :ok = StandingQueryRegistry.put(standing_query)
 
-    node_id = NodeId.from_values(["m4b-node-messages", System.unique_integer([:positive])])
-    subscriber_id = NodeId.from_values(["m4b-subscriber", System.unique_integer([:positive])])
-    answering_node_id = NodeId.from_values(["m4b-answering", System.unique_integer([:positive])])
+    root_id = NodeId.from_values(["m4b-root", System.unique_integer([:positive])])
+    # The manager subscribes to the root subpattern and requires no reciprocal edge.
+    subscriber_id = :standing_query_manager
 
-    required_half_edge = {:outgoing, "EVENT", node_id}
-    answer_satisfied? = true
+    answering_node_id =
+      NodeId.from_values(["m4b-write-event", System.unique_integer([:positive])])
 
-    # The node started after this query was put into the registry, so init already
+    # The node started after this query was put in the registry, so init already
     # recorded root participation for it.
+    _snapshot_from_init = NodeRouter.get_node_snapshot(root_id)
+
     :ok =
       NodeRouter.send_to_node(
-        node_id,
-        {:subscribe_to_subpattern, "exfiltration", "file", subscriber_id, required_half_edge}
+        root_id,
+        {:subscribe_to_subpattern, "exfiltration", "file", subscriber_id, nil}
       )
 
     :ok =
       NodeRouter.send_to_node(
-        node_id,
-        {:subpattern_answer_changed, "exfiltration", "write_event", answering_node_id,
-         answer_satisfied?}
+        root_id,
+        {:subpattern_answer_changed, "exfiltration", "write_event", answering_node_id, true}
       )
 
     Testing.wait_for_quiescence()
 
-    snapshot = NodeRouter.get_node_snapshot(node_id)
+    snapshot = NodeRouter.get_node_snapshot(root_id)
     subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
 
-    assert subpattern_state.subscribers == %{subscriber_id => required_half_edge}
+    assert subpattern_state.subscribers == %{subscriber_id => nil}
 
     assert subpattern_state.neighbor_answers == %{
-             {"write_event", answering_node_id} => answer_satisfied?
+             {"write_event", answering_node_id} => true
            }
+  end
+
+  test "child node records a subscription with the reciprocal half-edge" do
+    standing_query = Patterns.exfiltration()
+    :ok = StandingQueryRegistry.put(standing_query)
+
+    child_id = NodeId.from_values(["m4b-write-event", System.unique_integer([:positive])])
+    # The root `file` node asks the child about the `write_event` subpattern and
+    # requires the child to hold the reciprocal outgoing edge back to the root.
+    parent_id = NodeId.from_values(["m4b-root", System.unique_integer([:positive])])
+    required_half_edge = {:outgoing, "EVENT", parent_id}
+
+    _snapshot_from_init = NodeRouter.get_node_snapshot(child_id)
+
+    :ok =
+      NodeRouter.send_to_node(
+        child_id,
+        {:subscribe_to_subpattern, "exfiltration", "write_event", parent_id, required_half_edge}
+      )
+
+    Testing.wait_for_quiescence()
+
+    snapshot = NodeRouter.get_node_snapshot(child_id)
+    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "write_event"})
+
+    assert subpattern_state.subscribers == %{parent_id => required_half_edge}
   end
 
   test "node ignores standing-query match notifications" do
