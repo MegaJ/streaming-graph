@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-mx7.6"
+  ],
   "blocks": [],
   "created": "2026-12-09T12:34:07Z",
   "description": "Add quokka formatter plugin as its own tiny PR. Update .formatter.exs and format codebase. Keep diff to one concern. Depends on sobelow landing.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Add quokka",
   "type": "task",
-  "updated_at": "2026-12-09T12:34:07Z"
+  "updated_at": "2026-12-09T12:34:38Z"
 }
