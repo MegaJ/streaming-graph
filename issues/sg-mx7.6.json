@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T12:34:07Z",
+  "description": "Add sobelow static security analysis as its own tiny PR. Wire into mix ci. Keep diff to one concern. Depends on usage-rules landing.",
+  "id": "sg-mx7.6",
+  "labels": [],
+  "parent": "sg-mx7",
+  "priority": 2,
+  "status": "open",
+  "title": "Add sobelow",
+  "type": "task",
+  "updated_at": "2026-12-09T12:34:07Z"
+}
