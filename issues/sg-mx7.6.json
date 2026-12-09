@@ -6,14 +6,16 @@
   "blocks": [
     "sg-mx7.7"
   ],
+  "closed_at": "2026-12-09T12:41:10Z",
+  "close_reason": "duplicate of sg-mx7.2",
   "created": "2026-12-09T12:34:07Z",
   "description": "Add sobelow static security analysis as its own tiny PR. Wire into mix ci. Keep diff to one concern. Depends on usage-rules landing.",
   "id": "sg-mx7.6",
   "labels": [],
   "parent": "sg-mx7",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Add sobelow",
   "type": "task",
-  "updated_at": "2026-12-09T12:34:38Z"
+  "updated_at": "2026-12-09T12:41:10Z"
 }
