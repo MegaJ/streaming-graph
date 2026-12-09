@@ -3,7 +3,9 @@
   "blocked_by": [
     "sg-mx7.7"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-mx7.5"
+  ],
   "created": "2026-12-09T12:34:07Z",
   "description": "Add mix_audit dependency audit as its own tiny PR. Wire into mix ci. Keep diff to one concern. Depends on quokka landing.",
   "id": "sg-mx7.8",

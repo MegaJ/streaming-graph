@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "sg-mx7.4"
+    "sg-mx7.4",
+    "sg-mx7.8"
   ],
   "blocks": [],
   "closed_at": "2026-12-09T06:09:42Z",
@@ -14,5 +15,5 @@
   "status": "closed",
   "title": "Add excoveralls",
   "type": "task",
-  "updated_at": "2026-12-09T06:09:42Z"
+  "updated_at": "2026-12-09T12:34:38Z"
 }
