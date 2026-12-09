@@ -720,6 +720,7 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 5. **Memory growth.** No eviction without persistence. Acceptable for the MVP; a node-sleep design is needed before real workloads.
 6. **Stale property overwrites.** Last-write-wins can be regressed by replays of older records for mutable properties. Not an issue for the immutable data in the MVP.
 7. **Relationship uniqueness.** Cypher forbids reusing one relationship twice within a match; existence-checking subscriptions are looser. Irrelevant for the exfiltration pattern, but write a test documenting the difference.
+8. **Self-loops.** Allowed. A node may hold a half-edge to itself, and a candidate neighbor may be the same node as the subscriber/parent when local half-edges make it one; the protocol does not special-case this (Quine allows self-loops). Keep it in mind for evaluation/witness tests.
 8. **Non-monotonic changes.** Property overwrites and (later) deletions can retract answers; retraction of emitted matches is unspecified.
 9. **Compile time.** A large `nimble_parsec` grammar in one module compiles slowly (fallback parser only). Split early.
 
