@@ -4,14 +4,15 @@
     "sg-mx7.4"
   ],
   "blocks": [],
+  "closed_at": "2026-12-09T06:09:42Z",
   "created": "2026-11-29T05:45:31Z",
   "description": "Add excoveralls and gate CI on measured coverage.\n\n- test_coverage: [tool: ExCoveralls]; {:excoveralls, \"~\u003e 0.18\", only: :test}\n- coveralls.json sets coverage_options.minimum_coverage to the measured baseline 96 (actual 96.7, excluding test/support/) and treats no-relevant-lines files as covered.\n- mix ci runs coveralls in place of plain test, so the threshold gates every PR.\n\nRequested ahead of the epic's incremental order. Ratchet the threshold up as coverage climbs; never lower it to land a change.",
   "id": "sg-mx7.5",
   "labels": [],
   "parent": "sg-mx7",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Add excoveralls",
   "type": "task",
-  "updated_at": "2026-12-09T05:59:39Z"
+  "updated_at": "2026-12-09T06:09:42Z"
 }
