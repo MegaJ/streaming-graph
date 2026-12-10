@@ -93,6 +93,7 @@ defmodule StreamingGraph.MixProject do
       {:vibe_kit, "~> 0.1", only: [:dev, :test], runtime: false},
       {:igniter, "~> 0.9", only: [:dev, :test], runtime: false},
       {:usage_rules, "~> 1.1", only: [:dev, :test], runtime: false},
+      {:sobelow, "~> 0.14", only: [:dev, :test], runtime: false},
       # Engine dependencies (docs/ARCHITECTURE.md section 1.3).
       {:telemetry, "~> 1.0"},
       {:nimble_parsec, "~> 1.4"},
@@ -115,6 +116,7 @@ defmodule StreamingGraph.MixProject do
         "usage_rules.sync --check",
         "coveralls",
         "credo --strict",
+        "sobelow --config --exit --private --no-router --ignore Config.HTTPS",
         "ex_dna --max-clones 0",
         "reach.check --arch --smells"
       ]
