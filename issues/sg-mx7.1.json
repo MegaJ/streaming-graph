@@ -5,14 +5,16 @@
     "sg-mx7.2",
     "sg-mx7.6"
   ],
+  "closed_at": "2026-12-10T22:15:18Z",
+  "close_reason": "Added usage_rules dep and wired usage_rules.sync --check into mix ci",
   "created": "2026-11-29T05:45:18Z",
   "description": "First tooling PR. Add usage-rules only, wire it into the existing mix ci alias, and keep the diff to one concern. Do not start until GitHub Actions CI PR #4 has landed.",
   "id": "sg-mx7.1",
   "labels": [],
   "parent": "sg-mx7",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Add usage-rules",
   "type": "task",
-  "updated_at": "2026-12-09T12:41:13Z"
+  "updated_at": "2026-12-10T22:15:18Z"
 }
