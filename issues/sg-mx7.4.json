@@ -6,14 +6,16 @@
   "blocks": [
     "sg-mx7.5"
   ],
+  "closed_at": "2026-12-10T22:30:31Z",
+  "close_reason": "Added mix_audit and wired deps.audit into mix ci",
   "created": "2026-11-29T05:45:27Z",
   "description": "Fourth tooling PR, after sg-mx7.3 is green and landed. Add mix_audit only, wire it into mix ci, and keep the diff to one concern.",
   "id": "sg-mx7.4",
   "labels": [],
   "parent": "sg-mx7",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Add mix_audit",
   "type": "task",
-  "updated_at": "2026-12-10T22:27:57Z"
+  "updated_at": "2026-12-10T22:30:31Z"
 }
