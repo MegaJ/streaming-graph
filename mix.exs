@@ -51,7 +51,7 @@ defmodule StreamingGraph.MixProject do
   defp ensure_otp_version! do
     otp_release = System.otp_release()
 
-    unless otp_supported?(otp_release) do
+    if !otp_supported?(otp_release) do
       raise Mix.Error,
         message:
           "streaming_graph requires OTP #{@minimum_otp_release} or newer, but OTP #{otp_release} " <>
@@ -94,6 +94,7 @@ defmodule StreamingGraph.MixProject do
       {:igniter, "~> 0.9", only: [:dev, :test], runtime: false},
       {:usage_rules, "~> 1.1", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.14", only: [:dev, :test], runtime: false},
+      {:quokka, "~> 2.13", only: [:dev, :test], runtime: false},
       # Engine dependencies (docs/ARCHITECTURE.md section 1.3).
       {:telemetry, "~> 1.0"},
       {:nimble_parsec, "~> 1.4"},
@@ -108,7 +109,7 @@ defmodule StreamingGraph.MixProject do
     ]
   end
 
-  defp aliases() do
+  defp aliases do
     [
       ci: [
         "compile --warnings-as-errors",

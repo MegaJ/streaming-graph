@@ -44,10 +44,7 @@ defmodule StreamingGraph.Observability do
 
   @doc "Replaces the Prometheus template placeholders with worktree values."
   @spec render_prometheus_config(String.t(), config_values()) :: String.t()
-  def render_prometheus_config(template, %{
-        project_name: project_name,
-        metrics_port: metrics_port
-      }) do
+  def render_prometheus_config(template, %{project_name: project_name, metrics_port: metrics_port}) do
     template
     |> String.replace("${PROMEX_PORT:-9568}", Integer.to_string(metrics_port))
     |> String.replace("${COMPOSE_PROJECT_NAME:-sg-obs-local}", project_name)
