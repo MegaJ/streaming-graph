@@ -15,7 +15,15 @@ defmodule StreamingGraph.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       test_coverage: [tool: ExCoveralls],
       deps: deps(),
-      aliases: aliases()
+      aliases: aliases(),
+      usage_rules: usage_rules()
+    ]
+  end
+
+  defp usage_rules do
+    [
+      file: "AGENTS.md",
+      usage_rules: []
     ]
   end
 
@@ -68,6 +76,7 @@ defmodule StreamingGraph.MixProject do
       {:jump_credo_checks, "~> 0.7", only: [:dev, :test], runtime: false},
       {:vibe_kit, "~> 0.1", only: [:dev, :test], runtime: false},
       {:igniter, "~> 0.9", only: [:dev, :test], runtime: false},
+      {:usage_rules, "~> 1.1", only: [:dev, :test], runtime: false},
       # Engine dependencies (docs/ARCHITECTURE.md section 1.3).
       {:telemetry, "~> 1.0"},
       {:nimble_parsec, "~> 1.4"},
@@ -87,6 +96,7 @@ defmodule StreamingGraph.MixProject do
       ci: [
         "compile --warnings-as-errors",
         "format --check-formatted",
+        "usage_rules.sync --check",
         "coveralls",
         "credo --strict",
         "ex_dna --max-clones 0",
