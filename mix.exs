@@ -37,11 +37,6 @@ defmodule StreamingGraph.MixProject do
             description:
               "Use when running or writing Igniter-based code generators or project patching tasks.",
             usage_rules: [:igniter]
-          ],
-          "usage-rules": [
-            description:
-              "Use when configuring usage_rules or searching dependency docs with usage_rules tasks.",
-            usage_rules: [:usage_rules]
           ]
         ]
       ]
