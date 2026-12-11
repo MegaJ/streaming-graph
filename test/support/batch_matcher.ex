@@ -113,7 +113,7 @@ defmodule StreamingGraph.Testing.BatchMatcher do
 
     reciprocal = {complementary_direction(direction), edge_type, node_id}
 
-    unless MapSet.member?(half_edges(neighbor), reciprocal) do
+    if !MapSet.member?(half_edges(neighbor), reciprocal) do
       raise ArgumentError,
             "malformed graph: node #{inspect(neighbor_id)} is missing reciprocal half-edge " <>
               "#{inspect(reciprocal)} for #{inspect(node_id)}'s " <>
