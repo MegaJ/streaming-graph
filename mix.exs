@@ -23,7 +23,11 @@ defmodule StreamingGraph.MixProject do
   defp usage_rules do
     [
       file: "AGENTS.md",
-      usage_rules: []
+      usage_rules: [
+        :elixir,
+        :otp,
+        {:igniter, link: :markdown}
+      ]
     ]
   end
 
