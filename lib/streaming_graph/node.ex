@@ -15,8 +15,6 @@ defmodule StreamingGraph.Node do
 
   use GenServer
 
-  require Logger
-
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
@@ -26,6 +24,8 @@ defmodule StreamingGraph.Node do
   alias StreamingGraph.SubpatternState
   alias StreamingGraph.Telemetry
   alias StreamingGraph.WriteOperations
+
+  require Logger
 
   @doc "Starts a node registered under its canonical node id."
   @spec start_link(NodeState.node_id()) :: GenServer.on_start()

@@ -3,9 +3,9 @@ defmodule StreamingGraph.NodeId do
   Stable node identities derived from Cypher values via canonical byte encoding.
   """
 
-  @type t() :: <<_::128>>
-
   alias StreamingGraph.NodeId.StringForm
+
+  @type t() :: <<_::128>>
 
   @tag_null 0
   @tag_false 1
