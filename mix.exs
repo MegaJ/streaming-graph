@@ -95,6 +95,7 @@ defmodule StreamingGraph.MixProject do
       {:usage_rules, "~> 1.1", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.14", only: [:dev, :test], runtime: false},
       {:quokka, "~> 2.13", only: [:dev, :test], runtime: false},
+      {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       # Engine dependencies (docs/ARCHITECTURE.md section 1.3).
       {:telemetry, "~> 1.0"},
       {:nimble_parsec, "~> 1.4"},
@@ -115,6 +116,7 @@ defmodule StreamingGraph.MixProject do
         "compile --warnings-as-errors",
         "format --check-formatted",
         "usage_rules.sync --check",
+        "deps.audit",
         "coveralls",
         "credo --strict",
         "sobelow --config --exit --private --no-router --ignore Config.HTTPS",
