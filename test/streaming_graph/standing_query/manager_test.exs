@@ -47,7 +47,7 @@ defmodule StreamingGraph.StandingQuery.ManagerTest do
 
     assert {:ok, "exfiltration"} ==
              Manager.register(standing_query,
-               on_match: fn match_row -> send(test_pid, {:matched, match_row}) end
+               on_match: fn match -> send(test_pid, {:matched, match}) end
              )
 
     :ok = Manager.notify_match("exfiltration", root_id)
@@ -80,7 +80,7 @@ defmodule StreamingGraph.StandingQuery.ManagerTest do
 
     assert {:ok, "reemit-test"} ==
              Manager.register(standing_query,
-               on_match: fn match_row -> send(test_pid, {:matched, match_row}) end
+               on_match: fn match -> send(test_pid, {:matched, match}) end
              )
 
     :ok = Manager.notify_match("reemit-test", root_id)
@@ -117,7 +117,7 @@ defmodule StreamingGraph.StandingQuery.ManagerTest do
 
     assert {:ok, "exfiltration"} ==
              Manager.register(standing_query,
-               on_match: fn _match_row -> raise "boom" end
+               on_match: fn _match -> raise "boom" end
              )
 
     log =

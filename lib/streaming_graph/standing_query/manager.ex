@@ -4,15 +4,13 @@ defmodule StreamingGraph.StandingQuery.Manager do
 
   Registration stores the compiled query in `StreamingGraph.StandingQuery.Registry`
   and broadcasts `{:register_standing_query, standing_query}` to every live node.
-  When a node reports a root `false -> true` transition via
-  `{:standing_query_matched, standing_query_id, root_node_id}`, the manager
-  records the match and invokes any registered `:on_match` callback with
-  `%{result_name => root_node_id}`.
+  Nodes report root `false -> true` transitions via
+  `{:standing_query_matched, standing_query_id, root_node_id}`; the manager
+  receives those notifications, records the match, and delivers it to the
+  registered `:on_match` callback as `%{result_name => root_node_id}`.
   """
 
   use GenServer
-
-  require Logger
 
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
@@ -22,10 +20,20 @@ defmodule StreamingGraph.StandingQuery.Manager do
   alias StreamingGraph.StandingQuery
   alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
 
-  @type match_row :: %{optional(String.t()) => NodeState.node_id()}
-  @type on_match_callback :: (match_row() -> term())
+  require Logger
+
+  @type match :: %{optional(String.t()) => NodeState.node_id()}
+  @type on_match_callback :: (match() -> term())
   @type register_option :: {:on_match, on_match_callback() | nil}
   @type register_result :: {:ok, StandingQuery.standing_query_id()} | {:error, term()}
+  @type state :: %{
+          callbacks: %{
+            optional(StandingQuery.standing_query_id()) => on_match_callback() | nil
+          },
+          matches_by_query: %{
+            optional(StandingQuery.standing_query_id()) => [match()]
+          }
+        }
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(options \\ []) do
@@ -42,7 +50,9 @@ defmodule StreamingGraph.StandingQuery.Manager do
   def register(%StandingQuery{} = standing_query, options \\ []) when is_list(options) do
     on_match = Keyword.get(options, :on_match)
 
-    if on_match != nil and not is_function(on_match, 1) do
+    # `nil` means "record matches without a callback"; anything else must be a
+    # 1-arity function.
+    if !(is_nil(on_match) or is_function(on_match, 1)) do
       raise ArgumentError, "expected :on_match to be a 1-arity function or nil"
     end
 
@@ -64,7 +74,7 @@ defmodule StreamingGraph.StandingQuery.Manager do
   end
 
   @doc "Returns recorded match rows in emission order for `standing_query_id`."
-  @spec matches(StandingQuery.standing_query_id()) :: [match_row()]
+  @spec matches(StandingQuery.standing_query_id()) :: [match()]
   def matches(standing_query_id) when is_binary(standing_query_id) do
     GenServer.call(__MODULE__, {:matches, standing_query_id})
   end
@@ -99,9 +109,7 @@ defmodule StreamingGraph.StandingQuery.Manager do
     updated_state = %{
       state
       | callbacks: Map.put(state.callbacks, standing_query_id, on_match),
-        matches_by_query: Map.put(state.matches_by_query, standing_query_id, []),
-        matched_node_ids_by_query:
-          Map.put(state.matched_node_ids_by_query, standing_query_id, MapSet.new())
+        matches_by_query: Map.put(state.matches_by_query, standing_query_id, [])
     }
 
     {:reply, {:ok, standing_query_id}, updated_state}
@@ -119,7 +127,14 @@ defmodule StreamingGraph.StandingQuery.Manager do
 
   @impl GenServer
   def handle_call({:matched_node_ids, standing_query_id}, _from, state) do
-    node_ids = Map.get(state.matched_node_ids_by_query, standing_query_id, MapSet.new())
+    # A recorded match has exactly one `{result_name, root_node_id}` entry, so
+    # the set of matched ids is derived from the match rows rather than tracked
+    # twice.
+    node_ids =
+      state.matches_by_query
+      |> Map.get(standing_query_id, [])
+      |> MapSet.new(fn match -> match |> Map.values() |> hd() end)
+
     {:reply, node_ids, state}
   end
 
@@ -128,6 +143,10 @@ defmodule StreamingGraph.StandingQuery.Manager do
     {:reply, :ok, initial_state()}
   end
 
+  # Nodes use casts so a slow or user-supplied `:on_match` callback cannot block
+  # the node process or deadlock if the callback calls back into the graph.
+  # `notify_match/2` increments `InFlightCounter` before casting, so quiescence
+  # still waits for the callback and recording to finish.
   @impl GenServer
   def handle_cast({:standing_query_matched, standing_query_id, root_node_id}, state) do
     updated_state =
@@ -140,21 +159,24 @@ defmodule StreamingGraph.StandingQuery.Manager do
     {:noreply, updated_state}
   end
 
+  # Returns the empty manager state.
+  @spec initial_state() :: state()
   defp initial_state do
     %{
       callbacks: %{},
-      matches_by_query: %{},
-      matched_node_ids_by_query: %{}
+      matches_by_query: %{}
     }
   end
 
+  # Records one match row for a known query, then invokes its callback. Unknown
+  # queries are logged and ignored.
   defp record_and_dispatch_match(state, standing_query_id, root_node_id) do
     case StandingQueryRegistry.get(standing_query_id) do
       {:ok, %StandingQuery{} = standing_query} ->
         result_key = standing_query.result_name || standing_query.root_subpattern_id || "root"
-        match_row = %{result_key => root_node_id}
+        match = %{result_key => root_node_id}
 
-        invoke_callback(Map.get(state.callbacks, standing_query_id), standing_query_id, match_row)
+        invoke_callback(Map.get(state.callbacks, standing_query_id), standing_query_id, match)
 
         %{
           state
@@ -162,15 +184,8 @@ defmodule StreamingGraph.StandingQuery.Manager do
               Map.update(
                 state.matches_by_query,
                 standing_query_id,
-                [match_row],
-                &[match_row | &1]
-              ),
-            matched_node_ids_by_query:
-              Map.update(
-                state.matched_node_ids_by_query,
-                standing_query_id,
-                MapSet.new([root_node_id]),
-                &MapSet.put(&1, root_node_id)
+                [match],
+                &[match | &1]
               )
         }
 
@@ -184,10 +199,13 @@ defmodule StreamingGraph.StandingQuery.Manager do
     end
   end
 
-  defp invoke_callback(nil, _standing_query_id, _match_row), do: :ok
+  # A missing callback means matches are still recorded, just not delivered.
+  defp invoke_callback(nil, _standing_query_id, _match), do: :ok
 
-  defp invoke_callback(callback, standing_query_id, match_row) when is_function(callback, 1) do
-    callback.(match_row)
+  # Invokes the registered callback, logging instead of crashing the manager when
+  # user code raises.
+  defp invoke_callback(callback, standing_query_id, match) when is_function(callback, 1) do
+    callback.(match)
     :ok
   rescue
     exception ->
@@ -199,6 +217,7 @@ defmodule StreamingGraph.StandingQuery.Manager do
       :ok
   end
 
+  # Sends one message to every node that is currently alive.
   @spec broadcast_to_live_nodes(term()) :: :ok
   defp broadcast_to_live_nodes(message) do
     NodeRegistry.list_node_ids()

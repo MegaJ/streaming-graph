@@ -23,6 +23,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 ### 1.2 Naming and style
 
 - **Spell out every name.** No abbreviations in variable, function, module, or message names. Write `standing_query`, `subpattern`, `neighbor_id`, `node_state`, never `sq`, `sub`, `nbr`, `ns`.
+- Every private function (`defp`) starts with a `#` comment that explains what it does and why, in the style of John Ousterhout's deep-module comments. `@doc` is not used on private functions, so the comment must carry the explanation.
 - Message tags are fully descriptive atoms, e.g. `:subpattern_answer_changed`.
 - Edge types, labels, and property keys are **strings**, never atoms, because they come from user input (atoms are never garbage collected).
 - Pure functions return `{new_state, outgoing_messages}`; processes do the sending. Keep logic out of `handle_*` callbacks.
@@ -295,31 +296,40 @@ def evaluate_subpattern(node_state, standing_query, subpattern_id) do
       predicate_holds?(node_state, predicate)
     end)
 
-  # (2) Which neighbors could satisfy each child requirement?
-  candidate_neighbors =
-    for child_requirement <- subpattern.child_requirements,
-        neighbor_id <-
-          neighbor_ids(node_state, child_requirement.direction, child_requirement.edge_type) do
-      {child_requirement, neighbor_id}
+  # If (1) is false, children cannot make the subpattern match, so skip steps
+  # (2)-(4). Notification still runs so a previous "yes" can be retracted.
+  {node_state, subscription_messages, every_child_requirement_satisfied?} =
+    if local_predicates_hold? do
+      # (2) Which neighbors could satisfy each child requirement?
+      candidate_neighbors =
+        for child_requirement <- subpattern.child_requirements,
+            neighbor_id <-
+              neighbor_ids(node_state, child_requirement.direction, child_requirement.edge_type) do
+          {child_requirement, neighbor_id}
+        end
+
+      # (3) Ask every candidate neighbor we have not asked yet.
+      {node_state, subscription_messages} =
+        subscribe_to_unasked_neighbors(
+          node_state, standing_query.standing_query_id, subpattern_id, candidate_neighbors
+        )
+
+      # (4) Does every child requirement have at least one neighbor that answered yes?
+      every_child_requirement_satisfied? =
+        Enum.all?(subpattern.child_requirements, fn child_requirement ->
+          Enum.any?(candidate_neighbors, fn {candidate_requirement, neighbor_id} ->
+            candidate_requirement == child_requirement and
+              neighbor_answered_yes?(
+                node_state, standing_query.standing_query_id,
+                child_requirement.child_subpattern_id, neighbor_id
+              )
+          end)
+        end)
+
+      {node_state, subscription_messages, every_child_requirement_satisfied?}
+    else
+      {node_state, [], false}
     end
-
-  # (3) Ask every candidate neighbor we have not asked yet.
-  {node_state, subscription_messages} =
-    subscribe_to_unasked_neighbors(
-      node_state, standing_query.standing_query_id, subpattern_id, candidate_neighbors
-    )
-
-  # (4) Does every child requirement have at least one neighbor that answered yes?
-  every_child_requirement_satisfied? =
-    Enum.all?(subpattern.child_requirements, fn child_requirement ->
-      Enum.any?(candidate_neighbors, fn {candidate_requirement, neighbor_id} ->
-        candidate_requirement == child_requirement and
-          neighbor_answered_yes?(
-            node_state, standing_query.standing_query_id,
-            child_requirement.child_subpattern_id, neighbor_id
-          )
-      end)
-    end)
 
   # (5) Combine.
   subpattern_matches? = local_predicates_hold? and every_child_requirement_satisfied?
@@ -327,17 +337,17 @@ def evaluate_subpattern(node_state, standing_query, subpattern_id) do
   # (6) Tell subscribers, but only if their answer changed.
   {node_state, notification_messages} =
     notify_subscribers_if_changed(
-      node_state, standing_query.standing_query_id, subpattern_id, subpattern_matches?
+      node_state, {standing_query.standing_query_id, subpattern_id}, subpattern_matches?
     )
 
   {node_state, subscription_messages ++ notification_messages}
 end
 ```
 
-`notify_subscribers_if_changed/4`:
+`notify_subscribers_if_changed/3`:
 
 ```elixir
-def notify_subscribers_if_changed(node_state, standing_query_id, subpattern_id, subpattern_matches?) do
+def notify_subscribers_if_changed(node_state, {standing_query_id, subpattern_id}, subpattern_matches?) do
   subpattern_state = fetch_subpattern_state(node_state, standing_query_id, subpattern_id)
 
   {updated_answers_sent, messages} =

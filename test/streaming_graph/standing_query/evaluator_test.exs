@@ -86,6 +86,79 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
     end
   end
 
+  describe "evaluate_subpattern/3 skipped work" do
+    test "does not subscribe to candidate neighbors when local predicates fail" do
+      delete_id = NodeId.from_values(["eval-skip-delete"])
+      neighbor_id = NodeId.from_values(["eval-skip-neighbor"])
+
+      node_state = %NodeState{
+        node_id: delete_id,
+        properties: %{"type" => "READ"},
+        half_edges: MapSet.new([{:incoming, "EVENT", neighbor_id}])
+      }
+
+      {updated_node, messages} =
+        Evaluator.evaluate_subpattern(node_state, Patterns.exfiltration(), "delete_event")
+
+      assert messages == []
+
+      assert updated_node.standing_query_states[{"exfiltration", "delete_event"}].subscribed_neighbors ==
+               MapSet.new()
+    end
+
+    test "still retracts a previous answer when local predicates stop holding" do
+      delete_id = NodeId.from_values(["eval-skip-retract"])
+      parent_id = NodeId.from_values(["eval-skip-parent"])
+
+      node_state = %NodeState{
+        node_id: delete_id,
+        properties: %{"type" => "READ"},
+        standing_query_states: %{
+          {"exfiltration", "delete_event"} => %SubpatternState{
+            subscribers: %{parent_id => nil},
+            last_answers_sent: %{parent_id => true}
+          }
+        }
+      }
+
+      {updated_node, messages} =
+        Evaluator.evaluate_subpattern(node_state, Patterns.exfiltration(), "delete_event")
+
+      assert messages == [
+               {parent_id,
+                {:subpattern_answer_changed, "exfiltration", "delete_event", delete_id, false}}
+             ]
+
+      assert updated_node.standing_query_states[{"exfiltration", "delete_event"}].last_answers_sent ==
+               %{parent_id => false}
+    end
+  end
+
+  describe "neighbor_ids/3" do
+    test "returns the set of neighbors for one direction and edge type" do
+      node_id = NodeId.from_values(["eval-neighbors"])
+      first_id = NodeId.from_values(["eval-neighbor-first"])
+      second_id = NodeId.from_values(["eval-neighbor-second"])
+
+      node_state = %NodeState{
+        node_id: node_id,
+        half_edges:
+          MapSet.new([
+            {:incoming, "EVENT", first_id},
+            {:incoming, "EVENT", second_id},
+            {:incoming, "NEXT", first_id},
+            {:outgoing, "EVENT", first_id}
+          ])
+      }
+
+      assert Evaluator.neighbor_ids(node_state, :incoming, "EVENT") ==
+               MapSet.new([first_id, second_id])
+
+      assert Evaluator.neighbor_ids(node_state, :outgoing, "EVENT") == MapSet.new([first_id])
+      assert Evaluator.neighbor_ids(node_state, :incoming, "MISSING") == MapSet.new()
+    end
+  end
+
   describe "evaluate_subpattern/3 child requirements and subscriptions" do
     test "subscribes to unasked candidate neighbors with reciprocal half-edge and does not duplicate" do
       file_id = NodeId.from_values(["eval-file"])
@@ -239,8 +312,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       {after_missing, messages_missing} =
         Evaluator.notify_subscribers_if_changed(
           node_without_half_edge,
-          "exfiltration",
-          "write_event",
+          {"exfiltration", "write_event"},
           true
         )
 
@@ -252,8 +324,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       {after_held, messages_held} =
         Evaluator.notify_subscribers_if_changed(
           node_with_half_edge,
-          "exfiltration",
-          "write_event",
+          {"exfiltration", "write_event"},
           true
         )
 
@@ -266,8 +337,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       {after_repeat, messages_repeat} =
         Evaluator.notify_subscribers_if_changed(
           after_held,
-          "exfiltration",
-          "write_event",
+          {"exfiltration", "write_event"},
           true
         )
 
@@ -277,8 +347,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       {after_retract, messages_retract} =
         Evaluator.notify_subscribers_if_changed(
           after_repeat,
-          "exfiltration",
-          "write_event",
+          {"exfiltration", "write_event"},
           false
         )
 
@@ -290,8 +359,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       {_after_re_match, messages_re_match} =
         Evaluator.notify_subscribers_if_changed(
           after_retract,
-          "exfiltration",
-          "write_event",
+          {"exfiltration", "write_event"},
           true
         )
 
@@ -314,24 +382,24 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       }
 
       {after_first_true, first_messages} =
-        Evaluator.notify_subscribers_if_changed(node_state, "q1", "root", true)
+        Evaluator.notify_subscribers_if_changed(node_state, {"q1", "root"}, true)
 
       assert first_messages == [
                {:standing_query_manager, {:standing_query_matched, "q1", root_id}}
              ]
 
       {after_second_true, second_messages} =
-        Evaluator.notify_subscribers_if_changed(after_first_true, "q1", "root", true)
+        Evaluator.notify_subscribers_if_changed(after_first_true, {"q1", "root"}, true)
 
       assert second_messages == []
 
       {after_false, false_messages} =
-        Evaluator.notify_subscribers_if_changed(after_second_true, "q1", "root", false)
+        Evaluator.notify_subscribers_if_changed(after_second_true, {"q1", "root"}, false)
 
       assert false_messages == []
 
       {_after_re_true, re_true_messages} =
-        Evaluator.notify_subscribers_if_changed(after_false, "q1", "root", true)
+        Evaluator.notify_subscribers_if_changed(after_false, {"q1", "root"}, true)
 
       assert re_true_messages == [
                {:standing_query_manager, {:standing_query_matched, "q1", root_id}}

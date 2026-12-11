@@ -32,7 +32,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     assert {:ok, "exfiltration"} ==
              Manager.register(standing_query,
-               on_match: fn match_row -> send(test_pid, {:exfil_match, match_row}) end
+               on_match: fn match -> send(test_pid, {:exfil_match, match}) end
              )
 
     planted_file_id = write_exfiltration_fixture_graph(run_id)
@@ -54,7 +54,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     assert {:ok, "exfiltration"} ==
              Manager.register(Patterns.exfiltration(),
-               on_match: fn match_row -> send(test_pid, {:exfil_match, match_row}) end
+               on_match: fn match -> send(test_pid, {:exfil_match, match}) end
              )
 
     assert :ok = Testing.wait_for_quiescence()
@@ -76,7 +76,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     assert {:ok, "exfiltration"} ==
              Manager.register(Patterns.exfiltration(),
-               on_match: fn match_row -> send(test_pid, {:timing_match, match_row}) end
+               on_match: fn match -> send(test_pid, {:timing_match, match}) end
              )
 
     # Set up properties and full edges for write, read, and process->send,
@@ -118,7 +118,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     assert {:ok, "exfiltration"} ==
              Manager.register(Patterns.exfiltration(),
-               on_match: fn match_row -> send(test_pid, {:dup_match, match_row}) end
+               on_match: fn match -> send(test_pid, {:dup_match, match}) end
              )
 
     planted_file_id = write_exfiltration_fixture_graph(run_id)
@@ -162,7 +162,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     assert {:ok, query_id} =
              Manager.register(empty_root_query,
-               on_match: fn match_row -> send(test_pid, {:init_match, match_row}) end
+               on_match: fn match -> send(test_pid, {:init_match, match}) end
              )
 
     new_node_id = node_id(run_id, "fresh-node")
@@ -210,7 +210,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     assert {:ok, query_id} =
              Manager.register(self_loop_query,
-               on_match: fn match_row -> send(test_pid, {:loop_match, match_row}) end
+               on_match: fn match -> send(test_pid, {:loop_match, match}) end
              )
 
     :ok =
@@ -271,6 +271,127 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     assert child_snapshot.standing_query_states[{"exfiltration", "write_event"}].last_answers_sent ==
              %{parent_id => true}
+  end
+
+  test "ignores benign look-alikes interleaved with malicious facts on shared nodes" do
+    test_pid = self()
+    run_id = System.unique_integer([:positive])
+
+    assert {:ok, "exfiltration"} ==
+             Manager.register(Patterns.exfiltration(),
+               on_match: fn match -> send(test_pid, {:interleaved_match, match}) end
+             )
+
+    # Write benign and malicious facts in alternating order. The shared write
+    # event points at both files, so both roots see the same child candidate.
+    write_node(run_id, "mixed_malicious_file", %{"path" => "/exfil/mixed.txt"}, ["File"])
+    write_node(run_id, "mixed_shared_write", %{"type" => "WRITE"}, ["EndpointEvent"])
+    write_node(run_id, "mixed_benign_file", %{"path" => "/data/mixed.txt"}, ["File"])
+    connect(run_id, "mixed_shared_write", "mixed_malicious_file")
+    connect(run_id, "mixed_shared_write", "mixed_benign_file")
+
+    write_node(run_id, "mixed_malicious_read", %{"type" => "READ"}, ["EndpointEvent"])
+    write_node(run_id, "mixed_benign_read", %{"type" => "READ"}, ["EndpointEvent"])
+    connect(run_id, "mixed_malicious_read", "mixed_malicious_file")
+    connect(run_id, "mixed_benign_read", "mixed_benign_file")
+
+    write_node(run_id, "mixed_malicious_delete", %{"type" => "DELETE"}, ["EndpointEvent"])
+    write_node(run_id, "mixed_benign_delete", %{"type" => "DELETE"}, ["EndpointEvent"])
+    connect(run_id, "mixed_malicious_delete", "mixed_malicious_file")
+    connect(run_id, "mixed_benign_delete", "mixed_benign_file")
+
+    write_node(run_id, "mixed_malicious_process", %{"pid" => 9001}, ["Process"])
+    write_node(run_id, "mixed_benign_process", %{"pid" => 9002}, ["Process"])
+    write_node(run_id, "mixed_malicious_send", %{"type" => "SEND"}, ["EndpointEvent"])
+    connect(run_id, "mixed_malicious_process", "mixed_malicious_delete")
+    connect(run_id, "mixed_malicious_process", "mixed_malicious_send")
+    connect(run_id, "mixed_benign_process", "mixed_benign_delete")
+
+    assert :ok = Testing.wait_for_quiescence()
+
+    malicious_file_id = node_id(run_id, "mixed_malicious_file")
+
+    assert_receive {:interleaved_match, %{"fileId" => ^malicious_file_id}}, 1_000
+    refute_receive {:interleaved_match, _other}, 50
+    assert Manager.matched_node_ids("exfiltration") == MapSet.new([malicious_file_id])
+  end
+
+  test "subscriptions grow exactly as candidate neighbors arrive" do
+    run_id = System.unique_integer([:positive])
+    assert {:ok, "exfiltration"} == Manager.register(Patterns.exfiltration())
+
+    file_id = node_id(run_id, "incremental_state_file")
+    write_id = node_id(run_id, "incremental_state_write")
+    read_id = node_id(run_id, "incremental_state_read")
+
+    # The root participates immediately but has no neighbors to ask yet.
+    file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
+    assert file_state.subscribed_neighbors == MapSet.new()
+    assert file_state.neighbor_answers == %{}
+
+    # One incoming event node makes the file ask it about every EVENT child
+    # requirement, because all three share the same direction and edge type.
+    write_node(run_id, "incremental_state_write", %{"type" => "WRITE"}, [])
+    assert :ok = Testing.wait_for_quiescence()
+    connect(run_id, "incremental_state_write", "incremental_state_file")
+    assert :ok = Testing.wait_for_quiescence()
+
+    file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
+
+    assert file_state.subscribed_neighbors ==
+             MapSet.new([
+               {"write_event", write_id},
+               {"read_event", write_id},
+               {"delete_event", write_id}
+             ])
+
+    assert file_state.neighbor_answers == %{{"write_event", write_id} => true}
+
+    write_snapshot = NodeRouter.get_node_snapshot(write_id)
+
+    write_state =
+      subpattern_state(write_snapshot, {"exfiltration", "write_event"})
+
+    assert write_state.subscribers == %{file_id => {:outgoing, @event_edge_type, file_id}}
+    assert write_state.last_answers_sent == %{file_id => true}
+
+    # The node participates in the root (every node tries the root) plus all
+    # three EVENT child subpatterns the file asked about. Only the matching
+    # write_event subpattern sends an answer; false answers stay silent.
+    assert map_size(write_snapshot.standing_query_states) == 4
+
+    assert write_snapshot.standing_query_states[{"exfiltration", "read_event"}].last_answers_sent ==
+             %{}
+
+    # A second candidate only adds its own subscriptions; it does not create a
+    # spurious false answer or new subpattern state on the first node.
+    write_node(run_id, "incremental_state_read", %{"type" => "READ"}, [])
+    assert :ok = Testing.wait_for_quiescence()
+    connect(run_id, "incremental_state_read", "incremental_state_file")
+    assert :ok = Testing.wait_for_quiescence()
+
+    file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
+
+    assert file_state.subscribed_neighbors ==
+             MapSet.new([
+               {"write_event", write_id},
+               {"read_event", write_id},
+               {"delete_event", write_id},
+               {"write_event", read_id},
+               {"read_event", read_id},
+               {"delete_event", read_id}
+             ])
+
+    assert file_state.neighbor_answers == %{
+             {"write_event", write_id} => true,
+             {"read_event", read_id} => true
+           }
+
+    refute Map.has_key?(file_state.neighbor_answers, {"delete_event", write_id})
+  end
+
+  defp subpattern_state(node_snapshot, subpattern_key) do
+    Map.fetch!(node_snapshot.standing_query_states, subpattern_key)
   end
 
   defp write_exfiltration_fixture_graph(run_id) do
