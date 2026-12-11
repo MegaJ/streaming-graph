@@ -22,11 +22,28 @@ defmodule StreamingGraph.MixProject do
 
   defp usage_rules do
     [
-      file: "AGENTS.md",
-      usage_rules: [
-        :elixir,
-        :otp,
-        {:igniter, link: :markdown}
+      # Keep AGENTS.md small (hard limit in this repo). Sync dependency usage
+      # rules into OpenCode skills instead of inlining into AGENTS.md.
+      skills: [
+        location: ".opencode/skills",
+        build: [
+          "elixir-core": [
+            description:
+              "Use when writing or reviewing Elixir code. Covers Elixir/OTP idioms, " <>
+                "pattern matching, error handling, processes, and testing conventions.",
+            usage_rules: [:elixir, :otp]
+          ],
+          igniter: [
+            description:
+              "Use when running or writing Igniter-based code generators or project patching tasks.",
+            usage_rules: [:igniter]
+          ],
+          "usage-rules": [
+            description:
+              "Use when configuring usage_rules or searching dependency docs with usage_rules tasks.",
+            usage_rules: [:usage_rules]
+          ]
+        ]
       ]
     ]
   end
