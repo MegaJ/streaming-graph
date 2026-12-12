@@ -192,7 +192,8 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
 
     assert %SubpatternState{} = subpattern_state
-    # Root registration subscribes the StandingQueryManager with no half-edge requirement.
+    # Root registration subscribes the StandingQueryManager with no half-edge
+    # requirement, which is what the nil value means.
     assert subpattern_state.subscribers == %{:standing_query_manager => nil}
     assert subpattern_state.neighbor_answers == %{}
     assert map_size(snapshot.standing_query_states) == 1
