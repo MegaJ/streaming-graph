@@ -337,7 +337,9 @@ def evaluate_subpattern(node_state, standing_query, subpattern_id) do
   # (6) Tell subscribers, but only if their answer changed.
   {node_state, notification_messages} =
     notify_subscribers_if_changed(
-      node_state, {standing_query.standing_query_id, subpattern_id}, subpattern_matches?
+      node_state,
+      %{standing_query_id: standing_query.standing_query_id, subpattern_id: subpattern_id},
+      subpattern_matches?
     )
 
   {node_state, subscription_messages ++ notification_messages}
@@ -347,7 +349,11 @@ end
 `notify_subscribers_if_changed/3`:
 
 ```elixir
-def notify_subscribers_if_changed(node_state, {standing_query_id, subpattern_id}, subpattern_matches?) do
+def notify_subscribers_if_changed(
+      node_state,
+      %{standing_query_id: standing_query_id, subpattern_id: subpattern_id},
+      subpattern_matches?
+    ) do
   subpattern_state = fetch_subpattern_state(node_state, standing_query_id, subpattern_id)
 
   {updated_answers_sent, messages} =
@@ -639,7 +645,7 @@ lib/streaming_graph/node_router.ex
 lib/streaming_graph/write_operations.ex        apply_write_operation/2
 lib/streaming_graph/standing_query.ex          structs
 lib/streaming_graph/standing_query/compiler.ex
-lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, notify_subscribers_if_changed/4
+lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, notify_subscribers_if_changed/3
 lib/streaming_graph/standing_query/manager.ex
 lib/streaming_graph/standing_query/registry.ex
 lib/streaming_graph/cypher/lexical.ex          shared combinators (fallback parser only)

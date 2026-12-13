@@ -293,7 +293,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
     end
   end
 
-  describe "notify_subscribers_if_changed/4 half-edge gating and change-only delivery" do
+  describe "notify_subscribers_if_changed/3 half-edge gating and change-only delivery" do
     test "gates node subscriber notification on reciprocal half-edge and emits only on change" do
       child_id = NodeId.from_values(["eval-child"])
       parent_id = NodeId.from_values(["eval-parent"])
@@ -312,7 +312,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       {after_missing, messages_missing} =
         Evaluator.notify_subscribers_if_changed(
           node_without_half_edge,
-          {"exfiltration", "write_event"},
+          %{standing_query_id: "exfiltration", subpattern_id: "write_event"},
           true
         )
 
@@ -324,7 +324,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       {after_held, messages_held} =
         Evaluator.notify_subscribers_if_changed(
           node_with_half_edge,
-          {"exfiltration", "write_event"},
+          %{standing_query_id: "exfiltration", subpattern_id: "write_event"},
           true
         )
 
@@ -337,7 +337,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       {after_repeat, messages_repeat} =
         Evaluator.notify_subscribers_if_changed(
           after_held,
-          {"exfiltration", "write_event"},
+          %{standing_query_id: "exfiltration", subpattern_id: "write_event"},
           true
         )
 
@@ -347,7 +347,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       {after_retract, messages_retract} =
         Evaluator.notify_subscribers_if_changed(
           after_repeat,
-          {"exfiltration", "write_event"},
+          %{standing_query_id: "exfiltration", subpattern_id: "write_event"},
           false
         )
 
@@ -359,7 +359,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       {_after_re_match, messages_re_match} =
         Evaluator.notify_subscribers_if_changed(
           after_retract,
-          {"exfiltration", "write_event"},
+          %{standing_query_id: "exfiltration", subpattern_id: "write_event"},
           true
         )
 
@@ -382,24 +382,40 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       }
 
       {after_first_true, first_messages} =
-        Evaluator.notify_subscribers_if_changed(node_state, {"q1", "root"}, true)
+        Evaluator.notify_subscribers_if_changed(
+          node_state,
+          %{standing_query_id: "q1", subpattern_id: "root"},
+          true
+        )
 
       assert first_messages == [
                {:standing_query_manager, {:standing_query_matched, "q1", root_id}}
              ]
 
       {after_second_true, second_messages} =
-        Evaluator.notify_subscribers_if_changed(after_first_true, {"q1", "root"}, true)
+        Evaluator.notify_subscribers_if_changed(
+          after_first_true,
+          %{standing_query_id: "q1", subpattern_id: "root"},
+          true
+        )
 
       assert second_messages == []
 
       {after_false, false_messages} =
-        Evaluator.notify_subscribers_if_changed(after_second_true, {"q1", "root"}, false)
+        Evaluator.notify_subscribers_if_changed(
+          after_second_true,
+          %{standing_query_id: "q1", subpattern_id: "root"},
+          false
+        )
 
       assert false_messages == []
 
       {_after_re_true, re_true_messages} =
-        Evaluator.notify_subscribers_if_changed(after_false, {"q1", "root"}, true)
+        Evaluator.notify_subscribers_if_changed(
+          after_false,
+          %{standing_query_id: "q1", subpattern_id: "root"},
+          true
+        )
 
       assert re_true_messages == [
                {:standing_query_manager, {:standing_query_matched, "q1", root_id}}

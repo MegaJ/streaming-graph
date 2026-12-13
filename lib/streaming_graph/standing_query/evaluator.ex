@@ -24,6 +24,11 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
 
   @type outgoing_message :: {SubpatternState.subscriber_id(), protocol_message()}
 
+  @type subpattern_reference :: %{
+          standing_query_id: StandingQuery.standing_query_id(),
+          subpattern_id: StandingQuery.subpattern_id()
+        }
+
   @doc """
   Evaluates `subpattern_id` against `node_state` for `standing_query`.
 
@@ -59,7 +64,7 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     {node_state, notification_messages} =
       notify_subscribers_if_changed(
         node_state,
-        {standing_query_id, subpattern_id},
+        %{standing_query_id: standing_query_id, subpattern_id: subpattern_id},
         child_requirements_satisfied?
       )
 
@@ -67,17 +72,17 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
   end
 
   @doc """
-  Notifies subscribers of the subpattern named by `subpattern_key` whose gated
-  answer changed from the last answer sent.
+  Notifies subscribers of the subpattern named by `subpattern_reference` whose
+  gated answer changed from the last answer sent.
   """
   @spec notify_subscribers_if_changed(
           NodeState.t(),
-          NodeState.standing_query_state_key(),
+          subpattern_reference(),
           boolean()
         ) :: {NodeState.t(), [outgoing_message()]}
   def notify_subscribers_if_changed(
         %NodeState{} = node_state,
-        {standing_query_id, subpattern_id},
+        %{standing_query_id: standing_query_id, subpattern_id: subpattern_id},
         subpattern_matches?
       )
       when is_binary(standing_query_id) and is_binary(subpattern_id) and
@@ -172,8 +177,17 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     MapSet.member?(half_edges, required_half_edge)
   end
 
-  # Runs the child half of evaluation: asks every unasked candidate, then checks
-  # whether every child requirement has at least one candidate answering true.
+  # Runs the child half of evaluation: records subscriptions for unasked
+  # candidate neighbors, then checks whether every child requirement has at
+  # least one candidate that answered true.
+  #
+  # A candidate neighbor is a neighbor reachable through a half-edge matching a
+  # child requirement's direction and edge type. A `{child_subpattern_id,
+  # neighbor_id}` pair is unasked when it is absent from `subscribed_neighbors`.
+  #
+  # This function computes subscription messages and reads the node's local
+  # answer state; it never sends. `Node.dispatch_messages/1` sends the returned
+  # messages.
   # Returns the subscribed state, messages, and whether all requirements hold.
   defp subscribe_and_check_child_requirements(
          node_state,
@@ -222,8 +236,9 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     end)
   end
 
-  # Asks every candidate neighbor the node has not asked yet and records the
-  # asked pairs so the same question is never sent twice.
+  # Records a subscription for every unasked candidate neighbor so the same
+  # question is never asked twice, and returns the messages a caller must send
+  # to ask them.
   defp subscribe_to_unasked_neighbors(
          node_state,
          standing_query_id,
