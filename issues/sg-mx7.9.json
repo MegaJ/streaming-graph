@@ -2,14 +2,15 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-13T06:31:34Z",
   "created": "2026-12-13T06:26:26Z",
   "description": "Per GitHub issue #41 / PR #48 review r4900732370: Credo 1.7 uses Credo.Check.Refactor.FunctionArity (not LongParameterList). Enable it with max_arity: 3, keep ignore_defp: false, fix findings with named maps or narrow justified disables. Audit other disabled checks and leave a short note proposing a second batch; do not enable noisy checks here. One worktree, one PR.",
   "id": "sg-mx7.9",
   "labels": [],
   "parent": "sg-mx7",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Enable Credo FunctionArity check",
   "type": "task",
-  "updated_at": "2026-12-13T06:26:34Z"
+  "updated_at": "2026-12-13T06:31:34Z"
 }
