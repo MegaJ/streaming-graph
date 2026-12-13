@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-13T06:33:22Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "sg-hvz",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "M4-C: bucket child-requirement neighbor answers",
   "type": "task",
-  "updated_at": "2026-12-13T06:33:22Z"
+  "updated_at": "2026-12-13T06:33:28Z"
 }
