@@ -15,7 +15,8 @@ defmodule StreamingGraph.Testing.BatchMatcher do
   `StreamingGraph.NodeState` structs also work because they expose the same
   fields. Half-edges use the engine convention: an edge `source -[type]-> target`
   stores `{:outgoing, type, target}` on `source` and `{:incoming, type, source}`
-  on `target`.
+  on `target`. They may also be given as `StreamingGraph.Testing.HalfEdge`
+  structs; both forms are normalized before matching.
 
   Every node is tried as the root. Local predicates prune first, then child
   requirements are satisfied recursively by scanning the node's half-edges and
@@ -30,12 +31,14 @@ defmodule StreamingGraph.Testing.BatchMatcher do
 
   alias StreamingGraph.StandingQuery
   alias StreamingGraph.StandingQuery.Subpattern
+  alias StreamingGraph.Testing.HalfEdge
 
   @type node_id :: term()
+  @type half_edge :: HalfEdge.t() | {StandingQuery.direction(), String.t(), node_id()}
   @type node_data :: %{
           optional(:properties) => %{String.t() => term()},
           optional(:labels) => MapSet.t(String.t()),
-          optional(:half_edges) => MapSet.t({StandingQuery.direction(), String.t(), node_id()})
+          optional(:half_edges) => MapSet.t(half_edge())
         }
   @type graph :: %{optional(node_id()) => node_data()}
   @type evaluation_context :: %{
@@ -89,38 +92,42 @@ defmodule StreamingGraph.Testing.BatchMatcher do
 
     node
     |> half_edges()
-    |> Enum.filter(fn {direction, edge_type, _neighbor_id} ->
-      direction == child_requirement.direction and edge_type == child_requirement.edge_type
+    |> Enum.filter(fn %HalfEdge{} = half_edge ->
+      half_edge.direction == child_requirement.direction and
+        half_edge.edge_type == child_requirement.edge_type
     end)
-    |> Enum.map(fn {_direction, _edge_type, neighbor_id} = half_edge ->
+    |> Enum.map(fn %HalfEdge{} = half_edge ->
       ensure_reciprocal_half_edge!(context, node_id, half_edge)
-      neighbor_id
+      half_edge.neighbor_id
     end)
   end
 
   # The live engine stores both directions of every edge, and a missing half-edge
   # there only means the write has not arrived yet. In a fully reified graph it is
   # an invariant violation, so fail loudly instead of treating it as a non-match.
-  defp ensure_reciprocal_half_edge!(context, node_id, {direction, edge_type, neighbor_id}) do
+  defp ensure_reciprocal_half_edge!(context, node_id, %HalfEdge{} = half_edge) do
     neighbor =
-      case Map.fetch(context.graph, neighbor_id) do
+      case Map.fetch(context.graph, half_edge.neighbor_id) do
         {:ok, neighbor} ->
           neighbor
 
         :error ->
           raise ArgumentError,
-                "malformed graph: #{inspect(node_id)}'s " <>
-                  "#{inspect({direction, edge_type, neighbor_id})} half-edge points to " <>
-                  "missing node #{inspect(neighbor_id)}"
+                "malformed graph: #{inspect(node_id)}'s #{inspect(half_edge)} half-edge points " <>
+                  "to missing node #{inspect(half_edge.neighbor_id)}"
       end
 
-    reciprocal = {complementary_direction(direction), edge_type, node_id}
+    reciprocal = %HalfEdge{
+      direction: complementary_direction(half_edge.direction),
+      edge_type: half_edge.edge_type,
+      neighbor_id: node_id
+    }
 
     if !MapSet.member?(half_edges(neighbor), reciprocal) do
       raise ArgumentError,
-            "malformed graph: node #{inspect(neighbor_id)} is missing reciprocal half-edge " <>
-              "#{inspect(reciprocal)} for #{inspect(node_id)}'s " <>
-              "#{inspect({direction, edge_type, neighbor_id})} half-edge"
+            "malformed graph: node #{inspect(half_edge.neighbor_id)} is missing reciprocal " <>
+              "half-edge #{inspect(reciprocal)} for #{inspect(node_id)}'s " <>
+              "#{inspect(half_edge)} half-edge"
     end
   end
 
@@ -159,5 +166,13 @@ defmodule StreamingGraph.Testing.BatchMatcher do
 
   defp properties(node), do: Map.get(node, :properties, %{})
   defp labels(node), do: Map.get(node, :labels, MapSet.new())
-  defp half_edges(node), do: Map.get(node, :half_edges, MapSet.new())
+
+  defp half_edges(node) do
+    node
+    |> Map.get(:half_edges, MapSet.new())
+    |> MapSet.new(&as_half_edge/1)
+  end
+
+  defp as_half_edge(%HalfEdge{} = half_edge), do: half_edge
+  defp as_half_edge(half_edge_tuple), do: HalfEdge.from_tuple(half_edge_tuple)
 end

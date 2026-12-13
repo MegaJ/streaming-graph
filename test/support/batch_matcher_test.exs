@@ -5,6 +5,7 @@ defmodule StreamingGraph.Testing.BatchMatcherTest do
   alias StreamingGraph.StandingQuery.ChildSubpatternRequirement
   alias StreamingGraph.StandingQuery.Subpattern
   alias StreamingGraph.Testing.BatchMatcher
+  alias StreamingGraph.Testing.HalfEdge
 
   test "finds the file that satisfies the exfiltration tree" do
     graph = %{
@@ -30,6 +31,21 @@ defmodule StreamingGraph.Testing.BatchMatcherTest do
     }
 
     assert MapSet.new(["file"]) == BatchMatcher.match(graph, exfiltration_standing_query())
+  end
+
+  test "accepts named half-edge structs as well as engine tuples" do
+    graph = %{
+      "root" =>
+        node(%{}, [], [
+          %HalfEdge{direction: :incoming, edge_type: "EVENT", neighbor_id: "write_event"}
+        ]),
+      "write_event" =>
+        node(%{"type" => "WRITE"}, [], [
+          %HalfEdge{direction: :outgoing, edge_type: "EVENT", neighbor_id: "root"}
+        ])
+    }
+
+    assert MapSet.new(["root"]) == BatchMatcher.match(graph, one_event_standing_query())
   end
 
   test "backtracks over candidate neighbors and rejects candidates failing local predicates" do
