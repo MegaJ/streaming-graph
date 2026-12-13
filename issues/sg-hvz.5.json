@@ -2,14 +2,15 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-13T06:44:02Z",
   "created": "2026-12-13T06:33:22Z",
   "description": "Per PR #48 review r4900923412: replace SubpatternState.neighbor_answers with per-requirement true/false buckets so child-requirement satisfaction is O(#requirements) instead of scanning candidates. Stacked on sg-hvz.3/evaluator-delivery until #48 merges. Add invariant/property coverage and a true-\u003efalse retraction test.",
   "id": "sg-hvz.5",
   "labels": [],
   "parent": "sg-hvz",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "M4-C: bucket child-requirement neighbor answers",
   "type": "task",
-  "updated_at": "2026-12-13T06:33:28Z"
+  "updated_at": "2026-12-13T06:44:02Z"
 }
