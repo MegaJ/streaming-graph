@@ -358,7 +358,13 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     # The node participates in the root (every node tries the root) plus all
     # three EVENT child subpatterns the file asked about. Only the matching
     # write_event subpattern sends an answer; false answers stay silent.
-    assert map_size(write_snapshot.standing_query_states) == 4
+    assert MapSet.new(Map.keys(write_snapshot.standing_query_states)) ==
+             MapSet.new([
+               {"exfiltration", "file"},
+               {"exfiltration", "write_event"},
+               {"exfiltration", "read_event"},
+               {"exfiltration", "delete_event"}
+             ])
 
     assert write_snapshot.standing_query_states[{"exfiltration", "read_event"}].last_answers_sent ==
              %{}

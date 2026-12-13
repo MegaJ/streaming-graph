@@ -97,6 +97,33 @@ defmodule StreamingGraph.StandingQuery.ManagerTest do
     assert Manager.matched_node_ids("reemit-test") == MapSet.new([root_id])
   end
 
+  test "matched_node_ids stays in sync with recorded match rows" do
+    first_root_id = NodeId.from_values(["m4-manager-sync-a", System.unique_integer([:positive])])
+    second_root_id = NodeId.from_values(["m4-manager-sync-b", System.unique_integer([:positive])])
+
+    assert {:ok, "exfiltration"} == Manager.register(Patterns.exfiltration())
+
+    :ok = Manager.notify_match("exfiltration", first_root_id)
+    :ok = Manager.notify_match("exfiltration", second_root_id)
+    :ok = Manager.notify_match("exfiltration", first_root_id)
+    assert :ok = Testing.wait_for_quiescence()
+
+    match_rows = Manager.matches("exfiltration")
+
+    assert match_rows == [
+             %{"fileId" => first_root_id},
+             %{"fileId" => second_root_id},
+             %{"fileId" => first_root_id}
+           ]
+
+    assert Manager.matched_node_ids("exfiltration") ==
+             MapSet.new([first_root_id, second_root_id])
+
+    :ok = Manager.clear()
+    assert Manager.matches("exfiltration") == []
+    assert Manager.matched_node_ids("exfiltration") == MapSet.new()
+  end
+
   test "register rejects non-1-arity on_match and supports default nil callback" do
     standing_query = Patterns.exfiltration()
 

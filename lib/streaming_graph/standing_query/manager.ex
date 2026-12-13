@@ -32,6 +32,9 @@ defmodule StreamingGraph.StandingQuery.Manager do
           },
           matches_by_query: %{
             optional(StandingQuery.standing_query_id()) => [match()]
+          },
+          matched_query_to_node_ids: %{
+            optional(StandingQuery.standing_query_id()) => MapSet.t(NodeState.node_id())
           }
         }
 
@@ -47,12 +50,12 @@ defmodule StreamingGraph.StandingQuery.Manager do
   on each root `false -> true` match notification.
   """
   @spec register(StandingQuery.t(), [register_option()]) :: register_result()
-  def register(%StandingQuery{} = standing_query, options \\ []) when is_list(options) do
+  def register(%StandingQuery{} = standing_query, options \\ []) do
     on_match = Keyword.get(options, :on_match)
 
     # `nil` means "record matches without a callback"; anything else must be a
     # 1-arity function.
-    if !(is_nil(on_match) or is_function(on_match, 1)) do
+    if on_match != nil and not is_function(on_match, 1) do
       raise ArgumentError, "expected :on_match to be a 1-arity function or nil"
     end
 
@@ -109,7 +112,9 @@ defmodule StreamingGraph.StandingQuery.Manager do
     updated_state = %{
       state
       | callbacks: Map.put(state.callbacks, standing_query_id, on_match),
-        matches_by_query: Map.put(state.matches_by_query, standing_query_id, [])
+        matches_by_query: Map.put(state.matches_by_query, standing_query_id, []),
+        matched_query_to_node_ids:
+          Map.put(state.matched_query_to_node_ids, standing_query_id, MapSet.new())
     }
 
     {:reply, {:ok, standing_query_id}, updated_state}
@@ -127,14 +132,7 @@ defmodule StreamingGraph.StandingQuery.Manager do
 
   @impl GenServer
   def handle_call({:matched_node_ids, standing_query_id}, _from, state) do
-    # A recorded match has exactly one `{result_name, root_node_id}` entry, so
-    # the set of matched ids is derived from the match rows rather than tracked
-    # twice.
-    node_ids =
-      state.matches_by_query
-      |> Map.get(standing_query_id, [])
-      |> MapSet.new(fn match -> match |> Map.values() |> hd() end)
-
+    node_ids = Map.get(state.matched_query_to_node_ids, standing_query_id, MapSet.new())
     {:reply, node_ids, state}
   end
 
@@ -164,7 +162,8 @@ defmodule StreamingGraph.StandingQuery.Manager do
   defp initial_state do
     %{
       callbacks: %{},
-      matches_by_query: %{}
+      matches_by_query: %{},
+      matched_query_to_node_ids: %{}
     }
   end
 
@@ -186,6 +185,13 @@ defmodule StreamingGraph.StandingQuery.Manager do
                 standing_query_id,
                 [match],
                 &[match | &1]
+              ),
+            matched_query_to_node_ids:
+              Map.update(
+                state.matched_query_to_node_ids,
+                standing_query_id,
+                MapSet.new([root_node_id]),
+                &MapSet.put(&1, root_node_id)
               )
         }
 
