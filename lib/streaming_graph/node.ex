@@ -158,12 +158,11 @@ defmodule StreamingGraph.Node do
   @spec register_standing_query(NodeState.t(), StandingQuery.t()) :: NodeState.t()
   defp register_standing_query(node_state, %StandingQuery{} = standing_query) do
     # M4-B plumbing: record root participation. Evaluation is wired in M4-C.
-    update_subpattern_state(
-      node_state,
-      standing_query.standing_query_id,
-      standing_query.root_subpattern_id,
-      &Function.identity/1
-    )
+    update_subpattern_state(node_state, %{
+      standing_query_id: standing_query.standing_query_id,
+      subpattern_id: standing_query.root_subpattern_id,
+      updater: &Function.identity/1
+    })
   end
 
   @spec record_subscriber(NodeState.t(), %{
@@ -178,12 +177,16 @@ defmodule StreamingGraph.Node do
          subscriber_id: subscriber_id,
          required_half_edge: required_half_edge
        }) do
-    update_subpattern_state(node_state, standing_query_id, subpattern_id, fn subpattern_state ->
-      %{
-        subpattern_state
-        | subscribers: Map.put(subpattern_state.subscribers, subscriber_id, required_half_edge)
-      }
-    end)
+    update_subpattern_state(node_state, %{
+      standing_query_id: standing_query_id,
+      subpattern_id: subpattern_id,
+      updater: fn subpattern_state ->
+        %{
+          subpattern_state
+          | subscribers: Map.put(subpattern_state.subscribers, subscriber_id, required_half_edge)
+        }
+      end
+    })
   end
 
   @spec record_neighbor_answer(NodeState.t(), %{
@@ -225,11 +228,10 @@ defmodule StreamingGraph.Node do
          answering_node_id: answering_node_id,
          satisfied?: satisfied?
        }) do
-    update_subpattern_state(
-      node_state,
-      standing_query_id,
-      parent_subpattern_id,
-      fn subpattern_state ->
+    update_subpattern_state(node_state, %{
+      standing_query_id: standing_query_id,
+      subpattern_id: parent_subpattern_id,
+      updater: fn subpattern_state ->
         neighbor_answers =
           Map.put(
             subpattern_state.neighbor_answers,
@@ -239,16 +241,19 @@ defmodule StreamingGraph.Node do
 
         %{subpattern_state | neighbor_answers: neighbor_answers}
       end
-    )
+    })
   end
 
-  @spec update_subpattern_state(
-          NodeState.t(),
-          StandingQuery.standing_query_id(),
-          StandingQuery.subpattern_id(),
-          (SubpatternState.t() -> SubpatternState.t())
-        ) :: NodeState.t()
-  defp update_subpattern_state(node_state, standing_query_id, subpattern_id, updater) do
+  @spec update_subpattern_state(NodeState.t(), %{
+          standing_query_id: StandingQuery.standing_query_id(),
+          subpattern_id: StandingQuery.subpattern_id(),
+          updater: (SubpatternState.t() -> SubpatternState.t())
+        }) :: NodeState.t()
+  defp update_subpattern_state(node_state, %{
+         standing_query_id: standing_query_id,
+         subpattern_id: subpattern_id,
+         updater: updater
+       }) do
     key = {standing_query_id, subpattern_id}
     current_state = Map.get(node_state.standing_query_states, key, %SubpatternState{})
     updated_state = updater.(current_state)

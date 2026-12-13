@@ -38,6 +38,11 @@ defmodule StreamingGraph.Testing.BatchMatcher do
           optional(:half_edges) => MapSet.t({StandingQuery.direction(), String.t(), node_id()})
         }
   @type graph :: %{optional(node_id()) => node_data()}
+  @type evaluation_context :: %{
+          graph: graph(),
+          standing_query: StandingQuery.t(),
+          visited: MapSet.t(StandingQuery.subpattern_id())
+        }
 
   @doc """
   Returns the set of ids of every node that satisfies the standing query's root subpattern.
@@ -48,31 +53,27 @@ defmodule StreamingGraph.Testing.BatchMatcher do
   @spec match(graph(), StandingQuery.t()) :: MapSet.t(node_id())
   def match(graph, %StandingQuery{} = standing_query) do
     root_subpattern = StandingQuery.root_subpattern(standing_query)
+    context = %{graph: graph, standing_query: standing_query, visited: MapSet.new()}
 
     graph
     |> Map.keys()
-    |> Enum.filter(fn node_id ->
-      subpattern_satisfied?(graph, node_id, root_subpattern, standing_query, MapSet.new())
-    end)
+    |> Enum.filter(fn node_id -> subpattern_satisfied?(context, node_id, root_subpattern) end)
     |> MapSet.new()
   end
 
-  defp subpattern_satisfied?(graph, node_id, %Subpattern{} = subpattern, standing_query, visited) do
-    with false <- MapSet.member?(visited, subpattern.subpattern_id),
-         {:ok, node} <- Map.fetch(graph, node_id),
+  defp subpattern_satisfied?(context, node_id, %Subpattern{} = subpattern) do
+    with false <- MapSet.member?(context.visited, subpattern.subpattern_id),
+         {:ok, node} <- Map.fetch(context.graph, node_id),
          true <- local_predicates_hold?(node, subpattern.local_predicates) do
-      visited = MapSet.put(visited, subpattern.subpattern_id)
+      context = %{context | visited: MapSet.put(context.visited, subpattern.subpattern_id)}
 
       Enum.all?(subpattern.child_requirements, fn child_requirement ->
         child_subpattern =
-          Map.fetch!(standing_query.subpatterns, child_requirement.child_subpattern_id)
-
-        candidate_neighbor_ids =
-          candidate_neighbor_ids(graph, node_id, node, child_requirement)
+          Map.fetch!(context.standing_query.subpatterns, child_requirement.child_subpattern_id)
 
         Enum.any?(
-          candidate_neighbor_ids,
-          &subpattern_satisfied?(graph, &1, child_subpattern, standing_query, visited)
+          candidate_neighbor_ids(context, node_id, child_requirement),
+          &subpattern_satisfied?(context, &1, child_subpattern)
         )
       end)
     else
@@ -83,14 +84,16 @@ defmodule StreamingGraph.Testing.BatchMatcher do
   # Candidate neighbors are the ones reachable by a half-edge of the required
   # direction and type. Every such half-edge must have its reciprocal already,
   # because the graph is fully reified.
-  defp candidate_neighbor_ids(graph, node_id, node, child_requirement) do
+  defp candidate_neighbor_ids(context, node_id, child_requirement) do
+    node = Map.fetch!(context.graph, node_id)
+
     node
     |> half_edges()
     |> Enum.filter(fn {direction, edge_type, _neighbor_id} ->
       direction == child_requirement.direction and edge_type == child_requirement.edge_type
     end)
-    |> Enum.map(fn {direction, edge_type, neighbor_id} ->
-      ensure_reciprocal_half_edge!(graph, node_id, direction, edge_type, neighbor_id)
+    |> Enum.map(fn {_direction, _edge_type, neighbor_id} = half_edge ->
+      ensure_reciprocal_half_edge!(context, node_id, half_edge)
       neighbor_id
     end)
   end
@@ -98,9 +101,9 @@ defmodule StreamingGraph.Testing.BatchMatcher do
   # The live engine stores both directions of every edge, and a missing half-edge
   # there only means the write has not arrived yet. In a fully reified graph it is
   # an invariant violation, so fail loudly instead of treating it as a non-match.
-  defp ensure_reciprocal_half_edge!(graph, node_id, direction, edge_type, neighbor_id) do
+  defp ensure_reciprocal_half_edge!(context, node_id, {direction, edge_type, neighbor_id}) do
     neighbor =
-      case Map.fetch(graph, neighbor_id) do
+      case Map.fetch(context.graph, neighbor_id) do
         {:ok, neighbor} ->
           neighbor
 
