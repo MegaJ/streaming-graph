@@ -1,9 +1,11 @@
 defmodule StreamingGraph.StandingQuery.EvaluatorTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeState
   alias StreamingGraph.StandingQuery
+  alias StreamingGraph.StandingQuery.ChildSubpatternRequirement
   alias StreamingGraph.StandingQuery.Evaluator
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Subpattern
@@ -253,10 +255,19 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
               {child_subpattern_id, neighbor_id}
             end
           ),
-        neighbor_answers: %{
-          {"write_event", write_id} => true,
-          {"read_event", read_id} => true,
-          {"delete_event", delete_id} => false
+        neighbors_by_answer: %{
+          "write_event" => %{
+            true => MapSet.new([write_id]),
+            false => MapSet.new([read_id, delete_id])
+          },
+          "read_event" => %{
+            true => MapSet.new([read_id]),
+            false => MapSet.new([write_id, delete_id])
+          },
+          "delete_event" => %{
+            true => MapSet.new(),
+            false => MapSet.new([write_id, read_id, delete_id])
+          }
         }
       }
 
@@ -276,13 +287,16 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
       assert not_yet_messages == []
 
-      ready_node =
-        put_in(
-          not_yet_node.standing_query_states[{"exfiltration", "file"}].neighbor_answers[
-            {"delete_event", delete_id}
-          ],
+      file_state =
+        SubpatternState.put_neighbor_answer(
+          not_yet_node.standing_query_states[{"exfiltration", "file"}],
+          "delete_event",
+          delete_id,
           true
         )
+
+      ready_node =
+        put_in(not_yet_node.standing_query_states[{"exfiltration", "file"}], file_state)
 
       {_matched_node, matched_messages} =
         Evaluator.evaluate_subpattern(ready_node, standing_query, "file")
@@ -421,6 +435,122 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
                {:standing_query_manager, {:standing_query_matched, "q1", root_id}}
              ]
     end
+  end
+
+  describe "neighbor answer buckets" do
+    property "true and false buckets stay disjoint and cover every answered neighbor" do
+      check all(
+              answers <-
+                list_of({member_of(["neighbor-a", "neighbor-b", "neighbor-c"]), boolean()},
+                  max_length: 20
+                )
+            ) do
+        subpattern_state =
+          Enum.reduce(answers, %SubpatternState{}, fn {neighbor_id, satisfied?}, acc ->
+            SubpatternState.put_neighbor_answer(acc, "write_event", neighbor_id, satisfied?)
+          end)
+
+        %{true => satisfied_ids, false => unsatisfied_ids} =
+          Map.get(subpattern_state.neighbors_by_answer, "write_event", %{
+            true => MapSet.new(),
+            false => MapSet.new()
+          })
+
+        assert MapSet.disjoint?(satisfied_ids, unsatisfied_ids)
+
+        assert MapSet.union(satisfied_ids, unsatisfied_ids) ==
+                 MapSet.new(Enum.map(answers, fn {neighbor_id, _satisfied?} -> neighbor_id end))
+
+        for neighbor_id <- ["neighbor-a", "neighbor-b", "neighbor-c"] do
+          latest_answer =
+            answers
+            |> Enum.filter(fn {id, _satisfied?} -> id == neighbor_id end)
+            |> List.last()
+
+          case latest_answer do
+            nil ->
+              refute MapSet.member?(satisfied_ids, neighbor_id)
+              refute MapSet.member?(unsatisfied_ids, neighbor_id)
+
+            {_id, true} ->
+              assert MapSet.member?(satisfied_ids, neighbor_id)
+
+            {_id, false} ->
+              assert MapSet.member?(unsatisfied_ids, neighbor_id)
+          end
+        end
+      end
+    end
+
+    property "evaluator result matches a brute-force scan of the buckets" do
+      check all(left_satisfied? <- boolean(), right_satisfied? <- boolean()) do
+        query_id = "bucket-property"
+        root_id = NodeId.from_values(["eval-bucket-root"])
+        left_id = NodeId.from_values(["eval-bucket-left"])
+        right_id = NodeId.from_values(["eval-bucket-right"])
+
+        subpattern_state = %SubpatternState{
+          subscribers: %{:standing_query_manager => nil},
+          subscribed_neighbors: MapSet.new([{"left", left_id}, {"right", right_id}]),
+          neighbors_by_answer: %{
+            "left" => %{true => MapSet.new(), false => MapSet.new()},
+            "right" => %{true => MapSet.new(), false => MapSet.new()}
+          }
+        }
+
+        subpattern_state =
+          subpattern_state
+          |> SubpatternState.put_neighbor_answer("left", left_id, left_satisfied?)
+          |> SubpatternState.put_neighbor_answer("right", right_id, right_satisfied?)
+
+        node_state = %NodeState{
+          node_id: root_id,
+          half_edges:
+            MapSet.new([
+              {:incoming, "LEFT", left_id},
+              {:incoming, "RIGHT", right_id}
+            ]),
+          standing_query_states: %{{query_id, "root"} => subpattern_state}
+        }
+
+        expected_match? = left_satisfied? and right_satisfied?
+
+        {_updated_node, messages} =
+          Evaluator.evaluate_subpattern(node_state, two_child_query(query_id), "root")
+
+        assert messages != [] == expected_match?
+      end
+    end
+  end
+
+  defp two_child_query(standing_query_id) do
+    %StandingQuery{
+      standing_query_id: standing_query_id,
+      name: standing_query_id,
+      root_subpattern_id: "root",
+      result_name: "nodeId",
+      subpatterns: %{
+        "root" => %Subpattern{
+          subpattern_id: "root",
+          local_predicates: [],
+          child_requirements: [
+            %ChildSubpatternRequirement{
+              direction: :incoming,
+              edge_type: "LEFT",
+              child_subpattern_id: "left"
+            },
+            %ChildSubpatternRequirement{
+              direction: :incoming,
+              edge_type: "RIGHT",
+              child_subpattern_id: "right"
+            }
+          ]
+        },
+        "left" => %Subpattern{subpattern_id: "left"},
+        "right" => %Subpattern{subpattern_id: "right"}
+      },
+      parent_subpattern_ids: %{"left" => "root", "right" => "root"}
+    }
   end
 
   defp single_node_query(standing_query_id, local_predicates) do

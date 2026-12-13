@@ -78,8 +78,11 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
 
     assert subpattern_state.subscribers == %{subscriber_id => nil}
 
-    assert subpattern_state.neighbor_answers == %{
-             {"write_event", answering_node_id} => true
+    assert subpattern_state.neighbors_by_answer == %{
+             "write_event" => %{
+               true => MapSet.new([answering_node_id]),
+               false => MapSet.new()
+             }
            }
   end
 
@@ -150,7 +153,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     snapshot = NodeRouter.get_node_snapshot(node_id)
     subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
 
-    assert subpattern_state.neighbor_answers == %{}
+    assert subpattern_state.neighbors_by_answer == %{}
   end
 
   test "node ignores answers for the root subpattern" do
@@ -174,7 +177,98 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     snapshot = NodeRouter.get_node_snapshot(node_id)
     subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
 
-    assert subpattern_state.neighbor_answers == %{}
+    assert subpattern_state.neighbors_by_answer == %{}
+  end
+
+  test "true to false child answer moves to the false bucket and retracts the parent" do
+    standing_query = Patterns.exfiltration()
+    :ok = StandingQueryRegistry.put(standing_query)
+
+    run_id = System.unique_integer([:positive])
+    file_id = NodeId.from_values(["m4b-retract-file", run_id])
+    delete_id = NodeId.from_values(["m4b-retract-delete", run_id])
+    process_id = NodeId.from_values(["m4b-retract-process", run_id])
+    send_id = NodeId.from_values(["m4b-retract-send", run_id])
+
+    # file subscribes delete_event to the delete_event subpattern. process is
+    # delete_event's incoming EVENT neighbor; send_event is process's outgoing
+    # EVENT neighbor.
+    :ok = NodeRouter.create_edge(delete_id, "EVENT", file_id)
+    :ok = NodeRouter.create_edge(process_id, "EVENT", delete_id)
+    :ok = NodeRouter.create_edge(process_id, "EVENT", send_id)
+    :ok = NodeRouter.apply_write_operations(delete_id, [{:set_property, "type", "DELETE"}])
+    :ok = NodeRouter.apply_write_operations(send_id, [{:set_property, "type", "SEND"}])
+
+    assert :ok = Testing.wait_for_quiescence()
+
+    process_state =
+      process_id
+      |> NodeRouter.get_node_snapshot()
+      |> Map.fetch!(:standing_query_states)
+      |> Map.fetch!({"exfiltration", "process"})
+
+    assert process_state.last_answers_sent == %{delete_id => true}
+    assert process_state.neighbors_by_answer["send_event"][true] == MapSet.new([send_id])
+
+    delete_state =
+      delete_id
+      |> NodeRouter.get_node_snapshot()
+      |> Map.fetch!(:standing_query_states)
+      |> Map.fetch!({"exfiltration", "delete_event"})
+
+    assert delete_state.neighbors_by_answer["process"] == %{
+             true => MapSet.new([process_id]),
+             false => MapSet.new()
+           }
+
+    assert delete_state.last_answers_sent == %{file_id => true}
+
+    file_state =
+      file_id
+      |> NodeRouter.get_node_snapshot()
+      |> Map.fetch!(:standing_query_states)
+      |> Map.fetch!({"exfiltration", "file"})
+
+    assert MapSet.member?(file_state.neighbors_by_answer["delete_event"][true], delete_id)
+
+    # The send event stops matching, so process retracts its answer and delete_event
+    # follows. Replay-safe buckets move the neighbor out of true and into false.
+    :ok = NodeRouter.apply_write_operations(send_id, [{:set_property, "type", "READ"}])
+
+    assert :ok = Testing.wait_for_quiescence()
+
+    process_state =
+      process_id
+      |> NodeRouter.get_node_snapshot()
+      |> Map.fetch!(:standing_query_states)
+      |> Map.fetch!({"exfiltration", "process"})
+
+    assert process_state.last_answers_sent == %{delete_id => false}
+
+    refute MapSet.member?(process_state.neighbors_by_answer["send_event"][true], send_id)
+    assert MapSet.member?(process_state.neighbors_by_answer["send_event"][false], send_id)
+
+    delete_state =
+      delete_id
+      |> NodeRouter.get_node_snapshot()
+      |> Map.fetch!(:standing_query_states)
+      |> Map.fetch!({"exfiltration", "delete_event"})
+
+    assert delete_state.neighbors_by_answer["process"] == %{
+             true => MapSet.new(),
+             false => MapSet.new([process_id])
+           }
+
+    assert delete_state.last_answers_sent == %{file_id => false}
+
+    file_state =
+      file_id
+      |> NodeRouter.get_node_snapshot()
+      |> Map.fetch!(:standing_query_states)
+      |> Map.fetch!({"exfiltration", "file"})
+
+    assert MapSet.member?(file_state.neighbors_by_answer["delete_event"][false], delete_id)
+    refute MapSet.member?(file_state.neighbors_by_answer["delete_event"][true], delete_id)
   end
 
   test "registering the same standing query twice is idempotent" do
@@ -195,7 +289,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     # Root registration subscribes the StandingQueryManager with no half-edge
     # requirement, which is what the nil value means.
     assert subpattern_state.subscribers == %{:standing_query_manager => nil}
-    assert subpattern_state.neighbor_answers == %{}
+    assert subpattern_state.neighbors_by_answer == %{}
     assert map_size(snapshot.standing_query_states) == 1
   end
 end

@@ -254,9 +254,13 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     parent_snapshot = NodeRouter.get_node_snapshot(parent_id)
 
-    assert parent_snapshot.standing_query_states[{"exfiltration", "file"}].neighbor_answers == %{
-             {"write_event", child_id} => true
-           }
+    assert parent_snapshot.standing_query_states[{"exfiltration", "file"}].neighbors_by_answer ==
+             %{
+               "write_event" => %{
+                 true => MapSet.new([child_id]),
+                 false => MapSet.new()
+               }
+             }
 
     # Duplicate subscription with same required half-edge leaves last_answers_sent intact.
     :ok =
@@ -327,7 +331,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     # The root participates immediately but has no neighbors to ask yet.
     file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
     assert file_state.subscribed_neighbors == MapSet.new()
-    assert file_state.neighbor_answers == %{}
+    assert file_state.neighbors_by_answer == %{}
 
     # One incoming event node makes the file ask it about every EVENT child
     # requirement, because all three share the same direction and edge type.
@@ -345,7 +349,11 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
                {"delete_event", write_id}
              ])
 
-    assert file_state.neighbor_answers == %{{"write_event", write_id} => true}
+    assert file_state.neighbors_by_answer == %{
+             "write_event" => %{true => MapSet.new([write_id]), false => MapSet.new()},
+             "read_event" => %{true => MapSet.new(), false => MapSet.new([write_id])},
+             "delete_event" => %{true => MapSet.new(), false => MapSet.new([write_id])}
+           }
 
     write_snapshot = NodeRouter.get_node_snapshot(write_id)
 
@@ -388,12 +396,16 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
                {"delete_event", read_id}
              ])
 
-    assert file_state.neighbor_answers == %{
-             {"write_event", write_id} => true,
-             {"read_event", read_id} => true
+    assert file_state.neighbors_by_answer == %{
+             "write_event" => %{true => MapSet.new([write_id]), false => MapSet.new([read_id])},
+             "read_event" => %{true => MapSet.new([read_id]), false => MapSet.new([write_id])},
+             "delete_event" => %{
+               true => MapSet.new(),
+               false => MapSet.new([write_id, read_id])
+             }
            }
 
-    refute Map.has_key?(file_state.neighbor_answers, {"delete_event", write_id})
+    assert MapSet.member?(file_state.neighbors_by_answer["delete_event"][false], write_id)
   end
 
   defp subpattern_state(node_snapshot, subpattern_key) do

@@ -252,8 +252,8 @@ defmodule StreamingGraph.SubpatternState do
     subscribers: %{},
     # {child_subpattern_id, neighbor_id} pairs this node has already asked
     subscribed_neighbors: MapSet.new(),
-    # latest answers received: %{{child_subpattern_id, neighbor_id} => boolean}
-    neighbor_answers: %{},
+    # answers grouped per child requirement: %{child_subpattern_id => %{true => MapSet, false => MapSet}}
+    neighbors_by_answer: %{},
     # last answer this node sent to each subscriber: %{subscriber_id => boolean}
     last_answers_sent: %{}
   ]
@@ -278,7 +278,7 @@ end
 # sent to the StandingQueryManager, which is a subscriber with required_half_edge nil
 ```
 
-The receiver of `:subpattern_answer_changed` finds the parent subpattern via `standing_query.parent_subpattern_ids[subpattern_id]`, stores the answer under `{subpattern_id, answering_node_id}`, and re-evaluates the parent.
+The receiver of `:subpattern_answer_changed` finds the parent subpattern via `standing_query.parent_subpattern_ids[subpattern_id]`, moves `{subpattern_id, answering_node_id}` into that requirement's `true` or `false` bucket, and re-evaluates the parent.
 
 **Why half-edge timing does not matter.** A node answers "yes" to a subscriber only if its own local conditions hold, its child requirements are met, *and* it holds the reciprocal half-edge pointing back at the subscriber. If that half-edge has not arrived yet the answer is "no" (and nothing is sent, since "no" is the default). When the half-edge arrives later, the node's state changed, so it re-evaluates and sends "yes". The match fires when the last required piece lands, in whatever order the pieces arrive. This works because the logic is monotonic (facts are only added).
 
@@ -308,22 +308,23 @@ def evaluate_subpattern(node_state, standing_query, subpattern_id) do
           {child_requirement, neighbor_id}
         end
 
-      # (3) Ask every candidate neighbor we have not asked yet.
+      # (3) Ask every candidate neighbor we have not asked yet. Recording a
+      # subscription puts the pair in that requirement's false bucket until it answers.
       {node_state, subscription_messages} =
         subscribe_to_unasked_neighbors(
           node_state, standing_query.standing_query_id, subpattern_id, candidate_neighbors
         )
 
       # (4) Does every child requirement have at least one neighbor that answered yes?
+      subpattern_state =
+        fetch_subpattern_state(node_state, standing_query.standing_query_id, subpattern_id)
+
       every_child_requirement_satisfied? =
         Enum.all?(subpattern.child_requirements, fn child_requirement ->
-          Enum.any?(candidate_neighbors, fn {candidate_requirement, neighbor_id} ->
-            candidate_requirement == child_requirement and
-              neighbor_answered_yes?(
-                node_state, standing_query.standing_query_id,
-                child_requirement.child_subpattern_id, neighbor_id
-              )
-          end)
+          subpattern_state.neighbors_by_answer
+          |> Map.get(child_requirement.child_subpattern_id, %{})
+          |> Map.get(true, MapSet.new())
+          |> MapSet.size() > 0
         end)
 
       {node_state, subscription_messages, every_child_requirement_satisfied?}

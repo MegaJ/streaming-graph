@@ -205,13 +205,10 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
         candidate_neighbors
       )
 
-    neighbor_answers =
-      node_state
-      |> fetch_subpattern_state(standing_query_id, subpattern_id)
-      |> Map.fetch!(:neighbor_answers)
+    subpattern_state = fetch_subpattern_state(node_state, standing_query_id, subpattern_id)
 
     child_requirements_satisfied? =
-      every_child_requirement_satisfied?(candidate_neighbors, neighbor_answers)
+      every_child_requirement_satisfied?(subpattern, subpattern_state)
 
     {node_state, subscription_messages, child_requirements_satisfied?}
   end
@@ -271,29 +268,31 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
           required_half_edge}}
       end)
 
-    updated_subscribed =
-      Enum.reduce(unasked_subscriptions, subpattern_state.subscribed_neighbors, fn
-        {child_subpattern_id, _child_requirement, neighbor_id}, subscribed_neighbors ->
-          MapSet.put(subscribed_neighbors, {child_subpattern_id, neighbor_id})
+    updated_subpattern_state =
+      Enum.reduce(unasked_subscriptions, subpattern_state, fn
+        {child_subpattern_id, _child_requirement, neighbor_id}, acc ->
+          acc
+          |> Map.update!(:subscribed_neighbors, fn subscribed_neighbors ->
+            MapSet.put(subscribed_neighbors, {child_subpattern_id, neighbor_id})
+          end)
+          |> SubpatternState.put_neighbor_answer(child_subpattern_id, neighbor_id, false)
       end)
 
     updated_node_state =
-      put_subpattern_state(node_state, standing_query_id, subpattern_id, %{
-        subpattern_state
-        | subscribed_neighbors: updated_subscribed
-      })
+      put_subpattern_state(node_state, standing_query_id, subpattern_id, updated_subpattern_state)
 
     {updated_node_state, messages}
   end
 
-  # A child requirement holds when at least one of its candidate neighbors
-  # answered true. Missing answers count as false, so silence never satisfies a
-  # requirement.
-  defp every_child_requirement_satisfied?(candidate_neighbors, neighbor_answers) do
-    Enum.all?(candidate_neighbors, fn {child_subpattern_id, {_requirement, neighbor_ids}} ->
-      Enum.any?(neighbor_ids, fn neighbor_id ->
-        Map.get(neighbor_answers, {child_subpattern_id, neighbor_id}, false)
-      end)
+  # A child requirement holds when at least one asked neighbor answered true.
+  # Subscriptions start in the false bucket, so a missing answer never satisfies
+  # a requirement.
+  defp every_child_requirement_satisfied?(subpattern, subpattern_state) do
+    Enum.all?(subpattern.child_requirements, fn child_requirement ->
+      SubpatternState.child_requirement_satisfied?(
+        subpattern_state,
+        child_requirement.child_subpattern_id
+      )
     end)
   end
 

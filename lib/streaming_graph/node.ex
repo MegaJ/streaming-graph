@@ -340,14 +340,12 @@ defmodule StreamingGraph.Node do
         standing_query_id,
         parent_subpattern_id,
         fn subpattern_state ->
-          neighbor_answers =
-            Map.put(
-              subpattern_state.neighbor_answers,
-              {child_subpattern_id, answering_node_id},
-              satisfied?
-            )
-
-          %{subpattern_state | neighbor_answers: neighbor_answers}
+          SubpatternState.put_neighbor_answer(
+            subpattern_state,
+            child_subpattern_id,
+            answering_node_id,
+            satisfied?
+          )
         end
       )
 
