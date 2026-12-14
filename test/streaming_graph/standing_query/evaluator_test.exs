@@ -102,7 +102,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
       assert messages == []
 
-      assert updated_node.standing_query_states[{"exfiltration", "delete_event"}].subscribed_neighbors ==
+      assert updated_node.standing_query_states[{"exfiltration", "delete_event"}].subscribed_to ==
                MapSet.new()
     end
 
@@ -160,7 +160,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
   end
 
   describe "evaluate_subpattern/3 child requirements and subscriptions" do
-    test "subscribes to unasked candidate neighbors with reciprocal half-edge and does not duplicate" do
+    test "subscribes to candidate neighbors with reciprocal half-edge and does not duplicate" do
       file_id = NodeId.from_values(["eval-file"])
       write_id = NodeId.from_values(["eval-write"])
       unrelated_out_id = NodeId.from_values(["eval-unrelated-out"])
@@ -203,7 +203,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
       subpattern_state = after_first.standing_query_states[{"exfiltration", "file"}]
 
-      assert subpattern_state.subscribed_neighbors ==
+      assert subpattern_state.subscribed_to ==
                MapSet.new([
                  {"write_event", write_id},
                  {"read_event", write_id},
@@ -246,14 +246,14 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
       subpattern_state = %SubpatternState{
         subscribers: %{:standing_query_manager => nil},
-        subscribed_neighbors:
+        subscribed_to:
           MapSet.new(
             for child_subpattern_id <- ["write_event", "read_event", "delete_event"],
                 neighbor_id <- [write_id, read_id, delete_id] do
               {child_subpattern_id, neighbor_id}
             end
           ),
-        neighbor_answers: %{
+        answers_received: %{
           {"write_event", write_id} => true,
           {"read_event", read_id} => true,
           {"delete_event", delete_id} => false
@@ -278,7 +278,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
       ready_node =
         put_in(
-          not_yet_node.standing_query_states[{"exfiltration", "file"}].neighbor_answers[
+          not_yet_node.standing_query_states[{"exfiltration", "file"}].answers_received[
             {"delete_event", delete_id}
           ],
           true

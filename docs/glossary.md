@@ -30,15 +30,15 @@ and `edge_type`. `Evaluator.neighbor_ids/3` finds them by looking through
 Being a candidate says nothing about whether the neighbor satisfies the child
 subpattern. It only means the node knows enough to ask. The answer comes back
 later in a `:subpattern_answer_changed` message and is stored in
-`neighbor_answers`.
+`answers_received`.
 
 One neighbor can be a candidate for several child requirements at once. In the
 example, a file with three incoming `"EVENT"` neighbors has all three as
 candidates for the write, read and delete requirements, so each neighbor is
 asked about all three child subpatterns.
 
-Related: [subscribed neighbor](#subscribed-neighbor),
-[unasked subscription](#unasked-subscription).
+Related: [subscription target](#subscription-target),
+[candidates to subscribe to](#candidates-to-subscribe-to).
 
 ---
 
@@ -70,42 +70,42 @@ Related: [candidate neighbor](#candidate-neighbor).
 
 ---
 
-## Subscribed neighbor
+## Subscription target
 
 A `{child_subpattern_id, neighbor_id}` pair that this node has **already
 subscribed to**: it has recorded, and returned a message for, the question
 "do you satisfy this child subpattern?" to that neighbor.
 
-These pairs live in `SubpatternState.subscribed_neighbors`, a set kept per
-standing query and per subpattern on this node. The set exists so the same
-question is never asked twice.
+These pairs live in `SubpatternState.subscribed_to`, a set kept per standing
+query and per subpattern on this node. The set exists so the same question is
+never asked twice.
 
-Things a subscribed neighbor is **not**:
+Things a subscription target is **not**:
 
-- Not an answer. A subscribed neighbor may not have replied, or may have
-  answered false. Answers live in `neighbor_answers`, and a missing answer
+- Not an answer. A subscription target may not have replied, or may have
+  answered false. Answers live in `answers_received`, and a missing answer
   counts as false.
 - Not a subscriber. A subscriber is the node that asked **this** node a
-  question (`SubpatternState.subscribers`). A subscribed neighbor is the
+  question (`SubpatternState.subscribers`). A subscription target is the
   reverse: a node **this** node asked.
 
 Related: [candidate neighbor](#candidate-neighbor),
-[unasked subscription](#unasked-subscription).
+[candidates to subscribe to](#candidates-to-subscribe-to).
 
 ---
 
-## Unasked subscription
+## Candidates to subscribe to
 
-A subscription this node has not made yet. Concretely, a
+Candidate neighbors that this node has not subscribed to yet. Concretely, a
 `{child_subpattern_id, neighbor_id}` pair for a
 [candidate neighbor](#candidate-neighbor) that is **absent** from
-`subscribed_neighbors`.
+`subscribed_to`.
 
 Each time the node evaluates a subpattern (after a write, an incoming message,
-or registration), `Evaluator.subscribe_to_unasked_neighbors` finds the unasked
-pairs and does two things in one step:
+or registration), `Evaluator.subscribe_to_candidates` finds these pairs and
+does two things in one step:
 
-1. Adds each pair to `subscribed_neighbors`, so it counts as asked from now on.
+1. Adds each pair to `subscribed_to`, so it counts as subscribed from now on.
 2. Returns one `:subscribe_to_subpattern` message per pair. The message names
    the neighbor's child subpattern and carries `required_half_edge`, the
    **reverse** of the child requirement. For an incoming `"EVENT"` requirement,
@@ -113,15 +113,15 @@ pairs and does two things in one step:
    answer true.
 
 The function itself sends nothing. `Node.dispatch_messages/1` sends what it
-returns. So "unasked" means "no subscription has been recorded yet", not "no
-message has been delivered yet".
+returns. So these are the candidates for which no subscription has been
+recorded yet, not candidates for which no message has been delivered yet.
 
-A new unasked subscription appears when something creates a new candidate
-neighbor, most often an `add_half_edge` write. Because nothing is subscribed
-twice, evaluating again with no new candidates sends no messages.
+New candidates appear when something creates a new candidate neighbor, most
+often an `add_half_edge` write. Because nothing is subscribed twice, evaluating
+again with no new candidates sends no messages.
 
 Related: [candidate neighbor](#candidate-neighbor),
-[subscribed neighbor](#subscribed-neighbor).
+[subscription target](#subscription-target).
 
 ---
 
@@ -130,20 +130,20 @@ Related: [candidate neighbor](#candidate-neighbor),
 ```
 child requirement ──(direction + edge type)──▶ candidate neighbors
                                                   │
-                          not in subscribed_neighbors?
+                             not in subscribed_to?
                                                   │
-                                       yes: unasked subscription
+                                 yes: candidate to subscribe to
                                                   │
-                          record in subscribed_neighbors, send
+                          record in subscribed_to, send
                           {:subscribe_to_subpattern, ..., child_subpattern_id, ...}
                                                   │
-                                    now a subscribed neighbor
+                                    now a subscription target
                                                   │
                           neighbor replies :subpattern_answer_changed
                                                   │
-                                    stored in neighbor_answers
+                                    stored in answers_received
 ```
 
 A child requirement holds when at least one of its candidate neighbors has
-answered true for the child subpattern. A candidate that is unasked, or
-subscribed but silent, counts as false.
+answered true for the child subpattern. A candidate that is not subscribed to
+yet, or subscribed but silent, counts as false.

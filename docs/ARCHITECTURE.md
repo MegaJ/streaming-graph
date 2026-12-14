@@ -251,9 +251,9 @@ defmodule StreamingGraph.SubpatternState do
     # who asked this node about this subpattern -> half-edge this node must hold back to them (nil = none required)
     subscribers: %{},
     # {child_subpattern_id, neighbor_id} pairs this node has already asked
-    subscribed_neighbors: MapSet.new(),
+    subscribed_to: MapSet.new(),
     # latest answers received: %{{child_subpattern_id, neighbor_id} => boolean}
-    neighbor_answers: %{},
+    answers_received: %{},
     # last answer this node sent to each subscriber: %{subscriber_id => boolean}
     last_answers_sent: %{}
   ]
@@ -310,7 +310,7 @@ def evaluate_subpattern(node_state, standing_query, subpattern_id) do
 
       # (3) Ask every candidate neighbor we have not asked yet.
       {node_state, subscription_messages} =
-        subscribe_to_unasked_neighbors(
+        subscribe_to_candidates(
           node_state, standing_query.standing_query_id, subpattern_id, candidate_neighbors
         )
 

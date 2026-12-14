@@ -78,7 +78,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
 
     assert subpattern_state.subscribers == %{subscriber_id => nil}
 
-    assert subpattern_state.neighbor_answers == %{
+    assert subpattern_state.answers_received == %{
              {"write_event", answering_node_id} => true
            }
   end
@@ -150,7 +150,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     snapshot = NodeRouter.get_node_snapshot(node_id)
     subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
 
-    assert subpattern_state.neighbor_answers == %{}
+    assert subpattern_state.answers_received == %{}
   end
 
   test "node ignores answers for the root subpattern" do
@@ -174,7 +174,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     snapshot = NodeRouter.get_node_snapshot(node_id)
     subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
 
-    assert subpattern_state.neighbor_answers == %{}
+    assert subpattern_state.answers_received == %{}
   end
 
   test "registering the same standing query twice is idempotent" do
@@ -195,7 +195,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     # Root registration subscribes the StandingQueryManager with no half-edge
     # requirement, which is what the nil value means.
     assert subpattern_state.subscribers == %{:standing_query_manager => nil}
-    assert subpattern_state.neighbor_answers == %{}
+    assert subpattern_state.answers_received == %{}
     assert map_size(snapshot.standing_query_states) == 1
   end
 end

@@ -254,7 +254,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     parent_snapshot = NodeRouter.get_node_snapshot(parent_id)
 
-    assert parent_snapshot.standing_query_states[{"exfiltration", "file"}].neighbor_answers == %{
+    assert parent_snapshot.standing_query_states[{"exfiltration", "file"}].answers_received == %{
              {"write_event", child_id} => true
            }
 
@@ -363,8 +363,8 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     # The root participates immediately but has no neighbors to ask yet.
     file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
-    assert file_state.subscribed_neighbors == MapSet.new()
-    assert file_state.neighbor_answers == %{}
+    assert file_state.subscribed_to == MapSet.new()
+    assert file_state.answers_received == %{}
 
     # One incoming event node makes the file ask it about every EVENT child
     # requirement, because all three share the same direction and edge type.
@@ -375,14 +375,14 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
 
-    assert file_state.subscribed_neighbors ==
+    assert file_state.subscribed_to ==
              MapSet.new([
                {"write_event", write_id},
                {"read_event", write_id},
                {"delete_event", write_id}
              ])
 
-    assert file_state.neighbor_answers == %{{"write_event", write_id} => true}
+    assert file_state.answers_received == %{{"write_event", write_id} => true}
 
     write_snapshot = NodeRouter.get_node_snapshot(write_id)
 
@@ -415,7 +415,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
 
-    assert file_state.subscribed_neighbors ==
+    assert file_state.subscribed_to ==
              MapSet.new([
                {"write_event", write_id},
                {"read_event", write_id},
@@ -425,12 +425,12 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
                {"delete_event", read_id}
              ])
 
-    assert file_state.neighbor_answers == %{
+    assert file_state.answers_received == %{
              {"write_event", write_id} => true,
              {"read_event", read_id} => true
            }
 
-    refute Map.has_key?(file_state.neighbor_answers, {"delete_event", write_id})
+    refute Map.has_key?(file_state.answers_received, {"delete_event", write_id})
   end
 
   defp subpattern_state(node_snapshot, subpattern_key) do
