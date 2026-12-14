@@ -48,12 +48,11 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
 
     {node_state, subscription_messages, child_requirements_satisfied?} =
       if local_predicates_hold?(node_state, subpattern) do
-        subscribe_and_check_child_requirements(
-          node_state,
-          standing_query_id,
-          subpattern_id,
-          subpattern
-        )
+        subscribe_and_check_child_requirements(node_state, %{
+          standing_query_id: standing_query_id,
+          subpattern_id: subpattern_id,
+          subpattern: subpattern
+        })
       else
         # Local predicates are false: asking children cannot make this
         # subpattern match, so skip candidate lookup and subscriptions. Only a
@@ -103,14 +102,13 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
             {answers_sent, messages}
           else
             updated_messages =
-              prepend_subscriber_notification(
-                messages,
-                subscriber_id,
-                standing_query_id,
-                subpattern_id,
-                node_state.node_id,
-                answer_for_subscriber
-              )
+              prepend_subscriber_notification(messages, %{
+                subscriber_id: subscriber_id,
+                standing_query_id: standing_query_id,
+                subpattern_id: subpattern_id,
+                root_node_id: node_state.node_id,
+                answer_for_subscriber: answer_for_subscriber
+              })
 
             {Map.put(answers_sent, subscriber_id, answer_for_subscriber), updated_messages}
           end
@@ -118,9 +116,10 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
       )
 
     updated_node_state =
-      put_subpattern_state(node_state, standing_query_id, subpattern_id, %{
-        subpattern_state
-        | last_answers_sent: updated_answers_sent
+      put_subpattern_state(node_state, %{
+        standing_query_id: standing_query_id,
+        subpattern_id: subpattern_id,
+        subpattern_state: %{subpattern_state | last_answers_sent: updated_answers_sent}
       })
 
     {updated_node_state, Enum.reverse(reversed_messages)}
@@ -189,21 +188,18 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
   # answer state; it never sends. `Node.dispatch_messages/1` sends the returned
   # messages.
   # Returns the subscribed state, messages, and whether all requirements hold.
-  defp subscribe_and_check_child_requirements(
-         node_state,
-         standing_query_id,
-         subpattern_id,
-         subpattern
-       ) do
+  defp subscribe_and_check_child_requirements(node_state, ctx) do
+    %{standing_query_id: standing_query_id, subpattern_id: subpattern_id, subpattern: subpattern} =
+      ctx
+
     candidate_neighbors = candidate_neighbors(node_state, subpattern)
 
     {node_state, subscription_messages} =
-      subscribe_to_unasked_neighbors(
-        node_state,
-        standing_query_id,
-        subpattern_id,
-        candidate_neighbors
-      )
+      subscribe_to_unasked_neighbors(node_state, %{
+        standing_query_id: standing_query_id,
+        subpattern_id: subpattern_id,
+        candidate_neighbors: candidate_neighbors
+      })
 
     neighbor_answers =
       node_state
@@ -239,12 +235,13 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
   # Records a subscription for every unasked candidate neighbor so the same
   # question is never asked twice, and returns the messages a caller must send
   # to ask them.
-  defp subscribe_to_unasked_neighbors(
-         node_state,
-         standing_query_id,
-         subpattern_id,
-         candidate_neighbors
-       ) do
+  defp subscribe_to_unasked_neighbors(node_state, ctx) do
+    %{
+      standing_query_id: standing_query_id,
+      subpattern_id: subpattern_id,
+      candidate_neighbors: candidate_neighbors
+    } = ctx
+
     subpattern_state = fetch_subpattern_state(node_state, standing_query_id, subpattern_id)
 
     unasked_subscriptions =
@@ -278,9 +275,10 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
       end)
 
     updated_node_state =
-      put_subpattern_state(node_state, standing_query_id, subpattern_id, %{
-        subpattern_state
-        | subscribed_neighbors: updated_subscribed
+      put_subpattern_state(node_state, %{
+        standing_query_id: standing_query_id,
+        subpattern_id: subpattern_id,
+        subpattern_state: %{subpattern_state | subscribed_neighbors: updated_subscribed}
       })
 
     {updated_node_state, messages}
@@ -300,14 +298,12 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
   # Prefixes the message list with a root match notification. The manager is the
   # only subscriber that receives `:standing_query_matched` instead of
   # `:subpattern_answer_changed`.
-  defp prepend_subscriber_notification(
-         messages,
-         :standing_query_manager,
-         standing_query_id,
-         _subpattern_id,
-         root_node_id,
-         true
-       ) do
+  defp prepend_subscriber_notification(messages, %{
+         subscriber_id: :standing_query_manager,
+         standing_query_id: standing_query_id,
+         root_node_id: root_node_id,
+         answer_for_subscriber: true
+       }) do
     [
       {:standing_query_manager, {:standing_query_matched, standing_query_id, root_node_id}}
       | messages
@@ -316,29 +312,26 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
 
   # Root retraction (true -> false) is not emitted in MVP; only last_answers_sent
   # resets so a subsequent false -> true transition can emit again.
-  defp prepend_subscriber_notification(
-         messages,
-         :standing_query_manager,
-         _standing_query_id,
-         _subpattern_id,
-         _root_node_id,
-         false
-       ) do
+  defp prepend_subscriber_notification(messages, %{
+         subscriber_id: :standing_query_manager,
+         answer_for_subscriber: false
+       }) do
     messages
   end
 
   # Prefixes the message list with a normal subscriber answer change.
-  defp prepend_subscriber_notification(
-         messages,
-         subscriber_id,
-         standing_query_id,
-         subpattern_id,
-         node_id,
-         answer_for_subscriber
-       ) do
+  defp prepend_subscriber_notification(messages, ctx) do
+    %{
+      subscriber_id: subscriber_id,
+      standing_query_id: standing_query_id,
+      subpattern_id: subpattern_id,
+      root_node_id: root_node_id,
+      answer_for_subscriber: answer_for_subscriber
+    } = ctx
+
     [
       {subscriber_id,
-       {:subpattern_answer_changed, standing_query_id, subpattern_id, node_id,
+       {:subpattern_answer_changed, standing_query_id, subpattern_id, root_node_id,
         answer_for_subscriber}}
       | messages
     ]
@@ -355,7 +348,11 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
   end
 
   # Stores the updated state for this subpattern, creating the entry if needed.
-  defp put_subpattern_state(node_state, standing_query_id, subpattern_id, subpattern_state) do
+  defp put_subpattern_state(node_state, %{
+         standing_query_id: standing_query_id,
+         subpattern_id: subpattern_id,
+         subpattern_state: subpattern_state
+       }) do
     %{
       node_state
       | standing_query_states:
