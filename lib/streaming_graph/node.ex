@@ -228,17 +228,16 @@ defmodule StreamingGraph.Node do
           {NodeState.t(), [Evaluator.outgoing_message()]}
   defp register_and_evaluate_root(node_state, %StandingQuery{} = standing_query) do
     updated_node_state =
-      update_subpattern_state(
-        node_state,
-        standing_query.standing_query_id,
-        standing_query.root_subpattern_id,
-        fn subpattern_state ->
+      update_subpattern_state(node_state, %{
+        standing_query_id: standing_query.standing_query_id,
+        subpattern_id: standing_query.root_subpattern_id,
+        updater: fn subpattern_state ->
           %{
             subpattern_state
             | subscribers: Map.put_new(subpattern_state.subscribers, :standing_query_manager, nil)
           }
         end
-      )
+      })
 
     Evaluator.evaluate_subpattern(
       updated_node_state,
@@ -273,18 +272,17 @@ defmodule StreamingGraph.Node do
       {node_state, []}
     else
       updated_node_state =
-        update_subpattern_state(
-          node_state,
-          standing_query_id,
-          subpattern_id,
-          fn subpattern_state ->
+        update_subpattern_state(node_state, %{
+          standing_query_id: standing_query_id,
+          subpattern_id: subpattern_id,
+          updater: fn subpattern_state ->
             %{
               subpattern_state
               | subscribers:
                   Map.put(subpattern_state.subscribers, subscriber_id, required_half_edge)
             }
           end
-        )
+        })
 
       evaluate_if_registered(updated_node_state, standing_query_id, subpattern_id)
     end
@@ -335,11 +333,10 @@ defmodule StreamingGraph.Node do
          satisfied?: satisfied?
        }) do
     updated_node_state =
-      update_subpattern_state(
-        node_state,
-        standing_query_id,
-        parent_subpattern_id,
-        fn subpattern_state ->
+      update_subpattern_state(node_state, %{
+        standing_query_id: standing_query_id,
+        subpattern_id: parent_subpattern_id,
+        updater: fn subpattern_state ->
           neighbor_answers =
             Map.put(
               subpattern_state.neighbor_answers,
@@ -349,7 +346,7 @@ defmodule StreamingGraph.Node do
 
           %{subpattern_state | neighbor_answers: neighbor_answers}
         end
-      )
+      })
 
     Evaluator.evaluate_subpattern(updated_node_state, standing_query, parent_subpattern_id)
   end
@@ -412,13 +409,16 @@ defmodule StreamingGraph.Node do
   end
 
   # Reads, updates, and stores one subpattern entry, creating it on first use.
-  @spec update_subpattern_state(
-          NodeState.t(),
-          StandingQuery.standing_query_id(),
-          StandingQuery.subpattern_id(),
-          (SubpatternState.t() -> SubpatternState.t())
-        ) :: NodeState.t()
-  defp update_subpattern_state(node_state, standing_query_id, subpattern_id, updater) do
+  @spec update_subpattern_state(NodeState.t(), %{
+          standing_query_id: StandingQuery.standing_query_id(),
+          subpattern_id: StandingQuery.subpattern_id(),
+          updater: (SubpatternState.t() -> SubpatternState.t())
+        }) :: NodeState.t()
+  defp update_subpattern_state(node_state, %{
+         standing_query_id: standing_query_id,
+         subpattern_id: subpattern_id,
+         updater: updater
+       }) do
     key = {standing_query_id, subpattern_id}
     current_state = Map.get(node_state.standing_query_states, key, %SubpatternState{})
     updated_state = updater.(current_state)
