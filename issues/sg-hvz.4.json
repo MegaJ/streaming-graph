@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [
     "sg-hvz.3"
   ],
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "sg-hvz",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "M4-D: oracle property test and synthetic APT acceptance",
   "type": "task",
-  "updated_at": "2026-12-08T10:50:45Z"
+  "updated_at": "2026-12-14T07:27:55Z"
 }
