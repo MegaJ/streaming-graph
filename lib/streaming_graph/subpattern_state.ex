@@ -7,16 +7,15 @@ defmodule StreamingGraph.SubpatternState do
   """
 
   alias StreamingGraph.NodeState
-  alias StreamingGraph.StandingQuery
+  alias StreamingGraph.NodeSubpattern
 
   @type subscriber_id :: NodeState.node_id() | atom() | pid()
   @type required_half_edge :: NodeState.half_edge() | nil
-  @type node_subpattern_key :: {StandingQuery.subpattern_id(), NodeState.node_id()}
 
   @type t :: %__MODULE__{
           subscribers: %{optional(subscriber_id()) => required_half_edge()},
-          subscribed_to: MapSet.t(node_subpattern_key()),
-          answers_received: %{optional(node_subpattern_key()) => boolean()},
+          subscribed_to: MapSet.t(NodeSubpattern.t()),
+          answers_received: %{optional(NodeSubpattern.t()) => boolean()},
           last_answers_sent: %{optional(subscriber_id()) => boolean()}
         }
 

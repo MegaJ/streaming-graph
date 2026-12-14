@@ -72,11 +72,12 @@ Related: [candidate neighbor](#candidate-neighbor).
 
 ## Subscription target
 
-A `{child_subpattern_id, neighbor_id}` pair that this node has **already
-subscribed to**: it has recorded, and returned a message for, the question
-"do you satisfy this child subpattern?" to that neighbor.
+A `%NodeSubpattern{node_id: neighbor_id, subpattern_id: child_subpattern_id}`
+that this node has **already subscribed to**: it has recorded, and returned a
+message for, the question "do you satisfy this child subpattern?" to that
+neighbor.
 
-These pairs live in `SubpatternState.subscribed_to`, a set kept per standing
+These entries live in `SubpatternState.subscribed_to`, a set kept per standing
 query and per subpattern on this node. The set exists so the same question is
 never asked twice.
 
@@ -97,16 +98,15 @@ Related: [candidate neighbor](#candidate-neighbor),
 ## Candidates to subscribe to
 
 Candidate neighbors that this node has not subscribed to yet. Concretely, a
-`{child_subpattern_id, neighbor_id}` pair for a
-[candidate neighbor](#candidate-neighbor) that is **absent** from
-`subscribed_to`.
+`%NodeSubpattern{}` for a [candidate neighbor](#candidate-neighbor) that is
+**absent** from `subscribed_to`.
 
 Each time the node evaluates a subpattern (after a write, an incoming message,
 or registration), `Evaluator.subscribe_to_candidates` finds these pairs and
 does two things in one step:
 
-1. Adds each pair to `subscribed_to`, so it counts as subscribed from now on.
-2. Returns one `:subscribe_to_subpattern` message per pair. The message names
+1. Adds each entry to `subscribed_to`, so it counts as subscribed from now on.
+2. Returns one `:subscribe_to_subpattern` message per entry. The message names
    the neighbor's child subpattern and carries `required_half_edge`, the
    **reverse** of the child requirement. For an incoming `"EVENT"` requirement,
    the neighbor must hold `{:outgoing, "EVENT", this_node_id}` before it may

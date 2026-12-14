@@ -146,7 +146,7 @@ defmodule StreamingGraph.NodeState do
     properties: %{},                 # %{String.t() => value}
     labels: MapSet.new(),            # MapSet of String.t()
     half_edges: MapSet.new(),        # MapSet of half_edge()
-    standing_query_states: %{}       # %{{standing_query_id, subpattern_id} => SubpatternState}
+    standing_query_states: %{}       # %{SubpatternReference.t() => SubpatternState}
   ]
 end
 ```
@@ -246,13 +246,19 @@ file
 ### 8.3 Per-node standing-query state
 
 ```elixir
+# Key of NodeState.standing_query_states.
+%SubpatternReference{standing_query_id: standing_query_id, subpattern_id: subpattern_id}
+
+# Key of SubpatternState.subscribed_to and SubpatternState.answers_received.
+%NodeSubpattern{node_id: node_id, subpattern_id: subpattern_id}
+
 defmodule StreamingGraph.SubpatternState do
   defstruct [
     # who asked this node about this subpattern -> half-edge this node must hold back to them (nil = none required)
     subscribers: %{},
-    # {child_subpattern_id, neighbor_id} pairs this node has already asked
+    # %NodeSubpattern{} entries this node has already asked
     subscribed_to: MapSet.new(),
-    # latest answers received: %{{child_subpattern_id, neighbor_id} => boolean}
+    # latest answers received: %{%NodeSubpattern{} => boolean}
     answers_received: %{},
     # last answer this node sent to each subscriber: %{subscriber_id => boolean}
     last_answers_sent: %{}
@@ -338,7 +344,10 @@ def evaluate_subpattern(node_state, standing_query, subpattern_id) do
   {node_state, notification_messages} =
     notify_subscribers_if_changed(
       node_state,
-      %{standing_query_id: standing_query.standing_query_id, subpattern_id: subpattern_id},
+      %SubpatternReference{
+        standing_query_id: standing_query.standing_query_id,
+        subpattern_id: subpattern_id
+      },
       subpattern_matches?
     )
 
@@ -394,7 +403,7 @@ Notes for implementers:
 
 A node re-evaluates **only when its inputs changed**:
 
-1. After any write operation returned `:changed`: for every `{standing_query_id, subpattern_id}` the node participates in.
+1. After any write operation returned `:changed`: for every `%SubpatternReference{}` the node participates in.
 2. After storing an incoming `:subpattern_answer_changed`: for the parent subpattern.
 3. After recording a new subscriber from `:subscribe_to_subpattern`: for that subpattern.
 4. On `:register_standing_query` and on node start: for the root subpattern.

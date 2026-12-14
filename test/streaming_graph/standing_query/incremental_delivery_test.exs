@@ -4,11 +4,13 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
+  alias StreamingGraph.NodeSubpattern
   alias StreamingGraph.StandingQuery
   alias StreamingGraph.StandingQuery.Manager
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Registry
   alias StreamingGraph.StandingQuery.Subpattern
+  alias StreamingGraph.SubpatternReference
   alias StreamingGraph.Testing
 
   @event_edge_type "EVENT"
@@ -172,7 +174,9 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     assert :ok = Testing.wait_for_quiescence()
     assert MapSet.member?(Manager.matched_node_ids(query_id), new_node_id)
 
-    assert snapshot.standing_query_states[{query_id, "root"}].last_answers_sent == %{
+    assert snapshot.standing_query_states[
+             %SubpatternReference{standing_query_id: query_id, subpattern_id: "root"}
+           ].last_answers_sent == %{
              :standing_query_manager => true
            }
   end
@@ -254,8 +258,10 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     parent_snapshot = NodeRouter.get_node_snapshot(parent_id)
 
-    assert parent_snapshot.standing_query_states[{"exfiltration", "file"}].answers_received == %{
-             {"write_event", child_id} => true
+    assert parent_snapshot.standing_query_states[
+             %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "file"}
+           ].answers_received == %{
+             %NodeSubpattern{subpattern_id: "write_event", node_id: child_id} => true
            }
 
     # Duplicate subscription with same required half-edge leaves last_answers_sent intact.
@@ -269,7 +275,9 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     child_snapshot = NodeRouter.get_node_snapshot(child_id)
 
-    assert child_snapshot.standing_query_states[{"exfiltration", "write_event"}].last_answers_sent ==
+    assert child_snapshot.standing_query_states[
+             %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "write_event"}
+           ].last_answers_sent ==
              %{parent_id => true}
   end
 
@@ -362,7 +370,12 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     read_id = node_id(run_id, "incremental_state_read")
 
     # The root participates immediately but has no neighbors to ask yet.
-    file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
+    file_state =
+      subpattern_state(NodeRouter.get_node_snapshot(file_id), %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
+
     assert file_state.subscribed_to == MapSet.new()
     assert file_state.answers_received == %{}
 
@@ -373,21 +386,30 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     connect(run_id, "incremental_state_write", "incremental_state_file")
     assert :ok = Testing.wait_for_quiescence()
 
-    file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
+    file_state =
+      subpattern_state(NodeRouter.get_node_snapshot(file_id), %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
     assert file_state.subscribed_to ==
              MapSet.new([
-               {"write_event", write_id},
-               {"read_event", write_id},
-               {"delete_event", write_id}
+               %NodeSubpattern{subpattern_id: "write_event", node_id: write_id},
+               %NodeSubpattern{subpattern_id: "read_event", node_id: write_id},
+               %NodeSubpattern{subpattern_id: "delete_event", node_id: write_id}
              ])
 
-    assert file_state.answers_received == %{{"write_event", write_id} => true}
+    assert file_state.answers_received == %{
+             %NodeSubpattern{subpattern_id: "write_event", node_id: write_id} => true
+           }
 
     write_snapshot = NodeRouter.get_node_snapshot(write_id)
 
     write_state =
-      subpattern_state(write_snapshot, {"exfiltration", "write_event"})
+      subpattern_state(write_snapshot, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "write_event"
+      })
 
     assert write_state.subscribers == %{file_id => {:outgoing, @event_edge_type, file_id}}
     assert write_state.last_answers_sent == %{file_id => true}
@@ -397,13 +419,24 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     # write_event subpattern sends an answer; false answers stay silent.
     assert MapSet.new(Map.keys(write_snapshot.standing_query_states)) ==
              MapSet.new([
-               {"exfiltration", "file"},
-               {"exfiltration", "write_event"},
-               {"exfiltration", "read_event"},
-               {"exfiltration", "delete_event"}
+               %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "file"},
+               %SubpatternReference{
+                 standing_query_id: "exfiltration",
+                 subpattern_id: "write_event"
+               },
+               %SubpatternReference{
+                 standing_query_id: "exfiltration",
+                 subpattern_id: "read_event"
+               },
+               %SubpatternReference{
+                 standing_query_id: "exfiltration",
+                 subpattern_id: "delete_event"
+               }
              ])
 
-    assert write_snapshot.standing_query_states[{"exfiltration", "read_event"}].last_answers_sent ==
+    assert write_snapshot.standing_query_states[
+             %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "read_event"}
+           ].last_answers_sent ==
              %{}
 
     # A second candidate only adds its own subscriptions; it does not create a
@@ -413,24 +446,31 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     connect(run_id, "incremental_state_read", "incremental_state_file")
     assert :ok = Testing.wait_for_quiescence()
 
-    file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
+    file_state =
+      subpattern_state(NodeRouter.get_node_snapshot(file_id), %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
     assert file_state.subscribed_to ==
              MapSet.new([
-               {"write_event", write_id},
-               {"read_event", write_id},
-               {"delete_event", write_id},
-               {"write_event", read_id},
-               {"read_event", read_id},
-               {"delete_event", read_id}
+               %NodeSubpattern{subpattern_id: "write_event", node_id: write_id},
+               %NodeSubpattern{subpattern_id: "read_event", node_id: write_id},
+               %NodeSubpattern{subpattern_id: "delete_event", node_id: write_id},
+               %NodeSubpattern{subpattern_id: "write_event", node_id: read_id},
+               %NodeSubpattern{subpattern_id: "read_event", node_id: read_id},
+               %NodeSubpattern{subpattern_id: "delete_event", node_id: read_id}
              ])
 
     assert file_state.answers_received == %{
-             {"write_event", write_id} => true,
-             {"read_event", read_id} => true
+             %NodeSubpattern{subpattern_id: "write_event", node_id: write_id} => true,
+             %NodeSubpattern{subpattern_id: "read_event", node_id: read_id} => true
            }
 
-    refute Map.has_key?(file_state.answers_received, {"delete_event", write_id})
+    refute Map.has_key?(file_state.answers_received, %NodeSubpattern{
+             subpattern_id: "delete_event",
+             node_id: write_id
+           })
   end
 
   defp subpattern_state(node_snapshot, subpattern_key) do

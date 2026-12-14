@@ -5,9 +5,11 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
 
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
+  alias StreamingGraph.NodeSubpattern
   alias StreamingGraph.StandingQuery.Manager, as: StandingQueryManager
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
+  alias StreamingGraph.SubpatternReference
   alias StreamingGraph.SubpatternState
   alias StreamingGraph.Testing
 
@@ -32,7 +34,10 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     snapshot = NodeRouter.get_node_snapshot(node_id)
 
     assert %SubpatternState{} =
-             Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+             Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+               standing_query_id: "exfiltration",
+               subpattern_id: "file"
+             })
   end
 
   test "node with no registered standing queries has no standing-query state" do
@@ -41,7 +46,11 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     snapshot = NodeRouter.get_node_snapshot(node_id)
 
     assert snapshot.standing_query_states == %{}
-    refute Map.has_key?(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    refute Map.has_key?(snapshot.standing_query_states, %SubpatternReference{
+             standing_query_id: "exfiltration",
+             subpattern_id: "file"
+           })
   end
 
   test "root node records its manager subscription and child answers" do
@@ -74,12 +83,17 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     Testing.wait_for_quiescence()
 
     snapshot = NodeRouter.get_node_snapshot(root_id)
-    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    subpattern_state =
+      Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
     assert subpattern_state.subscribers == %{subscriber_id => nil}
 
     assert subpattern_state.answers_received == %{
-             {"write_event", answering_node_id} => true
+             %NodeSubpattern{subpattern_id: "write_event", node_id: answering_node_id} => true
            }
   end
 
@@ -104,7 +118,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     Testing.wait_for_quiescence()
 
     snapshot = NodeRouter.get_node_snapshot(child_id)
-    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "write_event"})
+
+    subpattern_state =
+      Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "write_event"
+      })
 
     assert subpattern_state.subscribers == %{parent_id => required_half_edge}
   end
@@ -148,7 +167,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     Testing.wait_for_quiescence()
 
     snapshot = NodeRouter.get_node_snapshot(node_id)
-    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    subpattern_state =
+      Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
     assert subpattern_state.answers_received == %{}
   end
@@ -172,7 +196,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     Testing.wait_for_quiescence()
 
     snapshot = NodeRouter.get_node_snapshot(node_id)
-    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    subpattern_state =
+      Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
     assert subpattern_state.answers_received == %{}
   end
@@ -189,7 +218,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     Testing.wait_for_quiescence()
 
     snapshot = NodeRouter.get_node_snapshot(node_id)
-    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    subpattern_state =
+      Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
     assert %SubpatternState{} = subpattern_state
     # Root registration subscribes the StandingQueryManager with no half-edge

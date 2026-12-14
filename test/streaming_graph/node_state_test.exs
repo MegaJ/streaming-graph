@@ -3,6 +3,7 @@ defmodule StreamingGraph.NodeStateTest do
 
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeState
+  alias StreamingGraph.SubpatternReference
 
   test "a new node state has empty string-keyed properties and set-like collections" do
     node_id = NodeId.from_values(["node"])
@@ -19,7 +20,11 @@ defmodule StreamingGraph.NodeStateTest do
     node_id = NodeId.from_values(["node-with-state"])
     other_node_id = NodeId.from_values(["other-node"])
     half_edge = {:outgoing, "EVENT", other_node_id}
-    standing_query_states = %{{"query-1", "root"} => :placeholder_state}
+
+    standing_query_states = %{
+      %SubpatternReference{standing_query_id: "query-1", subpattern_id: "root"} =>
+        :placeholder_state
+    }
 
     node_state = %NodeState{
       node_id: node_id,
