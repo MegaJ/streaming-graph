@@ -5,6 +5,7 @@
       plugins: [{ExSlop, []}],
       checks: [
         {Credo.Check.Design.AliasUsage, false},
+        {Credo.Check.Design.TagTODO, false},
         {Credo.Check.Refactor.FunctionArity, max_arity: 3},
         {ExSlop.Check.Readability.NarratorDoc, false},
         {Jump.CredoChecks.AssertReceiveTimeout, min_assert_receive_timeout: 1_000},
