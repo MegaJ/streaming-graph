@@ -296,60 +296,44 @@ This is the core. It is a pure function: it takes node state and returns new nod
 def evaluate_subpattern(node_state, standing_query, subpattern_id) do
   subpattern = Map.fetch!(standing_query.subpatterns, subpattern_id)
 
+  subpattern_reference = %SubpatternReference{
+    standing_query_id: standing_query.standing_query_id,
+    subpattern_id: subpattern_id
+  }
+
   # (1) Do this node's own properties and labels satisfy the subpattern?
-  local_predicates_hold? =
-    Enum.all?(subpattern.local_predicates, fn predicate ->
-      predicate_holds?(node_state, predicate)
-    end)
+  if local_predicates_hold?(node_state, subpattern) do
+    evaluate_locally_matching_subpatterns(node_state, %{
+      subpattern_reference: subpattern_reference,
+      subpattern: subpattern
+    })
+  else
+    # Local predicates do not hold, so children cannot satisfy this subpattern.
+    # Still build notifications so a previous `true` answer can retract.
+    build_notification_messages(node_state, subpattern_reference, false)
+  end
+end
 
-  # If (1) is false, children cannot make the subpattern match, so skip steps
-  # (2)-(4). Notification still runs so a previous "yes" can be retracted.
-  {node_state, subscription_messages, every_child_requirement_satisfied?} =
-    if local_predicates_hold? do
-      # (2) Which neighbors could satisfy each child requirement?
-      candidate_neighbors =
-        for child_requirement <- subpattern.child_requirements,
-            neighbor_id <-
-              neighbor_ids(node_state, child_requirement.direction, child_requirement.edge_type) do
-          {child_requirement, neighbor_id}
-        end
+defp evaluate_locally_matching_subpatterns(node_state, ctx) do
+  %{subpattern_reference: subpattern_reference, subpattern: subpattern} = ctx
 
-      # (3) Ask every candidate neighbor we have not asked yet.
-      {node_state, subscription_messages} =
-        build_subscription_messages(
-          node_state, standing_query.standing_query_id, subpattern_id, candidate_neighbors
-        )
+  # (2) Which neighbors could satisfy each child requirement?
+  candidate_neighbors = candidate_neighbors(node_state, subpattern)
 
-      # (4) Does every child requirement have at least one neighbor that answered yes?
-      every_child_requirement_satisfied? =
-        Enum.all?(subpattern.child_requirements, fn child_requirement ->
-          Enum.any?(candidate_neighbors, fn {candidate_requirement, neighbor_id} ->
-            candidate_requirement == child_requirement and
-              neighbor_answered_yes?(
-                node_state, standing_query.standing_query_id,
-                child_requirement.child_subpattern_id, neighbor_id
-              )
-          end)
-        end)
+  # (3) Build subscription messages for candidate neighbors not asked before.
+  {node_state, subscription_messages} =
+    build_subscription_messages(node_state, %{
+      subpattern_reference: subpattern_reference,
+      candidate_neighbors: candidate_neighbors
+    })
 
-      {node_state, subscription_messages, every_child_requirement_satisfied?}
-    else
-      {node_state, [], false}
-    end
+  # (4) Does every child requirement have a candidate whose latest answer is true?
+  child_requirements_satisfied? =
+    child_requirements_satisfied?(node_state, subpattern_reference, candidate_neighbors)
 
-  # (5) Combine.
-  subpattern_matches? = local_predicates_hold? and every_child_requirement_satisfied?
-
-  # (6) Tell subscribers, but only if their answer changed.
+  # (5,6) Build answer-change messages for subscribers whose gated answer changed.
   {node_state, notification_messages} =
-    build_notification_messages(
-      node_state,
-      %SubpatternReference{
-        standing_query_id: standing_query.standing_query_id,
-        subpattern_id: subpattern_id
-      },
-      subpattern_matches?
-    )
+    build_notification_messages(node_state, subpattern_reference, child_requirements_satisfied?)
 
   {node_state, subscription_messages ++ notification_messages}
 end
@@ -358,12 +342,11 @@ end
 `build_notification_messages/3`:
 
 ```elixir
-def build_notification_messages(
-      node_state,
-      %{standing_query_id: standing_query_id, subpattern_id: subpattern_id},
-      subpattern_matches?
-    ) do
-  subpattern_state = fetch_subpattern_state(node_state, standing_query_id, subpattern_id)
+def build_notification_messages(node_state, subpattern_reference, subpattern_matches?) do
+  %SubpatternReference{standing_query_id: standing_query_id, subpattern_id: subpattern_id} =
+    subpattern_reference
+
+  subpattern_state = fetch_subpattern_state(node_state, subpattern_reference)
 
   {updated_answers_sent, messages} =
     Enum.reduce(
@@ -378,12 +361,16 @@ def build_notification_messages(
         if answer_for_subscriber == previously_sent_answer do
           {answers_sent, messages}
         else
-          message =
-            {subscriber_id,
-             {:subpattern_answer_changed, standing_query_id, subpattern_id,
-              node_state.node_id, answer_for_subscriber}}
+          updated_messages =
+            prepend_subscriber_answer(messages, %{
+              subscriber_id: subscriber_id,
+              standing_query_id: standing_query_id,
+              subpattern_id: subpattern_id,
+              root_node_id: node_state.node_id,
+              answer_for_subscriber: answer_for_subscriber
+            })
 
-          {Map.put(answers_sent, subscriber_id, answer_for_subscriber), [message | messages]}
+          {Map.put(answers_sent, subscriber_id, answer_for_subscriber), updated_messages}
         end
       end
     )
