@@ -49,7 +49,7 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     }
 
     if local_predicates_hold?(node_state, subpattern) do
-      evaluate_immediate_child_subpatterns(node_state, %{
+      evaluate_locally_matching_subpatterns(node_state, %{
         subpattern_reference: subpattern_reference,
         subpattern: subpattern
       })
@@ -168,12 +168,12 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     MapSet.member?(half_edges, required_half_edge)
   end
 
-  # Checks passed in node_state for recorded answers, checking whether every child
+  # Builds messages to subscribe to neighbors if possible.
+  # Then checks passed in node_state for recorded answers, checking whether every child
   # requirement is satisfied by a known true answer.
-  # Then builds subscription messages to subscribe.
-  # and answer-change messages for subscribers whose gated answer changed.
+  # Then this builds answer-change messages for subscribers.
   # TODO: this is a lot of responsibilities
-  defp evaluate_immediate_child_subpatterns(node_state, ctx) do
+  defp evaluate_locally_matching_subpatterns(node_state, ctx) do
     %{subpattern_reference: subpattern_reference, subpattern: subpattern} = ctx
 
     candidate_neighbors = candidate_neighbors(node_state, subpattern)
