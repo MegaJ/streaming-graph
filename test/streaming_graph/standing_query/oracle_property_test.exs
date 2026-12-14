@@ -1,0 +1,85 @@
+defmodule StreamingGraph.StandingQuery.OraclePropertyTest do
+  use ExUnit.Case, async: false
+  use ExUnitProperties
+
+  alias StreamingGraph.NodeRouter
+  alias StreamingGraph.StandingQuery.Manager
+  alias StreamingGraph.StandingQuery.Registry
+  alias StreamingGraph.Testing
+  alias StreamingGraph.Testing.BatchMatcher
+  alias StreamingGraph.Testing.StandingQueryOracleGenerators
+
+  @moduletag timeout: 300_000
+  @max_runs 1_000
+
+  setup do
+    Registry.clear()
+    Manager.clear()
+
+    on_exit(fn ->
+      Registry.clear()
+      Manager.clear()
+    end)
+
+    :ok
+  end
+
+  property "incremental engine matches the brute-force oracle over random graphs and write orders" do
+    check all(
+            case_index <- StreamData.integer(1..@max_runs),
+            generated <-
+              StandingQueryOracleGenerators.oracle_case(
+                "oracle-#{System.unique_integer([:positive])}-#{case_index}"
+              ),
+            shuffled_operations <- shuffled_with_duplicates(generated.operations),
+            max_runs: @max_runs
+          ) do
+      # Register before writes so the engine processes the same facts as the oracle,
+      # but in a random order and with duplicate deliveries.
+      assert {:ok, standing_query_id} = Manager.register(generated.standing_query)
+
+      # Ensure every generated node exists in the engine, even if it has no writes.
+      Enum.each(Map.keys(generated.graph), fn node_id ->
+        _snapshot = NodeRouter.get_node_snapshot(node_id)
+      end)
+
+      Enum.each(shuffled_operations, fn {node_id, operation} ->
+        :ok = NodeRouter.send_to_node(node_id, operation)
+      end)
+
+      assert :ok = Testing.wait_for_quiescence()
+
+      expected_root_ids = BatchMatcher.match(generated.graph, generated.standing_query)
+
+      actual_root_ids =
+        standing_query_id
+        |> Manager.matched_node_ids()
+        |> MapSet.intersection(MapSet.new(Map.keys(generated.graph)))
+
+      assert actual_root_ids == expected_root_ids
+
+      # Keep global registries bounded across 1000 generated cases in one test process.
+      Registry.clear()
+      Manager.clear()
+    end
+  end
+
+  # Shuffles operations and appends a few random duplicates to exercise idempotence.
+  defp shuffled_with_duplicates(operations) do
+    StreamData.bind(StreamData.shuffle(operations), fn shuffled_operations ->
+      StreamData.bind(duplicate_operations(operations), fn duplicates ->
+        StreamData.constant(shuffled_operations ++ duplicates)
+      end)
+    end)
+  end
+
+  # Picks a small number of duplicate operations; empty when there is nothing to duplicate.
+  defp duplicate_operations([]), do: StreamData.constant([])
+
+  defp duplicate_operations(operations) do
+    StreamData.list_of(StreamData.member_of(operations),
+      min_length: 0,
+      max_length: min(length(operations), 6)
+    )
+  end
+end
