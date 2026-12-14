@@ -7,9 +7,15 @@
   "id": "sg-hvz.6",
   "labels": [],
   "parent": "sg-hvz",
+  "comments": [
+    {
+      "text": "Landed on PR #48 in commits 893d591 (rename) and 8325a07 (struct keys). mix ci green; GitHub CI green. Protocol message structs remain blocked on the design review; half-edge struct is sg-gvb.",
+      "timestamp": "2026-12-14T02:42:08Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Rename standing-query subscription state and key subpattern state by struct",
   "type": "task",
-  "updated_at": "2026-12-14T02:36:43Z"
+  "updated_at": "2026-12-14T02:42:08Z"
 }
