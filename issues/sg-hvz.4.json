@@ -4,14 +4,15 @@
     "sg-hvz.3"
   ],
   "blocks": [],
+  "closed_at": "2026-12-14T11:28:37Z",
   "created": "2026-12-08T10:50:43Z",
   "description": "M4 slice D (one PR/worktree).\n\nScope:\n- Add §14.2 StreamData property test: generate random small graph + random tree pattern; feed operations in random order with random duplicates; wait_for_quiescence; assert matched root ids == BatchMatcher oracle. Run 1,000+ generated cases.\n- Add synthetic APT acceptance test (default suite, no network) per §14.3 using hand-built IR/Patterns + ingest-like write application: mostly benign noise + one planted exfiltration sequence in shuffled positions; assert exactly one match for planted file.\n- Keep any real sample-data test opt-in @tag :external_data only (not default).\n\nNotes:\n- Depends on C (engine works incrementally).\n- Use existing BatchMatcher and Testing.wait_for_quiescence.\n\nAcceptance:\n- Property test passes at \u003e=1000 cases.\n- Synthetic APT acceptance passes and yields exactly one match.\n- mix ci green.",
   "id": "sg-hvz.4",
   "labels": [],
   "parent": "sg-hvz",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "M4-D: oracle property test and synthetic APT acceptance",
   "type": "task",
-  "updated_at": "2026-12-14T07:27:55Z"
+  "updated_at": "2026-12-14T11:28:37Z"
 }
