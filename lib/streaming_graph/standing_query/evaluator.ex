@@ -49,12 +49,14 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     }
 
     if local_predicates_hold?(node_state, subpattern) do
-      evaluate_when_local_predicates_hold(node_state, %{
+      evaluate_immediate_child_subpatterns(node_state, %{
         subpattern_reference: subpattern_reference,
         subpattern: subpattern
       })
     else
-      evaluate_when_local_predicates_fail(node_state, subpattern_reference)
+      # We might not match the local predicate, but we may need a notification unmatching
+      # for when a node no longer matches (true -> false)
+      build_notification_messages(node_state, subpattern_reference, false)
     end
   end
 
@@ -93,7 +95,7 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
             {answers_sent, messages}
           else
             updated_messages =
-              prepend_subscriber_notification(messages, %{
+              prepend_subscriber_answer(messages, %{
                 subscriber_id: subscriber_id,
                 standing_query_id: standing_query_id,
                 subpattern_id: subpattern_id,
@@ -166,11 +168,12 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     MapSet.member?(half_edges, required_half_edge)
   end
 
-  # Evaluates a subpattern whose local predicates hold. It asks candidate
-  # neighbors that have not been subscribed to yet, checks whether every child
-  # requirement is satisfied by a known true answer, then builds answer-change
-  # messages for subscribers whose gated answer changed.
-  defp evaluate_when_local_predicates_hold(node_state, ctx) do
+  # Checks passed in node_state for recorded answers, checking whether every child
+  # requirement is satisfied by a known true answer.
+  # Then builds subscription messages to subscribe.
+  # and answer-change messages for subscribers whose gated answer changed.
+  # TODO: this is a lot of responsibilities
+  defp evaluate_immediate_child_subpatterns(node_state, ctx) do
     %{subpattern_reference: subpattern_reference, subpattern: subpattern} = ctx
 
     candidate_neighbors = candidate_neighbors(node_state, subpattern)
@@ -184,6 +187,7 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     child_requirements_satisfied? =
       child_requirements_satisfied?(node_state, subpattern_reference, candidate_neighbors)
 
+    # If child requirements are satisfied, we need to notify a parent node usually
     {node_state, notification_messages} =
       build_notification_messages(
         node_state,
@@ -202,14 +206,19 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
       |> fetch_subpattern_state(subpattern_reference)
       |> Map.fetch!(:answers_received)
 
-    every_child_requirement_satisfied?(candidate_neighbors, answers_received)
-  end
+    # A child requirement holds when at least one of its candidate neighbors
+    # answered true. Missing answers count as false, so silence never satisfies a
+    # requirement.
+    Enum.all?(candidate_neighbors, fn {child_subpattern_id, {_requirement, neighbor_ids}} ->
+      Enum.any?(neighbor_ids, fn neighbor_id ->
+        node_subpattern = %NodeSubpattern{
+          node_id: neighbor_id,
+          subpattern_id: child_subpattern_id
+        }
 
-  # Evaluates a subpattern whose local predicates do not hold. Candidate lookup
-  # and subscriptions are skipped because children cannot make the subpattern
-  # match; only a previous `true` answer may need to be retracted.
-  defp evaluate_when_local_predicates_fail(node_state, subpattern_reference) do
-    build_notification_messages(node_state, subpattern_reference, false)
+        Map.get(answers_received, node_subpattern, false)
+      end)
+    end)
   end
 
   # Returns true when every compiled local predicate matches the node's own state.
@@ -284,26 +293,10 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     {updated_node_state, messages}
   end
 
-  # A child requirement holds when at least one of its candidate neighbors
-  # answered true. Missing answers count as false, so silence never satisfies a
-  # requirement.
-  defp every_child_requirement_satisfied?(candidate_neighbors, answers_received) do
-    Enum.all?(candidate_neighbors, fn {child_subpattern_id, {_requirement, neighbor_ids}} ->
-      Enum.any?(neighbor_ids, fn neighbor_id ->
-        node_subpattern = %NodeSubpattern{
-          node_id: neighbor_id,
-          subpattern_id: child_subpattern_id
-        }
-
-        Map.get(answers_received, node_subpattern, false)
-      end)
-    end)
-  end
-
   # Prefixes the message list with a root match notification. The manager is the
   # only subscriber that receives `:standing_query_matched` instead of
   # `:subpattern_answer_changed`.
-  defp prepend_subscriber_notification(messages, %{
+  defp prepend_subscriber_answer(messages, %{
          subscriber_id: :standing_query_manager,
          standing_query_id: standing_query_id,
          root_node_id: root_node_id,
@@ -317,7 +310,7 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
 
   # Root retraction (true -> false) is not emitted in MVP; only last_answers_sent
   # resets so a subsequent false -> true transition can emit again.
-  defp prepend_subscriber_notification(messages, %{
+  defp prepend_subscriber_answer(messages, %{
          subscriber_id: :standing_query_manager,
          answer_for_subscriber: false
        }) do
@@ -325,7 +318,7 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
   end
 
   # Prefixes the message list with a normal subscriber answer change.
-  defp prepend_subscriber_notification(messages, ctx) do
+  defp prepend_subscriber_answer(messages, ctx) do
     %{
       subscriber_id: subscriber_id,
       standing_query_id: standing_query_id,
