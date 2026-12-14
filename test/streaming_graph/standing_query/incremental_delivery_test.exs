@@ -4,11 +4,13 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
+  alias StreamingGraph.NodeSubpattern
   alias StreamingGraph.StandingQuery
   alias StreamingGraph.StandingQuery.Manager
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Registry
   alias StreamingGraph.StandingQuery.Subpattern
+  alias StreamingGraph.SubpatternReference
   alias StreamingGraph.Testing
 
   @event_edge_type "EVENT"
@@ -172,7 +174,9 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     assert :ok = Testing.wait_for_quiescence()
     assert MapSet.member?(Manager.matched_node_ids(query_id), new_node_id)
 
-    assert snapshot.standing_query_states[{query_id, "root"}].last_answers_sent == %{
+    assert snapshot.standing_query_states[
+             %SubpatternReference{standing_query_id: query_id, subpattern_id: "root"}
+           ].last_answers_sent == %{
              :standing_query_manager => true
            }
   end
@@ -254,13 +258,14 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     parent_snapshot = NodeRouter.get_node_snapshot(parent_id)
 
-    assert parent_snapshot.standing_query_states[{"exfiltration", "file"}].neighbors_by_answer ==
-             %{
-               "write_event" => %{
-                 true => MapSet.new([child_id]),
-                 false => MapSet.new()
-               }
+    assert parent_snapshot.standing_query_states[
+             %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "file"}
+           ].neighbors_by_answer == %{
+             "write_event" => %{
+               true => MapSet.new([child_id]),
+               false => MapSet.new()
              }
+           }
 
     # Duplicate subscription with same required half-edge leaves last_answers_sent intact.
     :ok =
@@ -273,7 +278,9 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     child_snapshot = NodeRouter.get_node_snapshot(child_id)
 
-    assert child_snapshot.standing_query_states[{"exfiltration", "write_event"}].last_answers_sent ==
+    assert child_snapshot.standing_query_states[
+             %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "write_event"}
+           ].last_answers_sent ==
              %{parent_id => true}
   end
 
@@ -288,25 +295,62 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     # Write benign and malicious facts in alternating order. The shared write
     # event points at both files, so both roots see the same child candidate.
-    write_node(run_id, "mixed_malicious_file", %{"path" => "/exfil/mixed.txt"}, ["File"])
-    write_node(run_id, "mixed_shared_write", %{"type" => "WRITE"}, ["EndpointEvent"])
-    write_node(run_id, "mixed_benign_file", %{"path" => "/data/mixed.txt"}, ["File"])
+    write_node(run_id, "mixed_malicious_file",
+      properties: [{"path", "/exfil/mixed.txt"}],
+      labels: ["File"]
+    )
+
+    write_node(run_id, "mixed_shared_write",
+      properties: [{"type", "WRITE"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "mixed_benign_file",
+      properties: [{"path", "/data/mixed.txt"}],
+      labels: ["File"]
+    )
+
     connect(run_id, "mixed_shared_write", "mixed_malicious_file")
     connect(run_id, "mixed_shared_write", "mixed_benign_file")
 
-    write_node(run_id, "mixed_malicious_read", %{"type" => "READ"}, ["EndpointEvent"])
-    write_node(run_id, "mixed_benign_read", %{"type" => "READ"}, ["EndpointEvent"])
+    write_node(run_id, "mixed_malicious_read",
+      properties: [{"type", "READ"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "mixed_benign_read",
+      properties: [{"type", "READ"}],
+      labels: ["EndpointEvent"]
+    )
+
     connect(run_id, "mixed_malicious_read", "mixed_malicious_file")
     connect(run_id, "mixed_benign_read", "mixed_benign_file")
 
-    write_node(run_id, "mixed_malicious_delete", %{"type" => "DELETE"}, ["EndpointEvent"])
-    write_node(run_id, "mixed_benign_delete", %{"type" => "DELETE"}, ["EndpointEvent"])
+    write_node(run_id, "mixed_malicious_delete",
+      properties: [{"type", "DELETE"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "mixed_benign_delete",
+      properties: [{"type", "DELETE"}],
+      labels: ["EndpointEvent"]
+    )
+
     connect(run_id, "mixed_malicious_delete", "mixed_malicious_file")
     connect(run_id, "mixed_benign_delete", "mixed_benign_file")
 
-    write_node(run_id, "mixed_malicious_process", %{"pid" => 9001}, ["Process"])
-    write_node(run_id, "mixed_benign_process", %{"pid" => 9002}, ["Process"])
-    write_node(run_id, "mixed_malicious_send", %{"type" => "SEND"}, ["EndpointEvent"])
+    write_node(run_id, "mixed_malicious_process",
+      properties: [{"pid", 9001}],
+      labels: ["Process"]
+    )
+
+    write_node(run_id, "mixed_benign_process", properties: [{"pid", 9002}], labels: ["Process"])
+
+    write_node(run_id, "mixed_malicious_send",
+      properties: [{"type", "SEND"}],
+      labels: ["EndpointEvent"]
+    )
+
     connect(run_id, "mixed_malicious_process", "mixed_malicious_delete")
     connect(run_id, "mixed_malicious_process", "mixed_malicious_send")
     connect(run_id, "mixed_benign_process", "mixed_benign_delete")
@@ -329,24 +373,33 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     read_id = node_id(run_id, "incremental_state_read")
 
     # The root participates immediately but has no neighbors to ask yet.
-    file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
-    assert file_state.subscribed_neighbors == MapSet.new()
+    file_state =
+      subpattern_state(NodeRouter.get_node_snapshot(file_id), %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
+
+    assert file_state.subscribed_to == MapSet.new()
     assert file_state.neighbors_by_answer == %{}
 
     # One incoming event node makes the file ask it about every EVENT child
     # requirement, because all three share the same direction and edge type.
-    write_node(run_id, "incremental_state_write", %{"type" => "WRITE"}, [])
+    write_node(run_id, "incremental_state_write", properties: [{"type", "WRITE"}], labels: [])
     assert :ok = Testing.wait_for_quiescence()
     connect(run_id, "incremental_state_write", "incremental_state_file")
     assert :ok = Testing.wait_for_quiescence()
 
-    file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
+    file_state =
+      subpattern_state(NodeRouter.get_node_snapshot(file_id), %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
-    assert file_state.subscribed_neighbors ==
+    assert file_state.subscribed_to ==
              MapSet.new([
-               {"write_event", write_id},
-               {"read_event", write_id},
-               {"delete_event", write_id}
+               %NodeSubpattern{subpattern_id: "write_event", node_id: write_id},
+               %NodeSubpattern{subpattern_id: "read_event", node_id: write_id},
+               %NodeSubpattern{subpattern_id: "delete_event", node_id: write_id}
              ])
 
     assert file_state.neighbors_by_answer == %{
@@ -358,7 +411,10 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     write_snapshot = NodeRouter.get_node_snapshot(write_id)
 
     write_state =
-      subpattern_state(write_snapshot, {"exfiltration", "write_event"})
+      subpattern_state(write_snapshot, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "write_event"
+      })
 
     assert write_state.subscribers == %{file_id => {:outgoing, @event_edge_type, file_id}}
     assert write_state.last_answers_sent == %{file_id => true}
@@ -368,32 +424,47 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     # write_event subpattern sends an answer; false answers stay silent.
     assert MapSet.new(Map.keys(write_snapshot.standing_query_states)) ==
              MapSet.new([
-               {"exfiltration", "file"},
-               {"exfiltration", "write_event"},
-               {"exfiltration", "read_event"},
-               {"exfiltration", "delete_event"}
+               %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "file"},
+               %SubpatternReference{
+                 standing_query_id: "exfiltration",
+                 subpattern_id: "write_event"
+               },
+               %SubpatternReference{
+                 standing_query_id: "exfiltration",
+                 subpattern_id: "read_event"
+               },
+               %SubpatternReference{
+                 standing_query_id: "exfiltration",
+                 subpattern_id: "delete_event"
+               }
              ])
 
-    assert write_snapshot.standing_query_states[{"exfiltration", "read_event"}].last_answers_sent ==
+    assert write_snapshot.standing_query_states[
+             %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "read_event"}
+           ].last_answers_sent ==
              %{}
 
     # A second candidate only adds its own subscriptions; it does not create a
     # spurious false answer or new subpattern state on the first node.
-    write_node(run_id, "incremental_state_read", %{"type" => "READ"}, [])
+    write_node(run_id, "incremental_state_read", properties: [{"type", "READ"}], labels: [])
     assert :ok = Testing.wait_for_quiescence()
     connect(run_id, "incremental_state_read", "incremental_state_file")
     assert :ok = Testing.wait_for_quiescence()
 
-    file_state = subpattern_state(NodeRouter.get_node_snapshot(file_id), {"exfiltration", "file"})
+    file_state =
+      subpattern_state(NodeRouter.get_node_snapshot(file_id), %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
-    assert file_state.subscribed_neighbors ==
+    assert file_state.subscribed_to ==
              MapSet.new([
-               {"write_event", write_id},
-               {"read_event", write_id},
-               {"delete_event", write_id},
-               {"write_event", read_id},
-               {"read_event", read_id},
-               {"delete_event", read_id}
+               %NodeSubpattern{subpattern_id: "write_event", node_id: write_id},
+               %NodeSubpattern{subpattern_id: "read_event", node_id: write_id},
+               %NodeSubpattern{subpattern_id: "delete_event", node_id: write_id},
+               %NodeSubpattern{subpattern_id: "write_event", node_id: read_id},
+               %NodeSubpattern{subpattern_id: "read_event", node_id: read_id},
+               %NodeSubpattern{subpattern_id: "delete_event", node_id: read_id}
              ])
 
     assert file_state.neighbors_by_answer == %{
@@ -405,7 +476,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
              }
            }
 
-    assert MapSet.member?(file_state.neighbors_by_answer["delete_event"][false], write_id)
+    assert MapSet.member?(file_state.neighbors_by_answer["delete_event"].false, write_id)
   end
 
   defp subpattern_state(node_snapshot, subpattern_key) do
@@ -416,12 +487,32 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     planted_file_id = node_id(run_id, "planted_file")
 
     # Planted exfiltration chain.
-    write_node(run_id, "planted_file", %{"path" => "/exfil/planted.txt"}, ["File"])
-    write_node(run_id, "planted_write_event", %{"type" => "WRITE"}, ["EndpointEvent"])
-    write_node(run_id, "planted_read_event", %{"type" => "READ"}, ["EndpointEvent"])
-    write_node(run_id, "planted_delete_event", %{"type" => "DELETE"}, ["EndpointEvent"])
-    write_node(run_id, "planted_process", %{"pid" => 4242}, ["Process"])
-    write_node(run_id, "planted_send_event", %{"type" => "SEND"}, ["EndpointEvent"])
+    write_node(run_id, "planted_file",
+      properties: [{"path", "/exfil/planted.txt"}],
+      labels: ["File"]
+    )
+
+    write_node(run_id, "planted_write_event",
+      properties: [{"type", "WRITE"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "planted_read_event",
+      properties: [{"type", "READ"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "planted_delete_event",
+      properties: [{"type", "DELETE"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "planted_process", properties: [{"pid", 4242}], labels: ["Process"])
+
+    write_node(run_id, "planted_send_event",
+      properties: [{"type", "SEND"}],
+      labels: ["EndpointEvent"]
+    )
 
     connect(run_id, "planted_write_event", "planted_file")
     connect(run_id, "planted_read_event", "planted_file")
@@ -430,31 +521,77 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     connect(run_id, "planted_process", "planted_send_event")
 
     # Benign look-alike 1: written and read, never deleted.
-    write_node(run_id, "benign_file", %{"path" => "/data/benign.txt"}, ["File"])
-    write_node(run_id, "benign_write_event", %{"type" => "WRITE"}, ["EndpointEvent"])
-    write_node(run_id, "benign_read_event", %{"type" => "READ"}, ["EndpointEvent"])
+    write_node(run_id, "benign_file",
+      properties: [{"path", "/data/benign.txt"}],
+      labels: ["File"]
+    )
+
+    write_node(run_id, "benign_write_event",
+      properties: [{"type", "WRITE"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "benign_read_event",
+      properties: [{"type", "READ"}],
+      labels: ["EndpointEvent"]
+    )
+
     connect(run_id, "benign_write_event", "benign_file")
     connect(run_id, "benign_read_event", "benign_file")
 
     # Benign look-alike 2: deleted, but deleting process never sends.
-    write_node(run_id, "no_send_file", %{"path" => "/data/no-send.txt"}, ["File"])
-    write_node(run_id, "no_send_write_event", %{"type" => "WRITE"}, ["EndpointEvent"])
-    write_node(run_id, "no_send_read_event", %{"type" => "READ"}, ["EndpointEvent"])
-    write_node(run_id, "no_send_delete_event", %{"type" => "DELETE"}, ["EndpointEvent"])
-    write_node(run_id, "no_send_process", %{"pid" => 11}, ["Process"])
+    write_node(run_id, "no_send_file",
+      properties: [{"path", "/data/no-send.txt"}],
+      labels: ["File"]
+    )
+
+    write_node(run_id, "no_send_write_event",
+      properties: [{"type", "WRITE"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "no_send_read_event",
+      properties: [{"type", "READ"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "no_send_delete_event",
+      properties: [{"type", "DELETE"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "no_send_process", properties: [{"pid", 11}], labels: ["Process"])
     connect(run_id, "no_send_write_event", "no_send_file")
     connect(run_id, "no_send_read_event", "no_send_file")
     connect(run_id, "no_send_delete_event", "no_send_file")
     connect(run_id, "no_send_process", "no_send_delete_event")
 
     # Benign look-alike 3: different process sends.
-    write_node(run_id, "split_file", %{"path" => "/data/split.txt"}, ["File"])
-    write_node(run_id, "split_write_event", %{"type" => "WRITE"}, ["EndpointEvent"])
-    write_node(run_id, "split_read_event", %{"type" => "READ"}, ["EndpointEvent"])
-    write_node(run_id, "split_delete_event", %{"type" => "DELETE"}, ["EndpointEvent"])
-    write_node(run_id, "split_deleter", %{"pid" => 12}, ["Process"])
-    write_node(run_id, "split_sender", %{"pid" => 13}, ["Process"])
-    write_node(run_id, "split_send_event", %{"type" => "SEND"}, ["EndpointEvent"])
+    write_node(run_id, "split_file", properties: [{"path", "/data/split.txt"}], labels: ["File"])
+
+    write_node(run_id, "split_write_event",
+      properties: [{"type", "WRITE"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "split_read_event",
+      properties: [{"type", "READ"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "split_delete_event",
+      properties: [{"type", "DELETE"}],
+      labels: ["EndpointEvent"]
+    )
+
+    write_node(run_id, "split_deleter", properties: [{"pid", 12}], labels: ["Process"])
+    write_node(run_id, "split_sender", properties: [{"pid", 13}], labels: ["Process"])
+
+    write_node(run_id, "split_send_event",
+      properties: [{"type", "SEND"}],
+      labels: ["EndpointEvent"]
+    )
+
     connect(run_id, "split_write_event", "split_file")
     connect(run_id, "split_read_event", "split_file")
     connect(run_id, "split_delete_event", "split_file")
@@ -464,7 +601,9 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     planted_file_id
   end
 
-  defp write_node(run_id, name, properties, labels) do
+  defp write_node(run_id, name, opts) do
+    properties = Keyword.get(opts, :properties, [])
+    labels = Keyword.get(opts, :labels, [])
     property_ops = Enum.map(properties, fn {key, value} -> {:set_property, key, value} end)
     label_ops = Enum.map(labels, fn label -> {:add_label, label} end)
     :ok = NodeRouter.apply_write_operations(node_id(run_id, name), property_ops ++ label_ops)

@@ -11,6 +11,7 @@ defmodule StreamingGraph.StandingQuery.ManagerTest do
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Registry
   alias StreamingGraph.StandingQuery.Subpattern
+  alias StreamingGraph.SubpatternReference
   alias StreamingGraph.Testing
 
   setup do
@@ -37,7 +38,11 @@ defmodule StreamingGraph.StandingQuery.ManagerTest do
     Testing.wait_for_quiescence()
     snapshot = NodeRouter.get_node_snapshot(node_id)
     assert %{node_id: ^node_id} = snapshot
-    assert Map.has_key?(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    assert Map.has_key?(snapshot.standing_query_states, %SubpatternReference{
+             standing_query_id: "exfiltration",
+             subpattern_id: "file"
+           })
   end
 
   test "notify_match invokes on_match callback and records matches" do

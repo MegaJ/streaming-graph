@@ -5,9 +5,11 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
 
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
+  alias StreamingGraph.NodeSubpattern
   alias StreamingGraph.StandingQuery.Manager, as: StandingQueryManager
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
+  alias StreamingGraph.SubpatternReference
   alias StreamingGraph.SubpatternState
   alias StreamingGraph.Testing
 
@@ -32,7 +34,10 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     snapshot = NodeRouter.get_node_snapshot(node_id)
 
     assert %SubpatternState{} =
-             Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+             Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+               standing_query_id: "exfiltration",
+               subpattern_id: "file"
+             })
   end
 
   test "node with no registered standing queries has no standing-query state" do
@@ -41,7 +46,11 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     snapshot = NodeRouter.get_node_snapshot(node_id)
 
     assert snapshot.standing_query_states == %{}
-    refute Map.has_key?(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    refute Map.has_key?(snapshot.standing_query_states, %SubpatternReference{
+             standing_query_id: "exfiltration",
+             subpattern_id: "file"
+           })
   end
 
   test "root node records its manager subscription and child answers" do
@@ -74,7 +83,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     Testing.wait_for_quiescence()
 
     snapshot = NodeRouter.get_node_snapshot(root_id)
-    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    subpattern_state =
+      Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
     assert subpattern_state.subscribers == %{subscriber_id => nil}
 
@@ -107,7 +121,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     Testing.wait_for_quiescence()
 
     snapshot = NodeRouter.get_node_snapshot(child_id)
-    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "write_event"})
+
+    subpattern_state =
+      Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "write_event"
+      })
 
     assert subpattern_state.subscribers == %{parent_id => required_half_edge}
   end
@@ -151,7 +170,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     Testing.wait_for_quiescence()
 
     snapshot = NodeRouter.get_node_snapshot(node_id)
-    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    subpattern_state =
+      Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
     assert subpattern_state.neighbors_by_answer == %{}
   end
@@ -175,7 +199,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     Testing.wait_for_quiescence()
 
     snapshot = NodeRouter.get_node_snapshot(node_id)
-    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    subpattern_state =
+      Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
     assert subpattern_state.neighbors_by_answer == %{}
   end
@@ -205,16 +234,22 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
       process_id
       |> NodeRouter.get_node_snapshot()
       |> Map.fetch!(:standing_query_states)
-      |> Map.fetch!({"exfiltration", "process"})
+      |> Map.fetch!(%SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "process"
+      })
 
     assert process_state.last_answers_sent == %{delete_id => true}
-    assert process_state.neighbors_by_answer["send_event"][true] == MapSet.new([send_id])
+    assert process_state.neighbors_by_answer["send_event"].true == MapSet.new([send_id])
 
     delete_state =
       delete_id
       |> NodeRouter.get_node_snapshot()
       |> Map.fetch!(:standing_query_states)
-      |> Map.fetch!({"exfiltration", "delete_event"})
+      |> Map.fetch!(%SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "delete_event"
+      })
 
     assert delete_state.neighbors_by_answer["process"] == %{
              true => MapSet.new([process_id]),
@@ -227,9 +262,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
       file_id
       |> NodeRouter.get_node_snapshot()
       |> Map.fetch!(:standing_query_states)
-      |> Map.fetch!({"exfiltration", "file"})
+      |> Map.fetch!(%SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
-    assert MapSet.member?(file_state.neighbors_by_answer["delete_event"][true], delete_id)
+    assert MapSet.member?(file_state.neighbors_by_answer["delete_event"].true, delete_id)
 
     # The send event stops matching, so process retracts its answer and delete_event
     # follows. Replay-safe buckets move the neighbor out of true and into false.
@@ -241,18 +279,24 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
       process_id
       |> NodeRouter.get_node_snapshot()
       |> Map.fetch!(:standing_query_states)
-      |> Map.fetch!({"exfiltration", "process"})
+      |> Map.fetch!(%SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "process"
+      })
 
     assert process_state.last_answers_sent == %{delete_id => false}
 
-    refute MapSet.member?(process_state.neighbors_by_answer["send_event"][true], send_id)
-    assert MapSet.member?(process_state.neighbors_by_answer["send_event"][false], send_id)
+    refute MapSet.member?(process_state.neighbors_by_answer["send_event"].true, send_id)
+    assert MapSet.member?(process_state.neighbors_by_answer["send_event"].false, send_id)
 
     delete_state =
       delete_id
       |> NodeRouter.get_node_snapshot()
       |> Map.fetch!(:standing_query_states)
-      |> Map.fetch!({"exfiltration", "delete_event"})
+      |> Map.fetch!(%SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "delete_event"
+      })
 
     assert delete_state.neighbors_by_answer["process"] == %{
              true => MapSet.new(),
@@ -265,10 +309,13 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
       file_id
       |> NodeRouter.get_node_snapshot()
       |> Map.fetch!(:standing_query_states)
-      |> Map.fetch!({"exfiltration", "file"})
+      |> Map.fetch!(%SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
-    assert MapSet.member?(file_state.neighbors_by_answer["delete_event"][false], delete_id)
-    refute MapSet.member?(file_state.neighbors_by_answer["delete_event"][true], delete_id)
+    assert MapSet.member?(file_state.neighbors_by_answer["delete_event"].false, delete_id)
+    refute MapSet.member?(file_state.neighbors_by_answer["delete_event"].true, delete_id)
   end
 
   test "registering the same standing query twice is idempotent" do
@@ -283,7 +330,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
     Testing.wait_for_quiescence()
 
     snapshot = NodeRouter.get_node_snapshot(node_id)
-    subpattern_state = Map.fetch!(snapshot.standing_query_states, {"exfiltration", "file"})
+
+    subpattern_state =
+      Map.fetch!(snapshot.standing_query_states, %SubpatternReference{
+        standing_query_id: "exfiltration",
+        subpattern_id: "file"
+      })
 
     assert %SubpatternState{} = subpattern_state
     # Root registration subscribes the StandingQueryManager with no half-edge

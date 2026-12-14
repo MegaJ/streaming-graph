@@ -7,16 +7,15 @@ defmodule StreamingGraph.SubpatternState do
   """
 
   alias StreamingGraph.NodeState
-  alias StreamingGraph.StandingQuery
+  alias StreamingGraph.NodeSubpattern
 
   @type subscriber_id :: NodeState.node_id() | atom() | pid()
   @type required_half_edge :: NodeState.half_edge() | nil
-  @type neighbor_answer_key :: {StandingQuery.subpattern_id(), NodeState.node_id()}
   @type answer_buckets :: %{optional(boolean()) => MapSet.t(NodeState.node_id())}
 
   @type t :: %__MODULE__{
           subscribers: %{optional(subscriber_id()) => required_half_edge()},
-          subscribed_neighbors: MapSet.t(neighbor_answer_key()),
+          subscribed_to: MapSet.t(NodeSubpattern.t()),
           neighbors_by_answer: %{
             optional(StandingQuery.subpattern_id()) => answer_buckets()
           },
@@ -24,7 +23,7 @@ defmodule StreamingGraph.SubpatternState do
         }
 
   defstruct subscribers: %{},
-            subscribed_neighbors: MapSet.new(),
+            subscribed_to: MapSet.new(),
             neighbors_by_answer: %{},
             last_answers_sent: %{}
 
@@ -37,14 +36,12 @@ defmodule StreamingGraph.SubpatternState do
   @spec put_neighbor_answer(
           t(),
           StandingQuery.subpattern_id(),
-          NodeState.node_id(),
-          boolean()
+          {NodeState.node_id(), boolean()}
         ) :: t()
   def put_neighbor_answer(
         %__MODULE__{} = subpattern_state,
         child_subpattern_id,
-        neighbor_id,
-        satisfied?
+        {neighbor_id, satisfied?}
       )
       when is_binary(child_subpattern_id) and is_binary(neighbor_id) and is_boolean(satisfied?) do
     opposite? = not satisfied?
@@ -72,9 +69,22 @@ defmodule StreamingGraph.SubpatternState do
   def child_requirement_satisfied?(%__MODULE__{} = subpattern_state, child_subpattern_id)
       when is_binary(child_subpattern_id) do
     subpattern_state.neighbors_by_answer
-    |> Map.get(child_subpattern_id, %{})
-    |> Map.get(true, MapSet.new())
+    |> Map.get(child_subpattern_id, empty_buckets())
+    |> Map.fetch!(true)
     |> MapSet.size() > 0
+  end
+
+  @doc """
+  Returns true when `neighbor_id`'s latest answer for `child_subpattern_id` is true.
+  """
+  @spec neighbor_answered_true?(t(), StandingQuery.subpattern_id(), NodeState.node_id()) ::
+          boolean()
+  def neighbor_answered_true?(%__MODULE__{} = subpattern_state, child_subpattern_id, neighbor_id)
+      when is_binary(child_subpattern_id) and is_binary(neighbor_id) do
+    subpattern_state.neighbors_by_answer
+    |> Map.get(child_subpattern_id, empty_buckets())
+    |> Map.fetch!(true)
+    |> MapSet.member?(neighbor_id)
   end
 
   defp empty_buckets, do: %{true => MapSet.new(), false => MapSet.new()}

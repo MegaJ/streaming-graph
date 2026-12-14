@@ -11,7 +11,9 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
 
   alias StreamingGraph.HalfEdge
   alias StreamingGraph.NodeState
+  alias StreamingGraph.NodeSubpattern
   alias StreamingGraph.StandingQuery
+  alias StreamingGraph.SubpatternReference
   alias StreamingGraph.SubpatternState
 
   @type protocol_message ::
@@ -24,17 +26,12 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
 
   @type outgoing_message :: {SubpatternState.subscriber_id(), protocol_message()}
 
-  @type subpattern_reference :: %{
-          standing_query_id: StandingQuery.standing_query_id(),
-          subpattern_id: StandingQuery.subpattern_id()
-        }
-
   @doc """
   Evaluates `subpattern_id` against `node_state` for `standing_query`.
 
-  Subscribes to any unasked candidate neighbors, determines whether local
-  predicates and child requirements hold, and notifies subscribers whose answer
-  changed.
+  Subscribes to any candidate neighbors not yet subscribed to, determines
+  whether local predicates and child requirements hold, and notifies
+  subscribers whose answer changed.
   """
   @spec evaluate_subpattern(NodeState.t(), StandingQuery.t(), StandingQuery.subpattern_id()) ::
           {NodeState.t(), [outgoing_message()]}
@@ -46,48 +43,43 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
       when is_binary(standing_query_id) and is_binary(subpattern_id) do
     subpattern = Map.fetch!(standing_query.subpatterns, subpattern_id)
 
-    {node_state, subscription_messages, child_requirements_satisfied?} =
-      if local_predicates_hold?(node_state, subpattern) do
-        subscribe_and_check_child_requirements(
-          node_state,
-          standing_query_id,
-          subpattern_id,
-          subpattern
-        )
-      else
-        # Local predicates are false: asking children cannot make this
-        # subpattern match, so skip candidate lookup and subscriptions. Only a
-        # previous `true` answer may need to be retracted below.
-        {node_state, [], false}
-      end
+    subpattern_reference = %SubpatternReference{
+      standing_query_id: standing_query_id,
+      subpattern_id: subpattern_id
+    }
 
-    {node_state, notification_messages} =
-      notify_subscribers_if_changed(
-        node_state,
-        %{standing_query_id: standing_query_id, subpattern_id: subpattern_id},
-        child_requirements_satisfied?
-      )
-
-    {node_state, subscription_messages ++ notification_messages}
+    if local_predicates_hold?(node_state, subpattern) do
+      evaluate_locally_matching_subpatterns(node_state, %{
+        subpattern_reference: subpattern_reference,
+        subpattern: subpattern
+      })
+    else
+      # We might not match the local predicate, but we may need a notification unmatching
+      # for when a node no longer matches (true -> false)
+      build_notification_messages(node_state, subpattern_reference, false)
+    end
   end
 
   @doc """
-  Notifies subscribers of the subpattern named by `subpattern_reference` whose
-  gated answer changed from the last answer sent.
+  Builds outgoing notification messages for subscribers whose gated answer changed
+  since the last answer sent.
+
+  Returns the updated `NodeState` with `last_answers_sent` refreshed for this
+  subpattern. It does not send messages; callers dispatch the returned messages.
   """
-  @spec notify_subscribers_if_changed(
+  @spec build_notification_messages(
           NodeState.t(),
-          subpattern_reference(),
+          SubpatternReference.t(),
           boolean()
         ) :: {NodeState.t(), [outgoing_message()]}
-  def notify_subscribers_if_changed(
+  def build_notification_messages(
         %NodeState{} = node_state,
-        %{standing_query_id: standing_query_id, subpattern_id: subpattern_id},
+        %SubpatternReference{standing_query_id: standing_query_id, subpattern_id: subpattern_id} =
+          subpattern_reference,
         subpattern_matches?
       )
-      when is_binary(standing_query_id) and is_binary(subpattern_id) and
-             is_boolean(subpattern_matches?) do
-    subpattern_state = fetch_subpattern_state(node_state, standing_query_id, subpattern_id)
+      when is_boolean(subpattern_matches?) do
+    subpattern_state = fetch_subpattern_state(node_state, subpattern_reference)
 
     {updated_answers_sent, reversed_messages} =
       Enum.reduce(
@@ -103,14 +95,13 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
             {answers_sent, messages}
           else
             updated_messages =
-              prepend_subscriber_notification(
-                messages,
-                subscriber_id,
-                standing_query_id,
-                subpattern_id,
-                node_state.node_id,
-                answer_for_subscriber
-              )
+              prepend_subscriber_answer(messages, %{
+                subscriber_id: subscriber_id,
+                standing_query_id: standing_query_id,
+                subpattern_id: subpattern_id,
+                root_node_id: node_state.node_id,
+                answer_for_subscriber: answer_for_subscriber
+              })
 
             {Map.put(answers_sent, subscriber_id, answer_for_subscriber), updated_messages}
           end
@@ -118,7 +109,7 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
       )
 
     updated_node_state =
-      put_subpattern_state(node_state, standing_query_id, subpattern_id, %{
+      put_subpattern_state(node_state, subpattern_reference, %{
         subpattern_state
         | last_answers_sent: updated_answers_sent
       })
@@ -177,40 +168,55 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     MapSet.member?(half_edges, required_half_edge)
   end
 
-  # Runs the child half of evaluation: records subscriptions for unasked
-  # candidate neighbors, then checks whether every child requirement has at
-  # least one candidate that answered true.
-  #
-  # A candidate neighbor is a neighbor reachable through a half-edge matching a
-  # child requirement's direction and edge type. A `{child_subpattern_id,
-  # neighbor_id}` pair is unasked when it is absent from `subscribed_neighbors`.
-  #
-  # This function computes subscription messages and reads the node's local
-  # answer state; it never sends. `Node.dispatch_messages/1` sends the returned
-  # messages.
-  # Returns the subscribed state, messages, and whether all requirements hold.
-  defp subscribe_and_check_child_requirements(
-         node_state,
-         standing_query_id,
-         subpattern_id,
-         subpattern
-       ) do
+  # Builds messages to subscribe to neighbors if possible.
+  # Then checks passed in node_state for recorded answers, checking whether every child
+  # requirement is satisfied by a known true answer.
+  # Then this builds answer-change messages for subscribers.
+  # TODO: this is a lot of responsibilities
+  defp evaluate_locally_matching_subpatterns(node_state, ctx) do
+    %{subpattern_reference: subpattern_reference, subpattern: subpattern} = ctx
+
     candidate_neighbors = candidate_neighbors(node_state, subpattern)
 
     {node_state, subscription_messages} =
-      subscribe_to_unasked_neighbors(
-        node_state,
-        standing_query_id,
-        subpattern_id,
-        candidate_neighbors
-      )
-
-    subpattern_state = fetch_subpattern_state(node_state, standing_query_id, subpattern_id)
+      build_subscription_messages(node_state, %{
+        subpattern_reference: subpattern_reference,
+        candidate_neighbors: candidate_neighbors
+      })
 
     child_requirements_satisfied? =
-      every_child_requirement_satisfied?(subpattern, subpattern_state)
+      child_requirements_satisfied?(node_state, subpattern_reference, candidate_neighbors)
 
-    {node_state, subscription_messages, child_requirements_satisfied?}
+    # If child requirements are satisfied, we need to notify a parent node usually
+    {node_state, notification_messages} =
+      build_notification_messages(
+        node_state,
+        subpattern_reference,
+        child_requirements_satisfied?
+      )
+
+    {node_state, subscription_messages ++ notification_messages}
+  end
+
+  # Returns true when every child requirement has at least one candidate neighbor
+  # whose latest recorded answer is true.
+  defp child_requirements_satisfied?(node_state, subpattern_reference, candidate_neighbors) do
+    subpattern_state = fetch_subpattern_state(node_state, subpattern_reference)
+
+    # A child requirement holds when at least one of its candidate neighbors
+    # answered true. Missing answers count as false, so silence never satisfies a
+    # requirement.
+    Enum.all?(candidate_neighbors, fn {child_subpattern_id, {_requirement, neighbor_ids}} ->
+      # Keep the check scoped to current candidates (the live graph shape) while
+      # using bucketed answer storage for the per-neighbor latest answer.
+      Enum.any?(neighbor_ids, fn neighbor_id ->
+        SubpatternState.neighbor_answered_true?(
+          subpattern_state,
+          child_subpattern_id,
+          neighbor_id
+        )
+      end)
+    end)
   end
 
   # Returns true when every compiled local predicate matches the node's own state.
@@ -233,29 +239,32 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     end)
   end
 
-  # Records a subscription for every unasked candidate neighbor so the same
-  # question is never asked twice, and returns the messages a caller must send
-  # to ask them.
-  defp subscribe_to_unasked_neighbors(
-         node_state,
-         standing_query_id,
-         subpattern_id,
-         candidate_neighbors
-       ) do
-    subpattern_state = fetch_subpattern_state(node_state, standing_query_id, subpattern_id)
+  # Records a subscription for every candidate neighbor not yet subscribed to
+  # so the same question is never asked twice, and builds the messages a caller
+  # must dispatch to ask them.
+  defp build_subscription_messages(node_state, ctx) do
+    %{
+      subpattern_reference: subpattern_reference,
+      candidate_neighbors: candidate_neighbors
+    } = ctx
 
-    unasked_subscriptions =
+    %SubpatternReference{standing_query_id: standing_query_id} = subpattern_reference
+    subpattern_state = fetch_subpattern_state(node_state, subpattern_reference)
+
+    candidates_to_subscribe_to =
       for {child_subpattern_id, {child_requirement, neighbor_ids}} <- candidate_neighbors,
           neighbor_id <- neighbor_ids,
-          not MapSet.member?(
-            subpattern_state.subscribed_neighbors,
-            {child_subpattern_id, neighbor_id}
-          ) do
-        {child_subpattern_id, child_requirement, neighbor_id}
+          node_subpattern = %NodeSubpattern{
+            node_id: neighbor_id,
+            subpattern_id: child_subpattern_id
+          },
+          not MapSet.member?(subpattern_state.subscribed_to, node_subpattern) do
+        {child_subpattern_id, child_requirement, node_subpattern}
       end
 
     messages =
-      Enum.map(unasked_subscriptions, fn {child_subpattern_id, child_requirement, neighbor_id} ->
+      Enum.map(candidates_to_subscribe_to, fn {_child_subpattern_id, child_requirement,
+                                               node_subpattern} ->
         required_half_edge =
           HalfEdge.pointing_back(
             child_requirement.direction,
@@ -263,50 +272,42 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
             node_state.node_id
           )
 
-        {neighbor_id,
-         {:subscribe_to_subpattern, standing_query_id, child_subpattern_id, node_state.node_id,
-          required_half_edge}}
+        {node_subpattern.node_id,
+         {:subscribe_to_subpattern, standing_query_id, node_subpattern.subpattern_id,
+          node_state.node_id, required_half_edge}}
       end)
 
     updated_subpattern_state =
-      Enum.reduce(unasked_subscriptions, subpattern_state, fn
-        {child_subpattern_id, _child_requirement, neighbor_id}, acc ->
+      Enum.reduce(candidates_to_subscribe_to, subpattern_state, fn
+        {child_subpattern_id, _child_requirement, node_subpattern}, acc ->
           acc
-          |> Map.update!(:subscribed_neighbors, fn subscribed_neighbors ->
-            MapSet.put(subscribed_neighbors, {child_subpattern_id, neighbor_id})
+          |> Map.update!(:subscribed_to, fn subscribed_to ->
+            MapSet.put(subscribed_to, node_subpattern)
           end)
-          |> SubpatternState.put_neighbor_answer(child_subpattern_id, neighbor_id, false)
+          # Record the subscription as a known-false answer until the neighbor
+          # replies. This preserves the invariant that silence never satisfies a
+          # requirement while keeping the answer in the per-child buckets.
+          |> SubpatternState.put_neighbor_answer(
+            child_subpattern_id,
+            {node_subpattern.node_id, false}
+          )
       end)
 
     updated_node_state =
-      put_subpattern_state(node_state, standing_query_id, subpattern_id, updated_subpattern_state)
+      put_subpattern_state(node_state, subpattern_reference, updated_subpattern_state)
 
     {updated_node_state, messages}
-  end
-
-  # A child requirement holds when at least one asked neighbor answered true.
-  # Subscriptions start in the false bucket, so a missing answer never satisfies
-  # a requirement.
-  defp every_child_requirement_satisfied?(subpattern, subpattern_state) do
-    Enum.all?(subpattern.child_requirements, fn child_requirement ->
-      SubpatternState.child_requirement_satisfied?(
-        subpattern_state,
-        child_requirement.child_subpattern_id
-      )
-    end)
   end
 
   # Prefixes the message list with a root match notification. The manager is the
   # only subscriber that receives `:standing_query_matched` instead of
   # `:subpattern_answer_changed`.
-  defp prepend_subscriber_notification(
-         messages,
-         :standing_query_manager,
-         standing_query_id,
-         _subpattern_id,
-         root_node_id,
-         true
-       ) do
+  defp prepend_subscriber_answer(messages, %{
+         subscriber_id: :standing_query_manager,
+         standing_query_id: standing_query_id,
+         root_node_id: root_node_id,
+         answer_for_subscriber: true
+       }) do
     [
       {:standing_query_manager, {:standing_query_matched, standing_query_id, root_node_id}}
       | messages
@@ -315,29 +316,26 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
 
   # Root retraction (true -> false) is not emitted in MVP; only last_answers_sent
   # resets so a subsequent false -> true transition can emit again.
-  defp prepend_subscriber_notification(
-         messages,
-         :standing_query_manager,
-         _standing_query_id,
-         _subpattern_id,
-         _root_node_id,
-         false
-       ) do
+  defp prepend_subscriber_answer(messages, %{
+         subscriber_id: :standing_query_manager,
+         answer_for_subscriber: false
+       }) do
     messages
   end
 
   # Prefixes the message list with a normal subscriber answer change.
-  defp prepend_subscriber_notification(
-         messages,
-         subscriber_id,
-         standing_query_id,
-         subpattern_id,
-         node_id,
-         answer_for_subscriber
-       ) do
+  defp prepend_subscriber_answer(messages, ctx) do
+    %{
+      subscriber_id: subscriber_id,
+      standing_query_id: standing_query_id,
+      subpattern_id: subpattern_id,
+      root_node_id: root_node_id,
+      answer_for_subscriber: answer_for_subscriber
+    } = ctx
+
     [
       {subscriber_id,
-       {:subpattern_answer_changed, standing_query_id, subpattern_id, node_id,
+       {:subpattern_answer_changed, standing_query_id, subpattern_id, root_node_id,
         answer_for_subscriber}}
       | messages
     ]
@@ -345,24 +343,20 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
 
   # Returns the stored state for this subpattern, or empty state if the node has
   # never participated in it.
-  defp fetch_subpattern_state(node_state, standing_query_id, subpattern_id) do
-    Map.get(
-      node_state.standing_query_states,
-      {standing_query_id, subpattern_id},
-      %SubpatternState{}
-    )
+  defp fetch_subpattern_state(node_state, %SubpatternReference{} = subpattern_reference) do
+    Map.get(node_state.standing_query_states, subpattern_reference, %SubpatternState{})
   end
 
   # Stores the updated state for this subpattern, creating the entry if needed.
-  defp put_subpattern_state(node_state, standing_query_id, subpattern_id, subpattern_state) do
+  defp put_subpattern_state(
+         node_state,
+         %SubpatternReference{} = subpattern_reference,
+         subpattern_state
+       ) do
     %{
       node_state
       | standing_query_states:
-          Map.put(
-            node_state.standing_query_states,
-            {standing_query_id, subpattern_id},
-            subpattern_state
-          )
+          Map.put(node_state.standing_query_states, subpattern_reference, subpattern_state)
     }
   end
 end

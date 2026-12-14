@@ -58,6 +58,8 @@ defmodule StreamingGraph.TelemetryTest do
 
   @doc false
   @spec handle_telemetry_event([atom()], map(), map(), pid()) :: :ok
+  # The :telemetry handler contract fixes this arity at 4.
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   def handle_telemetry_event(event_name, measurements, metadata, test_process) do
     send(test_process, {:telemetry_event, event_name, measurements, metadata})
     :ok

@@ -6,15 +6,13 @@ defmodule StreamingGraph.NodeState do
   so replaying a write operation never changes the resulting state.
   """
 
-  alias StreamingGraph.StandingQuery
+  alias StreamingGraph.SubpatternReference
   alias StreamingGraph.SubpatternState
 
   @type node_id :: <<_::128>>
   @type direction :: :outgoing | :incoming
   @type half_edge :: {direction(), edge_type :: String.t(), other_node_id :: node_id()}
-  @type standing_query_state_key ::
-          {StandingQuery.standing_query_id(), StandingQuery.subpattern_id()}
-  @type standing_query_states :: %{optional(standing_query_state_key()) => SubpatternState.t()}
+  @type standing_query_states :: %{optional(SubpatternReference.t()) => SubpatternState.t()}
 
   @type t :: %__MODULE__{
           node_id: node_id(),

@@ -31,6 +31,7 @@ defmodule StreamingGraph.Node do
   alias StreamingGraph.StandingQuery.Evaluator
   alias StreamingGraph.StandingQuery.Manager, as: StandingQueryManager
   alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
+  alias StreamingGraph.SubpatternReference
   alias StreamingGraph.SubpatternState
   alias StreamingGraph.Telemetry
   alias StreamingGraph.WriteOperations
@@ -230,8 +231,10 @@ defmodule StreamingGraph.Node do
     updated_node_state =
       update_subpattern_state(
         node_state,
-        standing_query.standing_query_id,
-        standing_query.root_subpattern_id,
+        %SubpatternReference{
+          standing_query_id: standing_query.standing_query_id,
+          subpattern_id: standing_query.root_subpattern_id
+        },
         fn subpattern_state ->
           %{
             subpattern_state
@@ -262,29 +265,25 @@ defmodule StreamingGraph.Node do
          subscriber_id: subscriber_id,
          required_half_edge: required_half_edge
        }) do
+    subpattern_reference = %SubpatternReference{
+      standing_query_id: standing_query_id,
+      subpattern_id: subpattern_id
+    }
+
     current_subpattern_state =
-      Map.get(
-        node_state.standing_query_states,
-        {standing_query_id, subpattern_id},
-        %SubpatternState{}
-      )
+      Map.get(node_state.standing_query_states, subpattern_reference, %SubpatternState{})
 
     if Map.fetch(current_subpattern_state.subscribers, subscriber_id) == {:ok, required_half_edge} do
       {node_state, []}
     else
       updated_node_state =
-        update_subpattern_state(
-          node_state,
-          standing_query_id,
-          subpattern_id,
-          fn subpattern_state ->
-            %{
-              subpattern_state
-              | subscribers:
-                  Map.put(subpattern_state.subscribers, subscriber_id, required_half_edge)
-            }
-          end
-        )
+        update_subpattern_state(node_state, subpattern_reference, fn subpattern_state ->
+          %{
+            subpattern_state
+            | subscribers:
+                Map.put(subpattern_state.subscribers, subscriber_id, required_half_edge)
+          }
+        end)
 
       evaluate_if_registered(updated_node_state, standing_query_id, subpattern_id)
     end
@@ -337,14 +336,15 @@ defmodule StreamingGraph.Node do
     updated_node_state =
       update_subpattern_state(
         node_state,
-        standing_query_id,
-        parent_subpattern_id,
+        %SubpatternReference{
+          standing_query_id: standing_query_id,
+          subpattern_id: parent_subpattern_id
+        },
         fn subpattern_state ->
           SubpatternState.put_neighbor_answer(
             subpattern_state,
             child_subpattern_id,
-            answering_node_id,
-            satisfied?
+            {answering_node_id, satisfied?}
           )
         end
       )
@@ -360,12 +360,16 @@ defmodule StreamingGraph.Node do
       node_state.standing_query_states
       |> Map.keys()
       |> Enum.sort()
-      |> Enum.reduce({node_state, []}, fn {standing_query_id, subpattern_id},
-                                          {current_state, message_batches} ->
-        {updated_state, subpattern_messages} =
-          evaluate_if_registered(current_state, standing_query_id, subpattern_id)
+      |> Enum.reduce({node_state, []}, fn
+        %SubpatternReference{
+          standing_query_id: standing_query_id,
+          subpattern_id: subpattern_id
+        },
+        {current_state, message_batches} ->
+          {updated_state, subpattern_messages} =
+            evaluate_if_registered(current_state, standing_query_id, subpattern_id)
 
-        {updated_state, [subpattern_messages | message_batches]}
+          {updated_state, [subpattern_messages | message_batches]}
       end)
 
     {evaluated_state, reversed_message_batches |> Enum.reverse() |> List.flatten()}
@@ -412,18 +416,19 @@ defmodule StreamingGraph.Node do
   # Reads, updates, and stores one subpattern entry, creating it on first use.
   @spec update_subpattern_state(
           NodeState.t(),
-          StandingQuery.standing_query_id(),
-          StandingQuery.subpattern_id(),
+          SubpatternReference.t(),
           (SubpatternState.t() -> SubpatternState.t())
         ) :: NodeState.t()
-  defp update_subpattern_state(node_state, standing_query_id, subpattern_id, updater) do
-    key = {standing_query_id, subpattern_id}
-    current_state = Map.get(node_state.standing_query_states, key, %SubpatternState{})
+  defp update_subpattern_state(node_state, %SubpatternReference{} = subpattern_reference, updater) do
+    current_state =
+      Map.get(node_state.standing_query_states, subpattern_reference, %SubpatternState{})
+
     updated_state = updater.(current_state)
 
     %{
       node_state
-      | standing_query_states: Map.put(node_state.standing_query_states, key, updated_state)
+      | standing_query_states:
+          Map.put(node_state.standing_query_states, subpattern_reference, updated_state)
     }
   end
 end

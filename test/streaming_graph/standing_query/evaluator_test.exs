@@ -4,11 +4,13 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeState
+  alias StreamingGraph.NodeSubpattern
   alias StreamingGraph.StandingQuery
   alias StreamingGraph.StandingQuery.ChildSubpatternRequirement
   alias StreamingGraph.StandingQuery.Evaluator
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Subpattern
+  alias StreamingGraph.SubpatternReference
   alias StreamingGraph.SubpatternState
 
   describe "evaluate_subpattern/3 local predicates" do
@@ -29,9 +31,10 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
         properties: %{"type" => "SEND", "object" => "/tmp/secret.txt"},
         labels: MapSet.new(["EndpointEvent"]),
         standing_query_states: %{
-          {"local-check", "root"} => %SubpatternState{
-            subscribers: %{:standing_query_manager => nil}
-          }
+          %SubpatternReference{standing_query_id: "local-check", subpattern_id: "root"} =>
+            %SubpatternState{
+              subscribers: %{:standing_query_manager => nil}
+            }
         }
       }
 
@@ -42,7 +45,9 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
                {:standing_query_manager, {:standing_query_matched, "local-check", node_id}}
              ]
 
-      assert updated_node.standing_query_states[{"local-check", "root"}].last_answers_sent == %{
+      assert updated_node.standing_query_states[
+               %SubpatternReference{standing_query_id: "local-check", subpattern_id: "root"}
+             ].last_answers_sent == %{
                :standing_query_manager => true
              }
     end
@@ -65,9 +70,10 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
         properties: %{"type" => "SEND", "object" => "/tmp/secret.txt"},
         labels: MapSet.new(["EndpointEvent"]),
         standing_query_states: %{
-          {"local-fail", "root"} => %SubpatternState{
-            subscribers: %{:standing_query_manager => nil}
-          }
+          %SubpatternReference{standing_query_id: "local-fail", subpattern_id: "root"} =>
+            %SubpatternState{
+              subscribers: %{:standing_query_manager => nil}
+            }
         }
       }
 
@@ -104,7 +110,12 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
       assert messages == []
 
-      assert updated_node.standing_query_states[{"exfiltration", "delete_event"}].subscribed_neighbors ==
+      assert updated_node.standing_query_states[
+               %SubpatternReference{
+                 standing_query_id: "exfiltration",
+                 subpattern_id: "delete_event"
+               }
+             ].subscribed_to ==
                MapSet.new()
     end
 
@@ -116,10 +127,11 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
         node_id: delete_id,
         properties: %{"type" => "READ"},
         standing_query_states: %{
-          {"exfiltration", "delete_event"} => %SubpatternState{
-            subscribers: %{parent_id => nil},
-            last_answers_sent: %{parent_id => true}
-          }
+          %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "delete_event"} =>
+            %SubpatternState{
+              subscribers: %{parent_id => nil},
+              last_answers_sent: %{parent_id => true}
+            }
         }
       }
 
@@ -131,7 +143,12 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
                 {:subpattern_answer_changed, "exfiltration", "delete_event", delete_id, false}}
              ]
 
-      assert updated_node.standing_query_states[{"exfiltration", "delete_event"}].last_answers_sent ==
+      assert updated_node.standing_query_states[
+               %SubpatternReference{
+                 standing_query_id: "exfiltration",
+                 subpattern_id: "delete_event"
+               }
+             ].last_answers_sent ==
                %{parent_id => false}
     end
   end
@@ -162,7 +179,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
   end
 
   describe "evaluate_subpattern/3 child requirements and subscriptions" do
-    test "subscribes to unasked candidate neighbors with reciprocal half-edge and does not duplicate" do
+    test "subscribes to candidate neighbors with reciprocal half-edge and does not duplicate" do
       file_id = NodeId.from_values(["eval-file"])
       write_id = NodeId.from_values(["eval-write"])
       unrelated_out_id = NodeId.from_values(["eval-unrelated-out"])
@@ -179,9 +196,10 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
             {:incoming, "NEXT", unrelated_type_id}
           ]),
         standing_query_states: %{
-          {"exfiltration", "file"} => %SubpatternState{
-            subscribers: %{:standing_query_manager => nil}
-          }
+          %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "file"} =>
+            %SubpatternState{
+              subscribers: %{:standing_query_manager => nil}
+            }
         }
       }
 
@@ -203,13 +221,16 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
                    expected_reciprocal}}
                ])
 
-      subpattern_state = after_first.standing_query_states[{"exfiltration", "file"}]
+      subpattern_state =
+        after_first.standing_query_states[
+          %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "file"}
+        ]
 
-      assert subpattern_state.subscribed_neighbors ==
+      assert subpattern_state.subscribed_to ==
                MapSet.new([
-                 {"write_event", write_id},
-                 {"read_event", write_id},
-                 {"delete_event", write_id}
+                 %NodeSubpattern{subpattern_id: "write_event", node_id: write_id},
+                 %NodeSubpattern{subpattern_id: "read_event", node_id: write_id},
+                 %NodeSubpattern{subpattern_id: "delete_event", node_id: write_id}
                ])
 
       # Re-evaluating without new neighbors emits no duplicate subscriptions.
@@ -248,11 +269,11 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
       subpattern_state = %SubpatternState{
         subscribers: %{:standing_query_manager => nil},
-        subscribed_neighbors:
+        subscribed_to:
           MapSet.new(
             for child_subpattern_id <- ["write_event", "read_event", "delete_event"],
                 neighbor_id <- [write_id, read_id, delete_id] do
-              {child_subpattern_id, neighbor_id}
+              %NodeSubpattern{node_id: neighbor_id, subpattern_id: child_subpattern_id}
             end
           ),
         neighbors_by_answer: %{
@@ -279,7 +300,10 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
             {:incoming, "EVENT", read_id},
             {:incoming, "EVENT", delete_id}
           ]),
-        standing_query_states: %{{"exfiltration", "file"} => subpattern_state}
+        standing_query_states: %{
+          %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "file"} =>
+            subpattern_state
+        }
       }
 
       {not_yet_node, not_yet_messages} =
@@ -289,14 +313,20 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
       file_state =
         SubpatternState.put_neighbor_answer(
-          not_yet_node.standing_query_states[{"exfiltration", "file"}],
+          not_yet_node.standing_query_states[
+            %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "file"}
+          ],
           "delete_event",
-          delete_id,
-          true
+          {delete_id, true}
         )
 
       ready_node =
-        put_in(not_yet_node.standing_query_states[{"exfiltration", "file"}], file_state)
+        put_in(
+          not_yet_node.standing_query_states[
+            %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "file"}
+          ],
+          file_state
+        )
 
       {_matched_node, matched_messages} =
         Evaluator.evaluate_subpattern(ready_node, standing_query, "file")
@@ -307,7 +337,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
     end
   end
 
-  describe "notify_subscribers_if_changed/3 half-edge gating and change-only delivery" do
+  describe "build_notification_messages/3 half-edge gating and change-only delivery" do
     test "gates node subscriber notification on reciprocal half-edge and emits only on change" do
       child_id = NodeId.from_values(["eval-child"])
       parent_id = NodeId.from_values(["eval-parent"])
@@ -316,17 +346,18 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       node_without_half_edge = %NodeState{
         node_id: child_id,
         standing_query_states: %{
-          {"exfiltration", "write_event"} => %SubpatternState{
-            subscribers: %{parent_id => required_half_edge}
-          }
+          %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "write_event"} =>
+            %SubpatternState{
+              subscribers: %{parent_id => required_half_edge}
+            }
         }
       }
 
       # Matches locally, but missing reciprocal half-edge -> answer stays false (nothing sent).
       {after_missing, messages_missing} =
-        Evaluator.notify_subscribers_if_changed(
+        Evaluator.build_notification_messages(
           node_without_half_edge,
-          %{standing_query_id: "exfiltration", subpattern_id: "write_event"},
+          %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "write_event"},
           true
         )
 
@@ -336,9 +367,9 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       node_with_half_edge = %{after_missing | half_edges: MapSet.new([required_half_edge])}
 
       {after_held, messages_held} =
-        Evaluator.notify_subscribers_if_changed(
+        Evaluator.build_notification_messages(
           node_with_half_edge,
-          %{standing_query_id: "exfiltration", subpattern_id: "write_event"},
+          %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "write_event"},
           true
         )
 
@@ -349,9 +380,9 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
       # Re-notifying with true emits nothing.
       {after_repeat, messages_repeat} =
-        Evaluator.notify_subscribers_if_changed(
+        Evaluator.build_notification_messages(
           after_held,
-          %{standing_query_id: "exfiltration", subpattern_id: "write_event"},
+          %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "write_event"},
           true
         )
 
@@ -359,9 +390,9 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
       # Transition true -> false notifies subscriber, then false -> true notifies again.
       {after_retract, messages_retract} =
-        Evaluator.notify_subscribers_if_changed(
+        Evaluator.build_notification_messages(
           after_repeat,
-          %{standing_query_id: "exfiltration", subpattern_id: "write_event"},
+          %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "write_event"},
           false
         )
 
@@ -371,9 +402,9 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
              ]
 
       {_after_re_match, messages_re_match} =
-        Evaluator.notify_subscribers_if_changed(
+        Evaluator.build_notification_messages(
           after_retract,
-          %{standing_query_id: "exfiltration", subpattern_id: "write_event"},
+          %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "write_event"},
           true
         )
 
@@ -389,16 +420,17 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
       node_state = %NodeState{
         node_id: root_id,
         standing_query_states: %{
-          {"q1", "root"} => %SubpatternState{
-            subscribers: %{:standing_query_manager => nil}
-          }
+          %SubpatternReference{standing_query_id: "q1", subpattern_id: "root"} =>
+            %SubpatternState{
+              subscribers: %{:standing_query_manager => nil}
+            }
         }
       }
 
       {after_first_true, first_messages} =
-        Evaluator.notify_subscribers_if_changed(
+        Evaluator.build_notification_messages(
           node_state,
-          %{standing_query_id: "q1", subpattern_id: "root"},
+          %SubpatternReference{standing_query_id: "q1", subpattern_id: "root"},
           true
         )
 
@@ -407,27 +439,27 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
              ]
 
       {after_second_true, second_messages} =
-        Evaluator.notify_subscribers_if_changed(
+        Evaluator.build_notification_messages(
           after_first_true,
-          %{standing_query_id: "q1", subpattern_id: "root"},
+          %SubpatternReference{standing_query_id: "q1", subpattern_id: "root"},
           true
         )
 
       assert second_messages == []
 
       {after_false, false_messages} =
-        Evaluator.notify_subscribers_if_changed(
+        Evaluator.build_notification_messages(
           after_second_true,
-          %{standing_query_id: "q1", subpattern_id: "root"},
+          %SubpatternReference{standing_query_id: "q1", subpattern_id: "root"},
           false
         )
 
       assert false_messages == []
 
       {_after_re_true, re_true_messages} =
-        Evaluator.notify_subscribers_if_changed(
+        Evaluator.build_notification_messages(
           after_false,
-          %{standing_query_id: "q1", subpattern_id: "root"},
+          %SubpatternReference{standing_query_id: "q1", subpattern_id: "root"},
           true
         )
 
@@ -447,7 +479,7 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
             ) do
         subpattern_state =
           Enum.reduce(answers, %SubpatternState{}, fn {neighbor_id, satisfied?}, acc ->
-            SubpatternState.put_neighbor_answer(acc, "write_event", neighbor_id, satisfied?)
+            SubpatternState.put_neighbor_answer(acc, "write_event", {neighbor_id, satisfied?})
           end)
 
         %{true => satisfied_ids, false => unsatisfied_ids} =
@@ -491,7 +523,11 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
         subpattern_state = %SubpatternState{
           subscribers: %{:standing_query_manager => nil},
-          subscribed_neighbors: MapSet.new([{"left", left_id}, {"right", right_id}]),
+          subscribed_to:
+            MapSet.new([
+              %NodeSubpattern{node_id: left_id, subpattern_id: "left"},
+              %NodeSubpattern{node_id: right_id, subpattern_id: "right"}
+            ]),
           neighbors_by_answer: %{
             "left" => %{true => MapSet.new(), false => MapSet.new()},
             "right" => %{true => MapSet.new(), false => MapSet.new()}
@@ -500,8 +536,8 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
 
         subpattern_state =
           subpattern_state
-          |> SubpatternState.put_neighbor_answer("left", left_id, left_satisfied?)
-          |> SubpatternState.put_neighbor_answer("right", right_id, right_satisfied?)
+          |> SubpatternState.put_neighbor_answer("left", {left_id, left_satisfied?})
+          |> SubpatternState.put_neighbor_answer("right", {right_id, right_satisfied?})
 
         node_state = %NodeState{
           node_id: root_id,
@@ -510,7 +546,10 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
               {:incoming, "LEFT", left_id},
               {:incoming, "RIGHT", right_id}
             ]),
-          standing_query_states: %{{query_id, "root"} => subpattern_state}
+          standing_query_states: %{
+            %SubpatternReference{standing_query_id: query_id, subpattern_id: "root"} =>
+              subpattern_state
+          }
         }
 
         expected_match? = left_satisfied? and right_satisfied?
@@ -518,7 +557,13 @@ defmodule StreamingGraph.StandingQuery.EvaluatorTest do
         {_updated_node, messages} =
           Evaluator.evaluate_subpattern(node_state, two_child_query(query_id), "root")
 
-        assert messages != [] == expected_match?
+        match_messages =
+          Enum.filter(messages, fn
+            {_dest, {:standing_query_matched, ^query_id, ^root_id}} -> true
+            _ -> false
+          end)
+
+        assert match_messages != [] == expected_match?
       end
     end
   end

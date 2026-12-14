@@ -4,6 +4,7 @@ defmodule StreamingGraph.WriteOperationsPropertyTest do
 
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeState
+  alias StreamingGraph.SubpatternReference
   alias StreamingGraph.Testing.NodeIdGenerators
   alias StreamingGraph.WriteOperations
 
@@ -71,7 +72,10 @@ defmodule StreamingGraph.WriteOperationsPropertyTest do
       properties: %{"alpha" => 1},
       labels: MapSet.new(["Process"]),
       half_edges: MapSet.new([existing_half_edge]),
-      standing_query_states: %{{"query-1", "root"} => :placeholder_state}
+      standing_query_states: %{
+        %SubpatternReference{standing_query_id: "query-1", subpattern_id: "root"} =>
+          :placeholder_state
+      }
     }
 
     assert {:changed, updated} =
