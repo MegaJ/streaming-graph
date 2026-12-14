@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-14T01:18:49Z",
+  "description": "Promote the half-edge representation from a positional tuple to a named struct used by application code. Follow-up to PR #56 (review comment 4902876852), where the oracle gained a test-only `StreamingGraph.Testing.HalfEdge`; that duplication should not survive.\n\n## Scope\n- New `lib/streaming_graph/half_edge.ex` with `StreamingGraph.HalfEdge` (`direction`, `edge_type`, `neighbor_id`), `@enforce_keys`, and `reciprocal/2`.\n- `NodeState.half_edges` stores the struct; `WriteOperations.apply_write_operation/2` matches `%HalfEdge{}` in its head with field guards.\n- `NodeRouter.create_edge/3` keeps its 3-arg API but sends struct payloads; `SubpatternState.required_half_edge` becomes `HalfEdge.t() | nil`.\n- `BatchMatcher` drops the test-support struct and tuple normalization, aliases the app struct, and uses `HalfEdge.reciprocal/2`.\n- Delete `test/support/half_edge.ex`; move coverage to `test/streaming_graph/half_edge_test.exs`.\n- Migrate tuple literals in node_state, node_router, node, node_standing_query_messages, write_operations_property, half_edge_integration, m3_acceptance, and batch_matcher tests.\n- Update `docs/ARCHITECTURE.md` sections 3, 6, 6.1, 8.3, 8.4, and 13.\n\n## Decisions\n- Keep neighbor-relative fields; no `%Edge{source, target}` wrapper.\n- One canonical representation; no tuple compatibility layer on the wire.\n- `create_edge/3` stays `(source_id, edge_type, target_id)` so callers do not decide direction.\n\n## Acceptance\n- No half-edge tuples remain in `lib/` or tests.\n- `mix ci` green; property and idempotence tests keep their intent.\n- GitHub issue links this ticket.\n\n```mermaid\nflowchart LR\n  A[HalfEdge struct] --\u003e B[NodeState + WriteOperations]\n  A --\u003e C[NodeRouter + SubpatternState]\n  B --\u003e D[BatchMatcher + tests]\n  C --\u003e D\n  D --\u003e E[docs + mix ci]\n```",
+  "id": "sg-gvb",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Model half edges as a StreamingGraph.HalfEdge struct",
+  "type": "task",
+  "updated_at": "2026-12-14T01:18:49Z"
+}
