@@ -7,14 +7,15 @@ defmodule StreamingGraph.NodeRouter do
   `{:error, {:already_started, pid}}`.
   """
 
+  alias StreamingGraph.HalfEdge
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeState
   alias StreamingGraph.NodeSupervisor
 
-  @doc "Sends one protocol message to a node, starting it if needed."
+  @doc "Sends one protocol message to a canonical node id, starting the node if needed."
   @spec send_to_node(NodeState.node_id(), term()) :: :ok
-  def send_to_node(node_id, message) do
+  def send_to_node(node_id, message) when is_binary(node_id) and byte_size(node_id) == 16 do
     node_pid = ensure_node_started(node_id)
     :ok = InFlightCounter.increment()
     GenServer.cast(node_pid, message)
@@ -22,7 +23,7 @@ defmodule StreamingGraph.NodeRouter do
 
   @doc "Returns a node's snapshot, starting the node if needed."
   @spec get_node_snapshot(NodeState.node_id()) :: NodeState.t()
-  def get_node_snapshot(node_id) do
+  def get_node_snapshot(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
     node_pid = ensure_node_started(node_id)
     GenServer.call(node_pid, :get_node_snapshot)
   end
@@ -36,8 +37,14 @@ defmodule StreamingGraph.NodeRouter do
   """
   @spec create_edge(NodeState.node_id(), String.t(), NodeState.node_id()) :: :ok
   def create_edge(source_id, edge_type, target_id) when is_binary(edge_type) do
-    :ok = send_to_node(source_id, {:add_half_edge, {:outgoing, edge_type, target_id}})
-    :ok = send_to_node(target_id, {:add_half_edge, {:incoming, edge_type, source_id}})
+    forward_half_edge = {:outgoing, edge_type, target_id}
+    :ok = send_to_node(source_id, {:add_half_edge, forward_half_edge})
+
+    :ok =
+      send_to_node(
+        target_id,
+        {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
+      )
   end
 
   @doc """
@@ -53,6 +60,8 @@ defmodule StreamingGraph.NodeRouter do
     :ok = GenServer.call(node_pid, {:apply_write_operations, operations})
   end
 
+  # Returns the registered pid for a node, or starts the node when no process is
+  # registered yet.
   defp ensure_node_started(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
     case GenServer.whereis(NodeRegistry.via_tuple(node_id)) do
       nil -> start_node(node_id)
@@ -60,6 +69,8 @@ defmodule StreamingGraph.NodeRouter do
     end
   end
 
+  # Starts a node under the supervisor and resolves the race where a concurrent
+  # caller already started the same node.
   defp start_node(node_id) do
     case NodeSupervisor.start_node(node_id) do
       {:ok, node_pid} -> node_pid

@@ -23,6 +23,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 ### 1.2 Naming and style
 
 - **Spell out every name.** No abbreviations in variable, function, module, or message names. Write `standing_query`, `subpattern`, `neighbor_id`, `node_state`, never `sq`, `sub`, `nbr`, `ns`.
+- Every private function (`defp`) starts with a `#` comment that explains what it does and why, in the style of John Ousterhout's deep-module comments. `@doc` is not used on private functions, so the comment must carry the explanation.
 - Message tags are fully descriptive atoms, e.g. `:subpattern_answer_changed`.
 - Edge types, labels, and property keys are **strings**, never atoms, because they come from user input (atoms are never garbage collected).
 - Pure functions return `{new_state, outgoing_messages}`; processes do the sending. Keep logic out of `handle_*` callbacks.
@@ -145,7 +146,7 @@ defmodule StreamingGraph.NodeState do
     properties: %{},                 # %{String.t() => value}
     labels: MapSet.new(),            # MapSet of String.t()
     half_edges: MapSet.new(),        # MapSet of half_edge()
-    standing_query_states: %{}       # %{{standing_query_id, subpattern_id} => SubpatternState}
+    standing_query_states: %{}       # %{SubpatternReference.t() => SubpatternState}
   ]
 end
 ```
@@ -245,14 +246,20 @@ file
 ### 8.3 Per-node standing-query state
 
 ```elixir
+# Key of NodeState.standing_query_states.
+%SubpatternReference{standing_query_id: standing_query_id, subpattern_id: subpattern_id}
+
+# Key of SubpatternState.subscribed_to and SubpatternState.answers_received.
+%NodeSubpattern{node_id: node_id, subpattern_id: subpattern_id}
+
 defmodule StreamingGraph.SubpatternState do
   defstruct [
     # who asked this node about this subpattern -> half-edge this node must hold back to them (nil = none required)
     subscribers: %{},
-    # {child_subpattern_id, neighbor_id} pairs this node has already asked
-    subscribed_neighbors: MapSet.new(),
-    # latest answers received: %{{child_subpattern_id, neighbor_id} => boolean}
-    neighbor_answers: %{},
+    # %NodeSubpattern{} entries this node has already asked
+    subscribed_to: MapSet.new(),
+    # latest answers received: %{%NodeSubpattern{} => boolean}
+    answers_received: %{},
     # last answer this node sent to each subscriber: %{subscriber_id => boolean}
     last_answers_sent: %{}
   ]
@@ -289,56 +296,57 @@ This is the core. It is a pure function: it takes node state and returns new nod
 def evaluate_subpattern(node_state, standing_query, subpattern_id) do
   subpattern = Map.fetch!(standing_query.subpatterns, subpattern_id)
 
+  subpattern_reference = %SubpatternReference{
+    standing_query_id: standing_query.standing_query_id,
+    subpattern_id: subpattern_id
+  }
+
   # (1) Do this node's own properties and labels satisfy the subpattern?
-  local_predicates_hold? =
-    Enum.all?(subpattern.local_predicates, fn predicate ->
-      predicate_holds?(node_state, predicate)
-    end)
+  if local_predicates_hold?(node_state, subpattern) do
+    evaluate_locally_matching_subpatterns(node_state, %{
+      subpattern_reference: subpattern_reference,
+      subpattern: subpattern
+    })
+  else
+    # Local predicates do not hold, so children cannot satisfy this subpattern.
+    # Still build notifications so a previous `true` answer can retract.
+    build_notification_messages(node_state, subpattern_reference, false)
+  end
+end
+
+defp evaluate_locally_matching_subpatterns(node_state, ctx) do
+  %{subpattern_reference: subpattern_reference, subpattern: subpattern} = ctx
 
   # (2) Which neighbors could satisfy each child requirement?
-  candidate_neighbors =
-    for child_requirement <- subpattern.child_requirements,
-        neighbor_id <-
-          neighbor_ids(node_state, child_requirement.direction, child_requirement.edge_type) do
-      {child_requirement, neighbor_id}
-    end
+  candidate_neighbors = candidate_neighbors(node_state, subpattern)
 
-  # (3) Ask every candidate neighbor we have not asked yet.
+  # (3) Build subscription messages for candidate neighbors not asked before.
   {node_state, subscription_messages} =
-    subscribe_to_unasked_neighbors(
-      node_state, standing_query.standing_query_id, subpattern_id, candidate_neighbors
-    )
+    build_subscription_messages(node_state, %{
+      subpattern_reference: subpattern_reference,
+      candidate_neighbors: candidate_neighbors
+    })
 
-  # (4) Does every child requirement have at least one neighbor that answered yes?
-  every_child_requirement_satisfied? =
-    Enum.all?(subpattern.child_requirements, fn child_requirement ->
-      Enum.any?(candidate_neighbors, fn {candidate_requirement, neighbor_id} ->
-        candidate_requirement == child_requirement and
-          neighbor_answered_yes?(
-            node_state, standing_query.standing_query_id,
-            child_requirement.child_subpattern_id, neighbor_id
-          )
-      end)
-    end)
+  # (4) Does every child requirement have a candidate whose latest answer is true?
+  child_requirements_satisfied? =
+    child_requirements_satisfied?(node_state, subpattern_reference, candidate_neighbors)
 
-  # (5) Combine.
-  subpattern_matches? = local_predicates_hold? and every_child_requirement_satisfied?
-
-  # (6) Tell subscribers, but only if their answer changed.
+  # (5,6) Build answer-change messages for subscribers whose gated answer changed.
   {node_state, notification_messages} =
-    notify_subscribers_if_changed(
-      node_state, standing_query.standing_query_id, subpattern_id, subpattern_matches?
-    )
+    build_notification_messages(node_state, subpattern_reference, child_requirements_satisfied?)
 
   {node_state, subscription_messages ++ notification_messages}
 end
 ```
 
-`notify_subscribers_if_changed/4`:
+`build_notification_messages/3`:
 
 ```elixir
-def notify_subscribers_if_changed(node_state, standing_query_id, subpattern_id, subpattern_matches?) do
-  subpattern_state = fetch_subpattern_state(node_state, standing_query_id, subpattern_id)
+def build_notification_messages(node_state, subpattern_reference, subpattern_matches?) do
+  %SubpatternReference{standing_query_id: standing_query_id, subpattern_id: subpattern_id} =
+    subpattern_reference
+
+  subpattern_state = fetch_subpattern_state(node_state, subpattern_reference)
 
   {updated_answers_sent, messages} =
     Enum.reduce(
@@ -353,12 +361,16 @@ def notify_subscribers_if_changed(node_state, standing_query_id, subpattern_id, 
         if answer_for_subscriber == previously_sent_answer do
           {answers_sent, messages}
         else
-          message =
-            {subscriber_id,
-             {:subpattern_answer_changed, standing_query_id, subpattern_id,
-              node_state.node_id, answer_for_subscriber}}
+          updated_messages =
+            prepend_subscriber_answer(messages, %{
+              subscriber_id: subscriber_id,
+              standing_query_id: standing_query_id,
+              subpattern_id: subpattern_id,
+              root_node_id: node_state.node_id,
+              answer_for_subscriber: answer_for_subscriber
+            })
 
-          {Map.put(answers_sent, subscriber_id, answer_for_subscriber), [message | messages]}
+          {Map.put(answers_sent, subscriber_id, answer_for_subscriber), updated_messages}
         end
       end
     )
@@ -378,7 +390,7 @@ Notes for implementers:
 
 A node re-evaluates **only when its inputs changed**:
 
-1. After any write operation returned `:changed`: for every `{standing_query_id, subpattern_id}` the node participates in.
+1. After any write operation returned `:changed`: for every `%SubpatternReference{}` the node participates in.
 2. After storing an incoming `:subpattern_answer_changed`: for the parent subpattern.
 3. After recording a new subscriber from `:subscribe_to_subpattern`: for that subpattern.
 4. On `:register_standing_query` and on node start: for the root subpattern.
@@ -629,7 +641,7 @@ lib/streaming_graph/node_router.ex
 lib/streaming_graph/write_operations.ex        apply_write_operation/2
 lib/streaming_graph/standing_query.ex          structs
 lib/streaming_graph/standing_query/compiler.ex
-lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, notify_subscribers_if_changed/4
+lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, build_notification_messages/3
 lib/streaming_graph/standing_query/manager.ex
 lib/streaming_graph/standing_query/registry.ex
 lib/streaming_graph/cypher/lexical.ex          shared combinators (fallback parser only)

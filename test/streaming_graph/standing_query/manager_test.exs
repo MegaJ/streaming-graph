@@ -1,15 +1,28 @@
 defmodule StreamingGraph.StandingQuery.ManagerTest do
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
+  alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
+  alias StreamingGraph.StandingQuery
   alias StreamingGraph.StandingQuery.Manager
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Registry
+  alias StreamingGraph.StandingQuery.Subpattern
+  alias StreamingGraph.SubpatternReference
   alias StreamingGraph.Testing
 
   setup do
     Registry.clear()
+    Manager.clear()
+
+    on_exit(fn ->
+      Registry.clear()
+      Manager.clear()
+    end)
+
     :ok
   end
 
@@ -23,8 +36,132 @@ defmodule StreamingGraph.StandingQuery.ManagerTest do
     assert {:ok, standing_query} == Registry.get("exfiltration")
 
     Testing.wait_for_quiescence()
-    # Broadcast delivery is observable as quiesced traffic; message handling is
-    # implemented in slice B. The node must remain alive.
-    assert %{node_id: ^node_id} = NodeRouter.get_node_snapshot(node_id)
+    snapshot = NodeRouter.get_node_snapshot(node_id)
+    assert %{node_id: ^node_id} = snapshot
+
+    assert Map.has_key?(snapshot.standing_query_states, %SubpatternReference{
+             standing_query_id: "exfiltration",
+             subpattern_id: "file"
+           })
+  end
+
+  test "notify_match invokes on_match callback and records matches" do
+    test_pid = self()
+    root_id = NodeId.from_values(["m4-manager-match", System.unique_integer([:positive])])
+    standing_query = Patterns.exfiltration()
+
+    assert {:ok, "exfiltration"} ==
+             Manager.register(standing_query,
+               on_match: fn match -> send(test_pid, {:matched, match}) end
+             )
+
+    :ok = Manager.notify_match("exfiltration", root_id)
+    assert_receive {:matched, %{"fileId" => ^root_id}}, 1_000
+    assert :ok = Testing.wait_for_quiescence()
+
+    assert Manager.matches("exfiltration") == [%{"fileId" => root_id}]
+    assert Manager.matched_node_ids("exfiltration") == MapSet.new([root_id])
+    assert 0 == InFlightCounter.read()
+  end
+
+  test "notify_match records multiple false -> true emissions for the same root" do
+    test_pid = self()
+    root_id = NodeId.from_values(["m4-manager-reemit", System.unique_integer([:positive])])
+
+    standing_query = %StandingQuery{
+      standing_query_id: "reemit-test",
+      name: "reemit-test",
+      root_subpattern_id: "root",
+      result_name: "rootId",
+      subpatterns: %{
+        "root" => %Subpattern{
+          subpattern_id: "root",
+          local_predicates: [{:has_label, "ReemitTarget"}],
+          child_requirements: []
+        }
+      },
+      parent_subpattern_ids: %{}
+    }
+
+    assert {:ok, "reemit-test"} ==
+             Manager.register(standing_query,
+               on_match: fn match -> send(test_pid, {:matched, match}) end
+             )
+
+    :ok = Manager.notify_match("reemit-test", root_id)
+    :ok = Manager.notify_match("reemit-test", root_id)
+    assert_receive {:matched, %{"rootId" => ^root_id}}, 1_000
+    assert_receive {:matched, %{"rootId" => ^root_id}}, 1_000
+    assert :ok = Testing.wait_for_quiescence()
+
+    assert Manager.matches("reemit-test") == [
+             %{"rootId" => root_id},
+             %{"rootId" => root_id}
+           ]
+
+    assert Manager.matched_node_ids("reemit-test") == MapSet.new([root_id])
+  end
+
+  test "matched_node_ids stays in sync with recorded match rows" do
+    first_root_id = NodeId.from_values(["m4-manager-sync-a", System.unique_integer([:positive])])
+    second_root_id = NodeId.from_values(["m4-manager-sync-b", System.unique_integer([:positive])])
+
+    assert {:ok, "exfiltration"} == Manager.register(Patterns.exfiltration())
+
+    :ok = Manager.notify_match("exfiltration", first_root_id)
+    :ok = Manager.notify_match("exfiltration", second_root_id)
+    :ok = Manager.notify_match("exfiltration", first_root_id)
+    assert :ok = Testing.wait_for_quiescence()
+
+    match_rows = Manager.matches("exfiltration")
+
+    assert match_rows == [
+             %{"fileId" => first_root_id},
+             %{"fileId" => second_root_id},
+             %{"fileId" => first_root_id}
+           ]
+
+    assert Manager.matched_node_ids("exfiltration") ==
+             MapSet.new([first_root_id, second_root_id])
+
+    :ok = Manager.clear()
+    assert Manager.matches("exfiltration") == []
+    assert Manager.matched_node_ids("exfiltration") == MapSet.new()
+  end
+
+  test "register rejects non-1-arity on_match and supports default nil callback" do
+    standing_query = Patterns.exfiltration()
+
+    assert_raise ArgumentError, fn ->
+      Manager.register(standing_query, on_match: :not_a_function)
+    end
+
+    root_id = NodeId.from_values(["m4-manager-nil-cb", System.unique_integer([:positive])])
+    assert {:ok, "exfiltration"} == Manager.register(standing_query)
+    :ok = Manager.notify_match("exfiltration", root_id)
+    assert :ok = Testing.wait_for_quiescence()
+    assert Manager.matches("exfiltration") == [%{"fileId" => root_id}]
+  end
+
+  test "notify_match handles unknown standing queries and callback errors safely" do
+    root_id = NodeId.from_values(["m4-manager-error", System.unique_integer([:positive])])
+    standing_query = Patterns.exfiltration()
+
+    assert {:ok, "exfiltration"} ==
+             Manager.register(standing_query,
+               on_match: fn _match -> raise "boom" end
+             )
+
+    log =
+      capture_log(fn ->
+        :ok = Manager.notify_match("exfiltration", root_id)
+        :ok = Manager.notify_match("missing-query", root_id)
+        assert :ok = Testing.wait_for_quiescence()
+      end)
+
+    assert log =~ "callback failed"
+    assert log =~ "unknown standing query"
+    assert 0 == InFlightCounter.read()
+    assert Manager.matched_node_ids("exfiltration") == MapSet.new([root_id])
   end
 end
