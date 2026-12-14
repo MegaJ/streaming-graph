@@ -48,39 +48,29 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
       subpattern_id: subpattern_id
     }
 
-    {node_state, subscription_messages, child_requirements_satisfied?} =
-      if local_predicates_hold?(node_state, subpattern) do
-        subscribe_and_check_child_requirements(node_state, %{
-          subpattern_reference: subpattern_reference,
-          subpattern: subpattern
-        })
-      else
-        # Local predicates are false: asking children cannot make this
-        # subpattern match, so skip candidate lookup and subscriptions. Only a
-        # previous `true` answer may need to be retracted below.
-        {node_state, [], false}
-      end
-
-    {node_state, notification_messages} =
-      notify_subscribers_if_changed(
-        node_state,
-        subpattern_reference,
-        child_requirements_satisfied?
-      )
-
-    {node_state, subscription_messages ++ notification_messages}
+    if local_predicates_hold?(node_state, subpattern) do
+      evaluate_when_local_predicates_hold(node_state, %{
+        subpattern_reference: subpattern_reference,
+        subpattern: subpattern
+      })
+    else
+      evaluate_when_local_predicates_fail(node_state, subpattern_reference)
+    end
   end
 
   @doc """
-  Notifies subscribers of the subpattern named by `subpattern_reference` whose
-  gated answer changed from the last answer sent.
+  Builds outgoing notification messages for subscribers whose gated answer changed
+  since the last answer sent.
+
+  Returns the updated `NodeState` with `last_answers_sent` refreshed for this
+  subpattern. It does not send messages; callers dispatch the returned messages.
   """
-  @spec notify_subscribers_if_changed(
+  @spec build_notification_messages(
           NodeState.t(),
           SubpatternReference.t(),
           boolean()
         ) :: {NodeState.t(), [outgoing_message()]}
-  def notify_subscribers_if_changed(
+  def build_notification_messages(
         %NodeState{} = node_state,
         %SubpatternReference{standing_query_id: standing_query_id, subpattern_id: subpattern_id} =
           subpattern_reference,
@@ -176,39 +166,50 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
     MapSet.member?(half_edges, required_half_edge)
   end
 
-  # Runs the child half of evaluation: records subscriptions for candidate
-  # neighbors that are not yet subscribed to, then checks whether every child
-  # requirement has at least one candidate that answered true.
-  #
-  # A candidate neighbor is a neighbor reachable through a half-edge matching a
-  # child requirement's direction and edge type. A `{child_subpattern_id,
-  # neighbor_id}` pair is a candidate to subscribe to when it is absent from
-  # `subscribed_to`.
-  #
-  # This function computes subscription messages and reads the node's local
-  # answer state; it never sends. `Node.dispatch_messages/1` sends the returned
-  # messages.
-  # Returns the subscribed state, messages, and whether all requirements hold.
-  defp subscribe_and_check_child_requirements(node_state, ctx) do
+  # Evaluates a subpattern whose local predicates hold. It asks candidate
+  # neighbors that have not been subscribed to yet, checks whether every child
+  # requirement is satisfied by a known true answer, then builds answer-change
+  # messages for subscribers whose gated answer changed.
+  defp evaluate_when_local_predicates_hold(node_state, ctx) do
     %{subpattern_reference: subpattern_reference, subpattern: subpattern} = ctx
 
     candidate_neighbors = candidate_neighbors(node_state, subpattern)
 
     {node_state, subscription_messages} =
-      subscribe_to_candidates(node_state, %{
+      build_subscription_messages(node_state, %{
         subpattern_reference: subpattern_reference,
         candidate_neighbors: candidate_neighbors
       })
 
+    child_requirements_satisfied? =
+      child_requirements_satisfied?(node_state, subpattern_reference, candidate_neighbors)
+
+    {node_state, notification_messages} =
+      build_notification_messages(
+        node_state,
+        subpattern_reference,
+        child_requirements_satisfied?
+      )
+
+    {node_state, subscription_messages ++ notification_messages}
+  end
+
+  # Returns true when every child requirement has at least one candidate neighbor
+  # whose latest recorded answer is true.
+  defp child_requirements_satisfied?(node_state, subpattern_reference, candidate_neighbors) do
     answers_received =
       node_state
       |> fetch_subpattern_state(subpattern_reference)
       |> Map.fetch!(:answers_received)
 
-    child_requirements_satisfied? =
-      every_child_requirement_satisfied?(candidate_neighbors, answers_received)
+    every_child_requirement_satisfied?(candidate_neighbors, answers_received)
+  end
 
-    {node_state, subscription_messages, child_requirements_satisfied?}
+  # Evaluates a subpattern whose local predicates do not hold. Candidate lookup
+  # and subscriptions are skipped because children cannot make the subpattern
+  # match; only a previous `true` answer may need to be retracted.
+  defp evaluate_when_local_predicates_fail(node_state, subpattern_reference) do
+    build_notification_messages(node_state, subpattern_reference, false)
   end
 
   # Returns true when every compiled local predicate matches the node's own state.
@@ -232,9 +233,9 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
   end
 
   # Records a subscription for every candidate neighbor not yet subscribed to
-  # so the same question is never asked twice, and returns the messages a caller
-  # must send to ask them.
-  defp subscribe_to_candidates(node_state, ctx) do
+  # so the same question is never asked twice, and builds the messages a caller
+  # must dispatch to ask them.
+  defp build_subscription_messages(node_state, ctx) do
     %{
       subpattern_reference: subpattern_reference,
       candidate_neighbors: candidate_neighbors

@@ -316,7 +316,7 @@ def evaluate_subpattern(node_state, standing_query, subpattern_id) do
 
       # (3) Ask every candidate neighbor we have not asked yet.
       {node_state, subscription_messages} =
-        subscribe_to_candidates(
+        build_subscription_messages(
           node_state, standing_query.standing_query_id, subpattern_id, candidate_neighbors
         )
 
@@ -342,7 +342,7 @@ def evaluate_subpattern(node_state, standing_query, subpattern_id) do
 
   # (6) Tell subscribers, but only if their answer changed.
   {node_state, notification_messages} =
-    notify_subscribers_if_changed(
+    build_notification_messages(
       node_state,
       %SubpatternReference{
         standing_query_id: standing_query.standing_query_id,
@@ -355,10 +355,10 @@ def evaluate_subpattern(node_state, standing_query, subpattern_id) do
 end
 ```
 
-`notify_subscribers_if_changed/3`:
+`build_notification_messages/3`:
 
 ```elixir
-def notify_subscribers_if_changed(
+def build_notification_messages(
       node_state,
       %{standing_query_id: standing_query_id, subpattern_id: subpattern_id},
       subpattern_matches?
@@ -654,7 +654,7 @@ lib/streaming_graph/node_router.ex
 lib/streaming_graph/write_operations.ex        apply_write_operation/2
 lib/streaming_graph/standing_query.ex          structs
 lib/streaming_graph/standing_query/compiler.ex
-lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, notify_subscribers_if_changed/3
+lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, build_notification_messages/3
 lib/streaming_graph/standing_query/manager.ex
 lib/streaming_graph/standing_query/registry.ex
 lib/streaming_graph/cypher/lexical.ex          shared combinators (fallback parser only)
