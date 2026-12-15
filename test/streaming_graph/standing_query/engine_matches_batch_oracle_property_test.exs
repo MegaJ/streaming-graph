@@ -84,15 +84,24 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
   end
 
   # Shuffles operations and appends a few random duplicates to exercise idempotence.
+  #
+  # Returns one flat list: `shuffled ++ duplicates`. The duplicates model a late
+  # re-delivery baseline (same facts delivered again after the original shuffled
+  # delivery), not interleaved duplicates.
   defp shuffled_with_duplicates(operations) do
     StreamData.bind(StreamData.shuffle(operations), fn shuffled_operations ->
       StreamData.bind(duplicate_operations(operations), fn duplicates ->
+        # `constant/1` only lifts the already-built list into a generator; the
+        # shuffle/duplicate choices happened in the surrounding binds.
         StreamData.constant(shuffled_operations ++ duplicates)
       end)
     end)
   end
 
   # Picks a small number of duplicate operations; empty when there is nothing to duplicate.
+  #
+  # Draws one list (0..min(n, 6)) of independently picked operations from the
+  # original operations list, so repeats are possible within the duplicate list.
   defp duplicate_operations([]), do: StreamData.constant([])
 
   defp duplicate_operations(operations) do
