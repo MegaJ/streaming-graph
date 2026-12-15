@@ -1,0 +1,181 @@
+{
+  "ast": {
+    "span": {
+      "end": 31,
+      "start": 0
+    },
+    "statements": [
+      {
+        "kind": {
+          "Query": {
+            "mode": null,
+            "query": {
+              "kind": {
+                "Regular": {
+                  "head": {
+                    "kind": {
+                      "clauses": [
+                        {
+                          "kind": {
+                            "Return": {
+                              "projection": {
+                                "items": [
+                                  {
+                                    "kind": {
+                                      "Expression": {
+                                        "alias": {
+                                          "kind": {
+                                            "escaped": false,
+                                            "text": "value"
+                                          },
+                                          "span": {
+                                            "end": 31,
+                                            "start": 26
+                                          }
+                                        },
+                                        "expression": {
+                                          "kind": {
+                                            "Binary": {
+                                              "left": {
+                                                "kind": {
+                                                  "Binary": {
+                                                    "left": {
+                                                      "kind": {
+                                                        "Literal": {
+                                                          "kind": {
+                                                            "String": {
+                                                              "quote": "Double",
+                                                              "value": "a"
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "end": 10,
+                                                            "start": 7
+                                                          }
+                                                        }
+                                                      },
+                                                      "span": {
+                                                        "end": 10,
+                                                        "start": 7
+                                                      }
+                                                    },
+                                                    "operator": {
+                                                      "kind": "Add",
+                                                      "span": {
+                                                        "end": 12,
+                                                        "start": 11
+                                                      }
+                                                    },
+                                                    "right": {
+                                                      "kind": {
+                                                        "Literal": {
+                                                          "kind": {
+                                                            "String": {
+                                                              "quote": "Double",
+                                                              "value": ":"
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "end": 16,
+                                                            "start": 13
+                                                          }
+                                                        }
+                                                      },
+                                                      "span": {
+                                                        "end": 16,
+                                                        "start": 13
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                "span": {
+                                                  "end": 16,
+                                                  "start": 7
+                                                }
+                                              },
+                                              "operator": {
+                                                "kind": "Add",
+                                                "span": {
+                                                  "end": 18,
+                                                  "start": 17
+                                                }
+                                              },
+                                              "right": {
+                                                "kind": {
+                                                  "Literal": {
+                                                    "kind": {
+                                                      "String": {
+                                                        "quote": "Double",
+                                                        "value": "b"
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 22,
+                                                      "start": 19
+                                                    }
+                                                  }
+                                                },
+                                                "span": {
+                                                  "end": 22,
+                                                  "start": 19
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "span": {
+                                            "end": 22,
+                                            "start": 7
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "span": {
+                                      "end": 31,
+                                      "start": 7
+                                    }
+                                  }
+                                ],
+                                "limit": null,
+                                "offset": null,
+                                "order_by": null,
+                                "quantifier": null,
+                                "skip": null,
+                                "span": {
+                                  "end": 31,
+                                  "start": 7
+                                }
+                              }
+                            }
+                          },
+                          "span": {
+                            "end": 31,
+                            "start": 0
+                          }
+                        }
+                      ]
+                    },
+                    "span": {
+                      "end": 31,
+                      "start": 0
+                    }
+                  },
+                  "unions": []
+                }
+              },
+              "span": {
+                "end": 31,
+                "start": 0
+              }
+            },
+            "terminator": null
+          }
+        },
+        "span": {
+          "end": 31,
+          "start": 0
+        }
+      }
+    ]
+  },
+  "ok": true
+}

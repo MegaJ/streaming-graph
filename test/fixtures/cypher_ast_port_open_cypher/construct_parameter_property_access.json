@@ -1,0 +1,120 @@
+{
+  "ast": {
+    "span": {
+      "end": 30,
+      "start": 0
+    },
+    "statements": [
+      {
+        "kind": {
+          "Query": {
+            "mode": null,
+            "query": {
+              "kind": {
+                "Regular": {
+                  "head": {
+                    "kind": {
+                      "clauses": [
+                        {
+                          "kind": {
+                            "Return": {
+                              "projection": {
+                                "items": [
+                                  {
+                                    "kind": {
+                                      "Expression": {
+                                        "alias": {
+                                          "kind": {
+                                            "escaped": false,
+                                            "text": "process_id"
+                                          },
+                                          "span": {
+                                            "end": 30,
+                                            "start": 20
+                                          }
+                                        },
+                                        "expression": {
+                                          "kind": {
+                                            "Property": {
+                                              "expression": {
+                                                "kind": {
+                                                  "Parameter": {
+                                                    "name": {
+                                                      "Named": "that"
+                                                    }
+                                                  }
+                                                },
+                                                "span": {
+                                                  "end": 12,
+                                                  "start": 7
+                                                }
+                                              },
+                                              "key": {
+                                                "kind": {
+                                                  "escaped": false,
+                                                  "text": "pid"
+                                                },
+                                                "span": {
+                                                  "end": 16,
+                                                  "start": 13
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "span": {
+                                            "end": 16,
+                                            "start": 7
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "span": {
+                                      "end": 30,
+                                      "start": 7
+                                    }
+                                  }
+                                ],
+                                "limit": null,
+                                "offset": null,
+                                "order_by": null,
+                                "quantifier": null,
+                                "skip": null,
+                                "span": {
+                                  "end": 30,
+                                  "start": 7
+                                }
+                              }
+                            }
+                          },
+                          "span": {
+                            "end": 30,
+                            "start": 0
+                          }
+                        }
+                      ]
+                    },
+                    "span": {
+                      "end": 30,
+                      "start": 0
+                    }
+                  },
+                  "unions": []
+                }
+              },
+              "span": {
+                "end": 30,
+                "start": 0
+              }
+            },
+            "terminator": null
+          }
+        },
+        "span": {
+          "end": 30,
+          "start": 0
+        }
+      }
+    ]
+  },
+  "ok": true
+}
