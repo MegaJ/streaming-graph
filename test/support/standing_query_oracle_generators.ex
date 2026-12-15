@@ -6,6 +6,75 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   `StreamingGraph.Testing.BatchMatcher` and as a list of idempotent write
   operations for the live engine. Every generated edge is represented by the
   two reciprocal half-edges, so the oracle sees a fully reified graph.
+
+  ## What one case looks like
+
+  A generated case has this shape:
+
+      %{
+        graph: %{node_id => %{properties: %{}, labels: MapSet.new(), half_edges: MapSet.new()}},
+        operations: [{node_id, {:set_property, "type", "WRITE"}}, ...],
+        standing_query: %StreamingGraph.StandingQuery{...}
+      }
+
+  `node_properties/1` is generated as a fixed list of `{name, event_type | nil}`
+  tuples and then converted to a map. Conceptually:
+
+      iex> names = ["node_0", "node_1"]
+      iex> # generated properties might look like [{"node_0", "WRITE"}, {"node_1", nil}]
+      iex> Map.new([{"node_0", "WRITE"}, {"node_1", nil}])
+      %{"node_0" => "WRITE", "node_1" => nil}
+
+  `edges/1` generates a small unique list of directed edge records:
+
+      [%{source: "node_0", edge_type: "EVENT", target: "node_1"}]
+
+  `tree_pattern/1` first generates a nested, generator-friendly tree where
+  children carry their edge metadata:
+
+      %{
+        name: "node_0",
+        local_predicates: [{:property_equals, "type", "WRITE"}],
+        children: [
+          %{
+            direction: :outgoing,
+            edge_type: "EVENT",
+            pattern: %{name: "node_1", local_predicates: [], children: []}
+          }
+        ]
+      }
+
+  `build_standing_query/2` flattens that tree into the engine/oracle
+  `StandingQuery` shape:
+
+      %StandingQuery{
+        root_subpattern_id: "node_0",
+        subpatterns: %{
+          "node_0" => %Subpattern{
+            local_predicates: [{:property_equals, "type", "WRITE"}],
+            child_requirements: [
+              %ChildSubpatternRequirement{
+                direction: :outgoing,
+                edge_type: "EVENT",
+                child_subpattern_id: "node_1"
+              }
+            ]
+          },
+          "node_1" => %Subpattern{local_predicates: [], child_requirements: []}
+        },
+        parent_subpattern_ids: %{"node_1" => "node_0"}
+      }
+
+  ## Data flow
+
+  - `node_names/0` picks 1..5 distinct names.
+  - `node_properties/1` and `edges/1` are generated independently; graph and
+    query are also generated independently. Zero-match cases are intentional and
+    guard against false positives.
+  - `build_graph/3` and `build_operations/3` are pure projections of the same
+    generated inputs. Operations contain only idempotent sets/adds.
+  - No symmetry-hardening is applied in this generator; order/duplicate delivery
+    is exercised by the property test.
   """
 
   alias StreamingGraph.NodeId
