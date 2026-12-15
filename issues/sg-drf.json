@@ -2,13 +2,15 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-15T21:36:35Z",
+  "close_reason": "Spike complete: decypher port + golden fixtures; dotted text.urlencode() fails, fallback/options recorded in SOURCES.md",
   "created": "2026-12-15T12:22:15Z",
   "description": "M5a parser spike (§15): build small Rust cypher_ast_port using decypher (serde) reading 4-byte big-endian framed query on stdin and writing JSON AST or error+span on stdout (same framing). Drive from Elixir Port. Feed tier-0 §10.2 queries and tier-0 construct checklist (dotted fn names, $that.pid property access, SET x:Label, chained CREATE, RETURN DISTINCT ... AS, string +). Save JSON golden fixtures; record parses/failures/build/install/error quality and fallback decision in SOURCES.md. Timeboxed (~1 day).\n\nAcceptance: every tier-0 construct parses and JSON fixtures saved, OR failures listed and fallback decision recorded in SOURCES.md; mix ci green.",
   "id": "sg-drf",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "M5a: decypher parser spike",
   "type": "task",
-  "updated_at": "2026-12-15T12:22:49Z"
+  "updated_at": "2026-12-15T21:36:35Z"
 }
