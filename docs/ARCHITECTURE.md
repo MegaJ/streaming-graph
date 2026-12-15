@@ -685,6 +685,8 @@ Write a **brute-force batch matcher** (`BatchMatcher`) over a plain in-memory ma
 
 This one property covers half-edge races, duplicate delivery, and lost updates. It is the most important test in the project.
 
+Runtime sizing is configurable so CI can stress more cases without slowing local loops: `STREAMING_GRAPH_ORACLE_MAX_RUNS` (default `100` locally, CI `1000`) and `STREAMING_GRAPH_ORACLE_MAX_NODES` (default `5`; CI currently also `5`).
+
 ### 14.3 APT acceptance data
 
 The published sample data is the primary end-to-end acceptance fixture, but it is opt-in: fetch it into git-ignored `tmp/sample_data/` with `mix streaming_graph.fetch_sample_data` and tag those tests `@tag :external_data` so the default suite never downloads it. For CI without network access, generate synthetic data in the same shape:

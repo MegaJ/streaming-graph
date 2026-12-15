@@ -5,6 +5,10 @@ defmodule StreamingGraph.Testing.SyntheticAptData do
   The data is local and deterministic in shape: mostly benign endpoint noise plus
   one planted exfiltration sequence. The caller supplies a run id so node ids do
   not collide with other tests.
+
+  The returned operation list is a deterministic/canonical fixture description.
+  Delivery order/shuffle is owned by the caller/test (for example the acceptance
+  test uses `Enum.shuffle/1`), so ExUnit's seed makes shuffled order reproducible.
   """
 
   alias StreamingGraph.NodeId
