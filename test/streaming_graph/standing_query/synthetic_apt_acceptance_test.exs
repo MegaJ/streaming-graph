@@ -32,6 +32,8 @@ defmodule StreamingGraph.StandingQuery.SyntheticAptAcceptanceTest do
                on_match: fn match -> send(test_pid, {:synthetic_apt_match, match}) end
              )
 
+    # Fixture operations are canonical/deterministic; the test owns delivery order.
+    # ExUnit's seed makes this shuffle reproducible when diagnosing failures.
     operations = SyntheticAptData.operations(run_id) |> Enum.shuffle()
 
     Enum.each(operations, fn {node_id, operation} ->
