@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-15T22:18:22Z",
@@ -7,8 +7,8 @@
   "id": "sg-0bn",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Spike open-cypher parser as decypher alternative for tier-0 dotted names",
   "type": "task",
-  "updated_at": "2026-12-15T22:18:22Z"
+  "updated_at": "2026-12-15T22:18:33Z"
 }
