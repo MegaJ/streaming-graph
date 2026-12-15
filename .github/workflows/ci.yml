@@ -14,6 +14,9 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       MIX_ENV: test
+      # Stress oracle property more in CI; locals default lower for fast feedback.
+      STREAMING_GRAPH_ORACLE_MAX_RUNS: "1000"
+      STREAMING_GRAPH_ORACLE_MAX_NODES: "5"
     steps:
       - uses: actions/checkout@v4
 
