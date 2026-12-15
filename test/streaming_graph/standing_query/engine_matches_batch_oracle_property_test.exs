@@ -1,4 +1,16 @@
-defmodule StreamingGraph.StandingQuery.OraclePropertyTest do
+defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
+  @moduledoc """
+  Property/oracle test for the M4 standing-query invariant.
+
+  The incremental engine must produce the same root match set as
+  `StreamingGraph.Testing.BatchMatcher` for the same graph and standing query.
+  For each generated case, the graph is fixed while write delivery is shuffled
+  and may include duplicate operations to exercise idempotence/duplicate-delivery
+  behavior.
+
+  The current generator family covers random tree-shaped patterns over small
+  random graphs. That is coverage for this invariant, not the invariant itself.
+  """
   use ExUnit.Case, async: false
   use ExUnitProperties
 
