@@ -1,0 +1,148 @@
+{
+  "ast": {
+    "span": {
+      "end": 37,
+      "start": 0
+    },
+    "statements": [
+      {
+        "kind": {
+          "Query": {
+            "mode": null,
+            "query": {
+              "kind": {
+                "Regular": {
+                  "head": {
+                    "kind": {
+                      "clauses": [
+                        {
+                          "kind": {
+                            "Return": {
+                              "projection": {
+                                "items": [
+                                  {
+                                    "kind": {
+                                      "Expression": {
+                                        "alias": {
+                                          "kind": {
+                                            "escaped": false,
+                                            "text": "encoded"
+                                          },
+                                          "span": {
+                                            "end": 37,
+                                            "start": 30
+                                          }
+                                        },
+                                        "expression": {
+                                          "kind": {
+                                            "Function": {
+                                              "arguments": [
+                                                {
+                                                  "kind": {
+                                                    "Literal": {
+                                                      "kind": {
+                                                        "String": {
+                                                          "quote": "Double",
+                                                          "value": "x"
+                                                        }
+                                                      },
+                                                      "span": {
+                                                        "end": 25,
+                                                        "start": 22
+                                                      }
+                                                    }
+                                                  },
+                                                  "span": {
+                                                    "end": 25,
+                                                    "start": 22
+                                                  }
+                                                }
+                                              ],
+                                              "name": {
+                                                "parts": [
+                                                  {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "text"
+                                                    },
+                                                    "span": {
+                                                      "end": 11,
+                                                      "start": 7
+                                                    }
+                                                  },
+                                                  {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "urlencode"
+                                                    },
+                                                    "span": {
+                                                      "end": 21,
+                                                      "start": 12
+                                                    }
+                                                  }
+                                                ],
+                                                "span": {
+                                                  "end": 21,
+                                                  "start": 7
+                                                }
+                                              },
+                                              "quantifier": null
+                                            }
+                                          },
+                                          "span": {
+                                            "end": 26,
+                                            "start": 7
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "span": {
+                                      "end": 37,
+                                      "start": 7
+                                    }
+                                  }
+                                ],
+                                "limit": null,
+                                "offset": null,
+                                "order_by": null,
+                                "quantifier": null,
+                                "skip": null,
+                                "span": {
+                                  "end": 37,
+                                  "start": 7
+                                }
+                              }
+                            }
+                          },
+                          "span": {
+                            "end": 37,
+                            "start": 0
+                          }
+                        }
+                      ]
+                    },
+                    "span": {
+                      "end": 37,
+                      "start": 0
+                    }
+                  },
+                  "unions": []
+                }
+              },
+              "span": {
+                "end": 37,
+                "start": 0
+              }
+            },
+            "terminator": null
+          }
+        },
+        "span": {
+          "end": 37,
+          "start": 0
+        }
+      }
+    ]
+  },
+  "ok": true
+}

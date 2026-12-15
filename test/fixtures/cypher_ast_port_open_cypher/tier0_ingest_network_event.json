@@ -1,0 +1,1724 @@
+{
+  "ast": {
+    "span": {
+      "end": 582,
+      "start": 0
+    },
+    "statements": [
+      {
+        "kind": {
+          "Query": {
+            "mode": null,
+            "query": {
+              "kind": {
+                "Regular": {
+                  "head": {
+                    "kind": {
+                      "clauses": [
+                        {
+                          "kind": {
+                            "Match": {
+                              "hints": [],
+                              "mode": null,
+                              "optional": false,
+                              "pattern": {
+                                "parts": [
+                                  {
+                                    "kind": {
+                                      "binding": null,
+                                      "path": {
+                                        "kind": {
+                                          "factors": [
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "source"
+                                                    },
+                                                    "span": {
+                                                      "end": 13,
+                                                      "start": 7
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 14,
+                                                "start": 6
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        "span": {
+                                          "end": 14,
+                                          "start": 6
+                                        }
+                                      },
+                                      "selector": null
+                                    },
+                                    "span": {
+                                      "end": 14,
+                                      "start": 6
+                                    }
+                                  },
+                                  {
+                                    "kind": {
+                                      "binding": null,
+                                      "path": {
+                                        "kind": {
+                                          "factors": [
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "destination"
+                                                    },
+                                                    "span": {
+                                                      "end": 28,
+                                                      "start": 17
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 29,
+                                                "start": 16
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        "span": {
+                                          "end": 29,
+                                          "start": 16
+                                        }
+                                      },
+                                      "selector": null
+                                    },
+                                    "span": {
+                                      "end": 29,
+                                      "start": 16
+                                    }
+                                  },
+                                  {
+                                    "kind": {
+                                      "binding": null,
+                                      "path": {
+                                        "kind": {
+                                          "factors": [
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "event"
+                                                    },
+                                                    "span": {
+                                                      "end": 37,
+                                                      "start": 32
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 38,
+                                                "start": 31
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        "span": {
+                                          "end": 38,
+                                          "start": 31
+                                        }
+                                      },
+                                      "selector": null
+                                    },
+                                    "span": {
+                                      "end": 38,
+                                      "start": 31
+                                    }
+                                  }
+                                ],
+                                "span": {
+                                  "end": 38,
+                                  "start": 6
+                                }
+                              },
+                              "where_clause": {
+                                "kind": {
+                                  "Binary": {
+                                    "left": {
+                                      "kind": {
+                                        "Binary": {
+                                          "left": {
+                                            "kind": {
+                                              "Binary": {
+                                                "left": {
+                                                  "kind": {
+                                                    "Function": {
+                                                      "arguments": [
+                                                        {
+                                                          "kind": {
+                                                            "Variable": {
+                                                              "kind": {
+                                                                "escaped": false,
+                                                                "text": "source"
+                                                              },
+                                                              "span": {
+                                                                "end": 54,
+                                                                "start": 48
+                                                              }
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "end": 54,
+                                                            "start": 48
+                                                          }
+                                                        }
+                                                      ],
+                                                      "name": {
+                                                        "parts": [
+                                                          {
+                                                            "kind": {
+                                                              "escaped": false,
+                                                              "text": "id"
+                                                            },
+                                                            "span": {
+                                                              "end": 47,
+                                                              "start": 45
+                                                            }
+                                                          }
+                                                        ],
+                                                        "span": {
+                                                          "end": 47,
+                                                          "start": 45
+                                                        }
+                                                      },
+                                                      "quantifier": null
+                                                    }
+                                                  },
+                                                  "span": {
+                                                    "end": 55,
+                                                    "start": 45
+                                                  }
+                                                },
+                                                "operator": {
+                                                  "kind": "Equal",
+                                                  "span": {
+                                                    "end": 57,
+                                                    "start": 56
+                                                  }
+                                                },
+                                                "right": {
+                                                  "kind": {
+                                                    "Function": {
+                                                      "arguments": [
+                                                        {
+                                                          "kind": {
+                                                            "Literal": {
+                                                              "kind": {
+                                                                "String": {
+                                                                  "quote": "Double",
+                                                                  "value": "endpoint"
+                                                                }
+                                                              },
+                                                              "span": {
+                                                                "end": 75,
+                                                                "start": 65
+                                                              }
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "end": 75,
+                                                            "start": 65
+                                                          }
+                                                        },
+                                                        {
+                                                          "kind": {
+                                                            "Binary": {
+                                                              "left": {
+                                                                "kind": {
+                                                                  "Binary": {
+                                                                    "left": {
+                                                                      "kind": {
+                                                                        "Property": {
+                                                                          "expression": {
+                                                                            "kind": {
+                                                                              "Parameter": {
+                                                                                "name": {
+                                                                                  "Named": "that"
+                                                                                }
+                                                                              }
+                                                                            },
+                                                                            "span": {
+                                                                              "end": 82,
+                                                                              "start": 77
+                                                                            }
+                                                                          },
+                                                                          "key": {
+                                                                            "kind": {
+                                                                              "escaped": false,
+                                                                              "text": "src_ip"
+                                                                            },
+                                                                            "span": {
+                                                                              "end": 89,
+                                                                              "start": 83
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      },
+                                                                      "span": {
+                                                                        "end": 89,
+                                                                        "start": 77
+                                                                      }
+                                                                    },
+                                                                    "operator": {
+                                                                      "kind": "Add",
+                                                                      "span": {
+                                                                        "end": 91,
+                                                                        "start": 90
+                                                                      }
+                                                                    },
+                                                                    "right": {
+                                                                      "kind": {
+                                                                        "Literal": {
+                                                                          "kind": {
+                                                                            "String": {
+                                                                              "quote": "Double",
+                                                                              "value": ":"
+                                                                            }
+                                                                          },
+                                                                          "span": {
+                                                                            "end": 95,
+                                                                            "start": 92
+                                                                          }
+                                                                        }
+                                                                      },
+                                                                      "span": {
+                                                                        "end": 95,
+                                                                        "start": 92
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                },
+                                                                "span": {
+                                                                  "end": 95,
+                                                                  "start": 77
+                                                                }
+                                                              },
+                                                              "operator": {
+                                                                "kind": "Add",
+                                                                "span": {
+                                                                  "end": 97,
+                                                                  "start": 96
+                                                                }
+                                                              },
+                                                              "right": {
+                                                                "kind": {
+                                                                  "Property": {
+                                                                    "expression": {
+                                                                      "kind": {
+                                                                        "Parameter": {
+                                                                          "name": {
+                                                                            "Named": "that"
+                                                                          }
+                                                                        }
+                                                                      },
+                                                                      "span": {
+                                                                        "end": 103,
+                                                                        "start": 98
+                                                                      }
+                                                                    },
+                                                                    "key": {
+                                                                      "kind": {
+                                                                        "escaped": false,
+                                                                        "text": "src_port"
+                                                                      },
+                                                                      "span": {
+                                                                        "end": 112,
+                                                                        "start": 104
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                },
+                                                                "span": {
+                                                                  "end": 112,
+                                                                  "start": 98
+                                                                }
+                                                              }
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "end": 112,
+                                                            "start": 77
+                                                          }
+                                                        }
+                                                      ],
+                                                      "name": {
+                                                        "parts": [
+                                                          {
+                                                            "kind": {
+                                                              "escaped": false,
+                                                              "text": "idFrom"
+                                                            },
+                                                            "span": {
+                                                              "end": 64,
+                                                              "start": 58
+                                                            }
+                                                          }
+                                                        ],
+                                                        "span": {
+                                                          "end": 64,
+                                                          "start": 58
+                                                        }
+                                                      },
+                                                      "quantifier": null
+                                                    }
+                                                  },
+                                                  "span": {
+                                                    "end": 113,
+                                                    "start": 58
+                                                  }
+                                                }
+                                              }
+                                            },
+                                            "span": {
+                                              "end": 113,
+                                              "start": 45
+                                            }
+                                          },
+                                          "operator": {
+                                            "kind": "And",
+                                            "span": {
+                                              "end": 119,
+                                              "start": 116
+                                            }
+                                          },
+                                          "right": {
+                                            "kind": {
+                                              "Binary": {
+                                                "left": {
+                                                  "kind": {
+                                                    "Function": {
+                                                      "arguments": [
+                                                        {
+                                                          "kind": {
+                                                            "Variable": {
+                                                              "kind": {
+                                                                "escaped": false,
+                                                                "text": "destination"
+                                                              },
+                                                              "span": {
+                                                                "end": 134,
+                                                                "start": 123
+                                                              }
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "end": 134,
+                                                            "start": 123
+                                                          }
+                                                        }
+                                                      ],
+                                                      "name": {
+                                                        "parts": [
+                                                          {
+                                                            "kind": {
+                                                              "escaped": false,
+                                                              "text": "id"
+                                                            },
+                                                            "span": {
+                                                              "end": 122,
+                                                              "start": 120
+                                                            }
+                                                          }
+                                                        ],
+                                                        "span": {
+                                                          "end": 122,
+                                                          "start": 120
+                                                        }
+                                                      },
+                                                      "quantifier": null
+                                                    }
+                                                  },
+                                                  "span": {
+                                                    "end": 135,
+                                                    "start": 120
+                                                  }
+                                                },
+                                                "operator": {
+                                                  "kind": "Equal",
+                                                  "span": {
+                                                    "end": 137,
+                                                    "start": 136
+                                                  }
+                                                },
+                                                "right": {
+                                                  "kind": {
+                                                    "Function": {
+                                                      "arguments": [
+                                                        {
+                                                          "kind": {
+                                                            "Literal": {
+                                                              "kind": {
+                                                                "String": {
+                                                                  "quote": "Double",
+                                                                  "value": "endpoint"
+                                                                }
+                                                              },
+                                                              "span": {
+                                                                "end": 155,
+                                                                "start": 145
+                                                              }
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "end": 155,
+                                                            "start": 145
+                                                          }
+                                                        },
+                                                        {
+                                                          "kind": {
+                                                            "Binary": {
+                                                              "left": {
+                                                                "kind": {
+                                                                  "Binary": {
+                                                                    "left": {
+                                                                      "kind": {
+                                                                        "Property": {
+                                                                          "expression": {
+                                                                            "kind": {
+                                                                              "Parameter": {
+                                                                                "name": {
+                                                                                  "Named": "that"
+                                                                                }
+                                                                              }
+                                                                            },
+                                                                            "span": {
+                                                                              "end": 162,
+                                                                              "start": 157
+                                                                            }
+                                                                          },
+                                                                          "key": {
+                                                                            "kind": {
+                                                                              "escaped": false,
+                                                                              "text": "dst_ip"
+                                                                            },
+                                                                            "span": {
+                                                                              "end": 169,
+                                                                              "start": 163
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      },
+                                                                      "span": {
+                                                                        "end": 169,
+                                                                        "start": 157
+                                                                      }
+                                                                    },
+                                                                    "operator": {
+                                                                      "kind": "Add",
+                                                                      "span": {
+                                                                        "end": 171,
+                                                                        "start": 170
+                                                                      }
+                                                                    },
+                                                                    "right": {
+                                                                      "kind": {
+                                                                        "Literal": {
+                                                                          "kind": {
+                                                                            "String": {
+                                                                              "quote": "Double",
+                                                                              "value": ":"
+                                                                            }
+                                                                          },
+                                                                          "span": {
+                                                                            "end": 175,
+                                                                            "start": 172
+                                                                          }
+                                                                        }
+                                                                      },
+                                                                      "span": {
+                                                                        "end": 175,
+                                                                        "start": 172
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                },
+                                                                "span": {
+                                                                  "end": 175,
+                                                                  "start": 157
+                                                                }
+                                                              },
+                                                              "operator": {
+                                                                "kind": "Add",
+                                                                "span": {
+                                                                  "end": 177,
+                                                                  "start": 176
+                                                                }
+                                                              },
+                                                              "right": {
+                                                                "kind": {
+                                                                  "Property": {
+                                                                    "expression": {
+                                                                      "kind": {
+                                                                        "Parameter": {
+                                                                          "name": {
+                                                                            "Named": "that"
+                                                                          }
+                                                                        }
+                                                                      },
+                                                                      "span": {
+                                                                        "end": 183,
+                                                                        "start": 178
+                                                                      }
+                                                                    },
+                                                                    "key": {
+                                                                      "kind": {
+                                                                        "escaped": false,
+                                                                        "text": "dst_port"
+                                                                      },
+                                                                      "span": {
+                                                                        "end": 192,
+                                                                        "start": 184
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                },
+                                                                "span": {
+                                                                  "end": 192,
+                                                                  "start": 178
+                                                                }
+                                                              }
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "end": 192,
+                                                            "start": 157
+                                                          }
+                                                        }
+                                                      ],
+                                                      "name": {
+                                                        "parts": [
+                                                          {
+                                                            "kind": {
+                                                              "escaped": false,
+                                                              "text": "idFrom"
+                                                            },
+                                                            "span": {
+                                                              "end": 144,
+                                                              "start": 138
+                                                            }
+                                                          }
+                                                        ],
+                                                        "span": {
+                                                          "end": 144,
+                                                          "start": 138
+                                                        }
+                                                      },
+                                                      "quantifier": null
+                                                    }
+                                                  },
+                                                  "span": {
+                                                    "end": 193,
+                                                    "start": 138
+                                                  }
+                                                }
+                                              }
+                                            },
+                                            "span": {
+                                              "end": 193,
+                                              "start": 120
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "end": 193,
+                                        "start": 45
+                                      }
+                                    },
+                                    "operator": {
+                                      "kind": "And",
+                                      "span": {
+                                        "end": 199,
+                                        "start": 196
+                                      }
+                                    },
+                                    "right": {
+                                      "kind": {
+                                        "Binary": {
+                                          "left": {
+                                            "kind": {
+                                              "Function": {
+                                                "arguments": [
+                                                  {
+                                                    "kind": {
+                                                      "Variable": {
+                                                        "kind": {
+                                                          "escaped": false,
+                                                          "text": "event"
+                                                        },
+                                                        "span": {
+                                                          "end": 208,
+                                                          "start": 203
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 208,
+                                                      "start": 203
+                                                    }
+                                                  }
+                                                ],
+                                                "name": {
+                                                  "parts": [
+                                                    {
+                                                      "kind": {
+                                                        "escaped": false,
+                                                        "text": "id"
+                                                      },
+                                                      "span": {
+                                                        "end": 202,
+                                                        "start": 200
+                                                      }
+                                                    }
+                                                  ],
+                                                  "span": {
+                                                    "end": 202,
+                                                    "start": 200
+                                                  }
+                                                },
+                                                "quantifier": null
+                                              }
+                                            },
+                                            "span": {
+                                              "end": 209,
+                                              "start": 200
+                                            }
+                                          },
+                                          "operator": {
+                                            "kind": "Equal",
+                                            "span": {
+                                              "end": 211,
+                                              "start": 210
+                                            }
+                                          },
+                                          "right": {
+                                            "kind": {
+                                              "Function": {
+                                                "arguments": [
+                                                  {
+                                                    "kind": {
+                                                      "Literal": {
+                                                        "kind": {
+                                                          "String": {
+                                                            "quote": "Double",
+                                                            "value": "network_event"
+                                                          }
+                                                        },
+                                                        "span": {
+                                                          "end": 234,
+                                                          "start": 219
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 234,
+                                                      "start": 219
+                                                    }
+                                                  },
+                                                  {
+                                                    "kind": {
+                                                      "Parameter": {
+                                                        "name": {
+                                                          "Named": "that"
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 241,
+                                                      "start": 236
+                                                    }
+                                                  }
+                                                ],
+                                                "name": {
+                                                  "parts": [
+                                                    {
+                                                      "kind": {
+                                                        "escaped": false,
+                                                        "text": "idFrom"
+                                                      },
+                                                      "span": {
+                                                        "end": 218,
+                                                        "start": 212
+                                                      }
+                                                    }
+                                                  ],
+                                                  "span": {
+                                                    "end": 218,
+                                                    "start": 212
+                                                  }
+                                                },
+                                                "quantifier": null
+                                              }
+                                            },
+                                            "span": {
+                                              "end": 242,
+                                              "start": 212
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "end": 242,
+                                        "start": 200
+                                      }
+                                    }
+                                  }
+                                },
+                                "span": {
+                                  "end": 242,
+                                  "start": 45
+                                }
+                              }
+                            }
+                          },
+                          "span": {
+                            "end": 242,
+                            "start": 0
+                          }
+                        },
+                        {
+                          "kind": {
+                            "Set": {
+                              "items": [
+                                {
+                                  "kind": {
+                                    "Property": {
+                                      "target": {
+                                        "kind": {
+                                          "Property": {
+                                            "expression": {
+                                              "kind": {
+                                                "Variable": {
+                                                  "kind": {
+                                                    "escaped": false,
+                                                    "text": "source"
+                                                  },
+                                                  "span": {
+                                                    "end": 253,
+                                                    "start": 247
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 253,
+                                                "start": 247
+                                              }
+                                            },
+                                            "key": {
+                                              "kind": {
+                                                "escaped": false,
+                                                "text": "address"
+                                              },
+                                              "span": {
+                                                "end": 261,
+                                                "start": 254
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 261,
+                                          "start": 247
+                                        }
+                                      },
+                                      "value": {
+                                        "kind": {
+                                          "Binary": {
+                                            "left": {
+                                              "kind": {
+                                                "Binary": {
+                                                  "left": {
+                                                    "kind": {
+                                                      "Property": {
+                                                        "expression": {
+                                                          "kind": {
+                                                            "Parameter": {
+                                                              "name": {
+                                                                "Named": "that"
+                                                              }
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "end": 269,
+                                                            "start": 264
+                                                          }
+                                                        },
+                                                        "key": {
+                                                          "kind": {
+                                                            "escaped": false,
+                                                            "text": "src_ip"
+                                                          },
+                                                          "span": {
+                                                            "end": 276,
+                                                            "start": 270
+                                                          }
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 276,
+                                                      "start": 264
+                                                    }
+                                                  },
+                                                  "operator": {
+                                                    "kind": "Add",
+                                                    "span": {
+                                                      "end": 278,
+                                                      "start": 277
+                                                    }
+                                                  },
+                                                  "right": {
+                                                    "kind": {
+                                                      "Literal": {
+                                                        "kind": {
+                                                          "String": {
+                                                            "quote": "Double",
+                                                            "value": ":"
+                                                          }
+                                                        },
+                                                        "span": {
+                                                          "end": 282,
+                                                          "start": 279
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 282,
+                                                      "start": 279
+                                                    }
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 282,
+                                                "start": 264
+                                              }
+                                            },
+                                            "operator": {
+                                              "kind": "Add",
+                                              "span": {
+                                                "end": 284,
+                                                "start": 283
+                                              }
+                                            },
+                                            "right": {
+                                              "kind": {
+                                                "Property": {
+                                                  "expression": {
+                                                    "kind": {
+                                                      "Parameter": {
+                                                        "name": {
+                                                          "Named": "that"
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 290,
+                                                      "start": 285
+                                                    }
+                                                  },
+                                                  "key": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "src_port"
+                                                    },
+                                                    "span": {
+                                                      "end": 299,
+                                                      "start": 291
+                                                    }
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 299,
+                                                "start": 285
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 299,
+                                          "start": 264
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end": 299,
+                                    "start": 247
+                                  }
+                                },
+                                {
+                                  "kind": {
+                                    "Labels": {
+                                      "labels": {
+                                        "kind": {
+                                          "Name": {
+                                            "kind": {
+                                              "escaped": false,
+                                              "text": "Endpoint"
+                                            },
+                                            "span": {
+                                              "end": 316,
+                                              "start": 308
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 316,
+                                          "start": 308
+                                        }
+                                      },
+                                      "target": {
+                                        "kind": {
+                                          "escaped": false,
+                                          "text": "source"
+                                        },
+                                        "span": {
+                                          "end": 307,
+                                          "start": 301
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end": 316,
+                                    "start": 301
+                                  }
+                                },
+                                {
+                                  "kind": {
+                                    "Property": {
+                                      "target": {
+                                        "kind": {
+                                          "Property": {
+                                            "expression": {
+                                              "kind": {
+                                                "Variable": {
+                                                  "kind": {
+                                                    "escaped": false,
+                                                    "text": "destination"
+                                                  },
+                                                  "span": {
+                                                    "end": 333,
+                                                    "start": 322
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 333,
+                                                "start": 322
+                                              }
+                                            },
+                                            "key": {
+                                              "kind": {
+                                                "escaped": false,
+                                                "text": "address"
+                                              },
+                                              "span": {
+                                                "end": 341,
+                                                "start": 334
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 341,
+                                          "start": 322
+                                        }
+                                      },
+                                      "value": {
+                                        "kind": {
+                                          "Binary": {
+                                            "left": {
+                                              "kind": {
+                                                "Binary": {
+                                                  "left": {
+                                                    "kind": {
+                                                      "Property": {
+                                                        "expression": {
+                                                          "kind": {
+                                                            "Parameter": {
+                                                              "name": {
+                                                                "Named": "that"
+                                                              }
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "end": 349,
+                                                            "start": 344
+                                                          }
+                                                        },
+                                                        "key": {
+                                                          "kind": {
+                                                            "escaped": false,
+                                                            "text": "dst_ip"
+                                                          },
+                                                          "span": {
+                                                            "end": 356,
+                                                            "start": 350
+                                                          }
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 356,
+                                                      "start": 344
+                                                    }
+                                                  },
+                                                  "operator": {
+                                                    "kind": "Add",
+                                                    "span": {
+                                                      "end": 358,
+                                                      "start": 357
+                                                    }
+                                                  },
+                                                  "right": {
+                                                    "kind": {
+                                                      "Literal": {
+                                                        "kind": {
+                                                          "String": {
+                                                            "quote": "Double",
+                                                            "value": ":"
+                                                          }
+                                                        },
+                                                        "span": {
+                                                          "end": 362,
+                                                          "start": 359
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 362,
+                                                      "start": 359
+                                                    }
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 362,
+                                                "start": 344
+                                              }
+                                            },
+                                            "operator": {
+                                              "kind": "Add",
+                                              "span": {
+                                                "end": 364,
+                                                "start": 363
+                                              }
+                                            },
+                                            "right": {
+                                              "kind": {
+                                                "Property": {
+                                                  "expression": {
+                                                    "kind": {
+                                                      "Parameter": {
+                                                        "name": {
+                                                          "Named": "that"
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 370,
+                                                      "start": 365
+                                                    }
+                                                  },
+                                                  "key": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "dst_port"
+                                                    },
+                                                    "span": {
+                                                      "end": 379,
+                                                      "start": 371
+                                                    }
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 379,
+                                                "start": 365
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 379,
+                                          "start": 344
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end": 379,
+                                    "start": 322
+                                  }
+                                },
+                                {
+                                  "kind": {
+                                    "Labels": {
+                                      "labels": {
+                                        "kind": {
+                                          "Name": {
+                                            "kind": {
+                                              "escaped": false,
+                                              "text": "Endpoint"
+                                            },
+                                            "span": {
+                                              "end": 401,
+                                              "start": 393
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 401,
+                                          "start": 393
+                                        }
+                                      },
+                                      "target": {
+                                        "kind": {
+                                          "escaped": false,
+                                          "text": "destination"
+                                        },
+                                        "span": {
+                                          "end": 392,
+                                          "start": 381
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end": 401,
+                                    "start": 381
+                                  }
+                                },
+                                {
+                                  "kind": {
+                                    "Property": {
+                                      "target": {
+                                        "kind": {
+                                          "Property": {
+                                            "expression": {
+                                              "kind": {
+                                                "Variable": {
+                                                  "kind": {
+                                                    "escaped": false,
+                                                    "text": "event"
+                                                  },
+                                                  "span": {
+                                                    "end": 412,
+                                                    "start": 407
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 412,
+                                                "start": 407
+                                              }
+                                            },
+                                            "key": {
+                                              "kind": {
+                                                "escaped": false,
+                                                "text": "proto"
+                                              },
+                                              "span": {
+                                                "end": 418,
+                                                "start": 413
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 418,
+                                          "start": 407
+                                        }
+                                      },
+                                      "value": {
+                                        "kind": {
+                                          "Property": {
+                                            "expression": {
+                                              "kind": {
+                                                "Parameter": {
+                                                  "name": {
+                                                    "Named": "that"
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 426,
+                                                "start": 421
+                                              }
+                                            },
+                                            "key": {
+                                              "kind": {
+                                                "escaped": false,
+                                                "text": "proto"
+                                              },
+                                              "span": {
+                                                "end": 432,
+                                                "start": 427
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 432,
+                                          "start": 421
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end": 432,
+                                    "start": 407
+                                  }
+                                },
+                                {
+                                  "kind": {
+                                    "Property": {
+                                      "target": {
+                                        "kind": {
+                                          "Property": {
+                                            "expression": {
+                                              "kind": {
+                                                "Variable": {
+                                                  "kind": {
+                                                    "escaped": false,
+                                                    "text": "event"
+                                                  },
+                                                  "span": {
+                                                    "end": 439,
+                                                    "start": 434
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 439,
+                                                "start": 434
+                                              }
+                                            },
+                                            "key": {
+                                              "kind": {
+                                                "escaped": false,
+                                                "text": "time"
+                                              },
+                                              "span": {
+                                                "end": 444,
+                                                "start": 440
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 444,
+                                          "start": 434
+                                        }
+                                      },
+                                      "value": {
+                                        "kind": {
+                                          "Property": {
+                                            "expression": {
+                                              "kind": {
+                                                "Parameter": {
+                                                  "name": {
+                                                    "Named": "that"
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 452,
+                                                "start": 447
+                                              }
+                                            },
+                                            "key": {
+                                              "kind": {
+                                                "escaped": false,
+                                                "text": "time"
+                                              },
+                                              "span": {
+                                                "end": 457,
+                                                "start": 453
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 457,
+                                          "start": 447
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end": 457,
+                                    "start": 434
+                                  }
+                                },
+                                {
+                                  "kind": {
+                                    "Property": {
+                                      "target": {
+                                        "kind": {
+                                          "Property": {
+                                            "expression": {
+                                              "kind": {
+                                                "Variable": {
+                                                  "kind": {
+                                                    "escaped": false,
+                                                    "text": "event"
+                                                  },
+                                                  "span": {
+                                                    "end": 464,
+                                                    "start": 459
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 464,
+                                                "start": 459
+                                              }
+                                            },
+                                            "key": {
+                                              "kind": {
+                                                "escaped": false,
+                                                "text": "detail"
+                                              },
+                                              "span": {
+                                                "end": 471,
+                                                "start": 465
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 471,
+                                          "start": 459
+                                        }
+                                      },
+                                      "value": {
+                                        "kind": {
+                                          "Property": {
+                                            "expression": {
+                                              "kind": {
+                                                "Parameter": {
+                                                  "name": {
+                                                    "Named": "that"
+                                                  }
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 479,
+                                                "start": 474
+                                              }
+                                            },
+                                            "key": {
+                                              "kind": {
+                                                "escaped": false,
+                                                "text": "detail"
+                                              },
+                                              "span": {
+                                                "end": 486,
+                                                "start": 480
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 486,
+                                          "start": 474
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end": 486,
+                                    "start": 459
+                                  }
+                                },
+                                {
+                                  "kind": {
+                                    "Labels": {
+                                      "labels": {
+                                        "kind": {
+                                          "Name": {
+                                            "kind": {
+                                              "escaped": false,
+                                              "text": "NetworkTraffic"
+                                            },
+                                            "span": {
+                                              "end": 512,
+                                              "start": 498
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 512,
+                                          "start": 498
+                                        }
+                                      },
+                                      "target": {
+                                        "kind": {
+                                          "escaped": false,
+                                          "text": "event"
+                                        },
+                                        "span": {
+                                          "end": 497,
+                                          "start": 492
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end": 512,
+                                    "start": 492
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "span": {
+                            "end": 512,
+                            "start": 243
+                          }
+                        },
+                        {
+                          "kind": {
+                            "Create": {
+                              "pattern": {
+                                "parts": [
+                                  {
+                                    "kind": {
+                                      "binding": null,
+                                      "path": {
+                                        "kind": {
+                                          "factors": [
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "source"
+                                                    },
+                                                    "span": {
+                                                      "end": 527,
+                                                      "start": 521
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 528,
+                                                "start": 520
+                                              }
+                                            },
+                                            {
+                                              "kind": {
+                                                "Relationship": {
+                                                  "direction": {
+                                                    "kind": "Right",
+                                                    "span": {
+                                                      "end": 545,
+                                                      "start": 528
+                                                    }
+                                                  },
+                                                  "graph_quantifier": null,
+                                                  "labels": {
+                                                    "kind": {
+                                                      "Name": {
+                                                        "kind": {
+                                                          "escaped": false,
+                                                          "text": "NET_TRAFFIC"
+                                                        },
+                                                        "span": {
+                                                          "end": 542,
+                                                          "start": 531
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 542,
+                                                      "start": 531
+                                                    }
+                                                  },
+                                                  "legacy_quantifier": null,
+                                                  "properties": null,
+                                                  "variable": null,
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 545,
+                                                "start": 528
+                                              }
+                                            },
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "event"
+                                                    },
+                                                    "span": {
+                                                      "end": 551,
+                                                      "start": 546
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 552,
+                                                "start": 545
+                                              }
+                                            },
+                                            {
+                                              "kind": {
+                                                "Relationship": {
+                                                  "direction": {
+                                                    "kind": "Right",
+                                                    "span": {
+                                                      "end": 569,
+                                                      "start": 552
+                                                    }
+                                                  },
+                                                  "graph_quantifier": null,
+                                                  "labels": {
+                                                    "kind": {
+                                                      "Name": {
+                                                        "kind": {
+                                                          "escaped": false,
+                                                          "text": "NET_TRAFFIC"
+                                                        },
+                                                        "span": {
+                                                          "end": 566,
+                                                          "start": 555
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 566,
+                                                      "start": 555
+                                                    }
+                                                  },
+                                                  "legacy_quantifier": null,
+                                                  "properties": null,
+                                                  "variable": null,
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 569,
+                                                "start": 552
+                                              }
+                                            },
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "destination"
+                                                    },
+                                                    "span": {
+                                                      "end": 581,
+                                                      "start": 570
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 582,
+                                                "start": 569
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        "span": {
+                                          "end": 582,
+                                          "start": 520
+                                        }
+                                      },
+                                      "selector": null
+                                    },
+                                    "span": {
+                                      "end": 582,
+                                      "start": 520
+                                    }
+                                  }
+                                ],
+                                "span": {
+                                  "end": 582,
+                                  "start": 520
+                                }
+                              }
+                            }
+                          },
+                          "span": {
+                            "end": 582,
+                            "start": 513
+                          }
+                        }
+                      ]
+                    },
+                    "span": {
+                      "end": 582,
+                      "start": 0
+                    }
+                  },
+                  "unions": []
+                }
+              },
+              "span": {
+                "end": 582,
+                "start": 0
+              }
+            },
+            "terminator": null
+          }
+        },
+        "span": {
+          "end": 582,
+          "start": 0
+        }
+      }
+    ]
+  },
+  "ok": true
+}

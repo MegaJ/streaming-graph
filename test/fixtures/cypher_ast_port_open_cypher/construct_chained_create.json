@@ -1,0 +1,382 @@
+{
+  "ast": {
+    "span": {
+      "end": 50,
+      "start": 0
+    },
+    "statements": [
+      {
+        "kind": {
+          "Query": {
+            "mode": null,
+            "query": {
+              "kind": {
+                "Regular": {
+                  "head": {
+                    "kind": {
+                      "clauses": [
+                        {
+                          "kind": {
+                            "Match": {
+                              "hints": [],
+                              "mode": null,
+                              "optional": false,
+                              "pattern": {
+                                "parts": [
+                                  {
+                                    "kind": {
+                                      "binding": null,
+                                      "path": {
+                                        "kind": {
+                                          "factors": [
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "a"
+                                                    },
+                                                    "span": {
+                                                      "end": 8,
+                                                      "start": 7
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 9,
+                                                "start": 6
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        "span": {
+                                          "end": 9,
+                                          "start": 6
+                                        }
+                                      },
+                                      "selector": null
+                                    },
+                                    "span": {
+                                      "end": 9,
+                                      "start": 6
+                                    }
+                                  },
+                                  {
+                                    "kind": {
+                                      "binding": null,
+                                      "path": {
+                                        "kind": {
+                                          "factors": [
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "b"
+                                                    },
+                                                    "span": {
+                                                      "end": 13,
+                                                      "start": 12
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 14,
+                                                "start": 11
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        "span": {
+                                          "end": 14,
+                                          "start": 11
+                                        }
+                                      },
+                                      "selector": null
+                                    },
+                                    "span": {
+                                      "end": 14,
+                                      "start": 11
+                                    }
+                                  },
+                                  {
+                                    "kind": {
+                                      "binding": null,
+                                      "path": {
+                                        "kind": {
+                                          "factors": [
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "c"
+                                                    },
+                                                    "span": {
+                                                      "end": 18,
+                                                      "start": 17
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 19,
+                                                "start": 16
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        "span": {
+                                          "end": 19,
+                                          "start": 16
+                                        }
+                                      },
+                                      "selector": null
+                                    },
+                                    "span": {
+                                      "end": 19,
+                                      "start": 16
+                                    }
+                                  }
+                                ],
+                                "span": {
+                                  "end": 19,
+                                  "start": 6
+                                }
+                              },
+                              "where_clause": null
+                            }
+                          },
+                          "span": {
+                            "end": 19,
+                            "start": 0
+                          }
+                        },
+                        {
+                          "kind": {
+                            "Create": {
+                              "pattern": {
+                                "parts": [
+                                  {
+                                    "kind": {
+                                      "binding": null,
+                                      "path": {
+                                        "kind": {
+                                          "factors": [
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "a"
+                                                    },
+                                                    "span": {
+                                                      "end": 29,
+                                                      "start": 28
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 30,
+                                                "start": 27
+                                              }
+                                            },
+                                            {
+                                              "kind": {
+                                                "Relationship": {
+                                                  "direction": {
+                                                    "kind": "Right",
+                                                    "span": {
+                                                      "end": 37,
+                                                      "start": 30
+                                                    }
+                                                  },
+                                                  "graph_quantifier": null,
+                                                  "labels": {
+                                                    "kind": {
+                                                      "Name": {
+                                                        "kind": {
+                                                          "escaped": false,
+                                                          "text": "R"
+                                                        },
+                                                        "span": {
+                                                          "end": 34,
+                                                          "start": 33
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 34,
+                                                      "start": 33
+                                                    }
+                                                  },
+                                                  "legacy_quantifier": null,
+                                                  "properties": null,
+                                                  "variable": null,
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 37,
+                                                "start": 30
+                                              }
+                                            },
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "b"
+                                                    },
+                                                    "span": {
+                                                      "end": 39,
+                                                      "start": 38
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 40,
+                                                "start": 37
+                                              }
+                                            },
+                                            {
+                                              "kind": {
+                                                "Relationship": {
+                                                  "direction": {
+                                                    "kind": "Right",
+                                                    "span": {
+                                                      "end": 47,
+                                                      "start": 40
+                                                    }
+                                                  },
+                                                  "graph_quantifier": null,
+                                                  "labels": {
+                                                    "kind": {
+                                                      "Name": {
+                                                        "kind": {
+                                                          "escaped": false,
+                                                          "text": "R"
+                                                        },
+                                                        "span": {
+                                                          "end": 44,
+                                                          "start": 43
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 44,
+                                                      "start": 43
+                                                    }
+                                                  },
+                                                  "legacy_quantifier": null,
+                                                  "properties": null,
+                                                  "variable": null,
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 47,
+                                                "start": 40
+                                              }
+                                            },
+                                            {
+                                              "kind": {
+                                                "Node": {
+                                                  "labels": null,
+                                                  "properties": null,
+                                                  "variable": {
+                                                    "kind": {
+                                                      "escaped": false,
+                                                      "text": "c"
+                                                    },
+                                                    "span": {
+                                                      "end": 49,
+                                                      "start": 48
+                                                    }
+                                                  },
+                                                  "where_clause": null
+                                                }
+                                              },
+                                              "span": {
+                                                "end": 50,
+                                                "start": 47
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        "span": {
+                                          "end": 50,
+                                          "start": 27
+                                        }
+                                      },
+                                      "selector": null
+                                    },
+                                    "span": {
+                                      "end": 50,
+                                      "start": 27
+                                    }
+                                  }
+                                ],
+                                "span": {
+                                  "end": 50,
+                                  "start": 27
+                                }
+                              }
+                            }
+                          },
+                          "span": {
+                            "end": 50,
+                            "start": 20
+                          }
+                        }
+                      ]
+                    },
+                    "span": {
+                      "end": 50,
+                      "start": 0
+                    }
+                  },
+                  "unions": []
+                }
+              },
+              "span": {
+                "end": 50,
+                "start": 0
+              }
+            },
+            "terminator": null
+          }
+        },
+        "span": {
+          "end": 50,
+          "start": 0
+        }
+      }
+    ]
+  },
+  "ok": true
+}
