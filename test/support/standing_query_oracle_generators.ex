@@ -90,9 +90,10 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   @edge_count_factor 2
 
   @doc "Generates a random case: graph, operations, and a tree-shaped standing query."
-  @spec oracle_case(String.t()) :: StreamData.t(map())
-  def oracle_case(case_prefix) do
+  @spec oracle_case() :: StreamData.t(map())
+  def oracle_case do
     StreamData.bind(node_names(), fn names ->
+      case_prefix = "oracle-#{System.unique_integer([:positive])}"
       build_case_for_names(case_prefix, names)
     end)
   end

@@ -38,11 +38,7 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
 
   property "incremental engine matches the brute-force oracle over random graphs and write orders" do
     check all(
-            case_index <- StreamData.integer(1..@max_runs),
-            generated <-
-              StandingQueryOracleGenerators.oracle_case(
-                "oracle-#{System.unique_integer([:positive])}-#{case_index}"
-              ),
+            generated <- StandingQueryOracleGenerators.oracle_case(),
             shuffled_operations <- shuffled_with_duplicates(generated.operations),
             max_runs: @max_runs
           ) do
