@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-15T23:19:45Z",
+  "description": "Stacked on #72 (sg-0bn/open-cypher-spike). Implement M5b slice for standing queries only.\n\nScope:\n- Add Cypher parser behaviour and open-cypher port adapter (reuse existing port/protocol).\n- Add minimal tier-0 native-\u003enormalized adapter structs (no full Cypher AST spec) for standing-query shape.\n- Lower tier-0 standing query to %StreamingGraph.StandingQuery{} equal to StreamingGraph.StandingQuery.Patterns.exfiltration/0.\n- Keep fixtures as-is (no JSON envelope/cypher field change in this ticket).\n\nAcceptance:\n- Tier-0 standing query parses via open-cypher adapter and lowers to exact hand-built exfiltration standing query IR.\n- Unsupported/non-standing-query forms return explicit errors (no silent misparse).\n- Tests cover parser adapter + lowering equivalence.\n- mix ci passes.\n\n```mermaid\ngraph LR\n    A[sg-0bn spike base #72] --\u003e B[Create M5b ticket+worktree]\n    B --\u003e C[Parser behaviour + open-cypher adapter]\n    C --\u003e D[Minimal tier-0 normalizer/lowering]\n    D --\u003e E[Equivalence tests vs Patterns.exfiltration/0]\n    E --\u003e F[mix ci + commit + push + stacked PR]\n```",
+  "id": "sg-2ju",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "M5b open-cypher parser adapter and standing-query lowering",
+  "type": "task",
+  "updated_at": "2026-12-15T23:19:45Z"
+}
