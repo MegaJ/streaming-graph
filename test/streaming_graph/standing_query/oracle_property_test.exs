@@ -38,7 +38,14 @@ defmodule StreamingGraph.StandingQuery.OraclePropertyTest do
       # but in a random order and with duplicate deliveries.
       assert {:ok, standing_query_id} = Manager.register(generated.standing_query)
 
-      # Ensure every generated node exists in the engine, even if it has no writes.
+      # TODO(https://github.com/MegaJ/streaming-graph/issues/69): this materializes
+      # every node in the oracle graph map, including isolated nodes with no
+      # generated operations (nil type, no incident edges). Without this, such a
+      # node never receives a message, so it is never lazily started and never
+      # evaluates registered root standing queries; BatchMatcher can still match it
+      # (e.g. root with no predicates/children). This is a fixture-invariant
+      # mismatch (oracle includes undeclared-to-engine nodes), not a lazy-creation
+      # bug. Revisit when deciding how oracle cases represent "existing" nodes.
       Enum.each(Map.keys(generated.graph), fn node_id ->
         _snapshot = NodeRouter.get_node_snapshot(node_id)
       end)
