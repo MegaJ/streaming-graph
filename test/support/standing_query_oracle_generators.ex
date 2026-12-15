@@ -146,6 +146,10 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Generates a rooted tree pattern. Depth is limited to 2 levels to keep cases small.
+  #
+  # Input:  names :: [String.t()]
+  # Output: StreamData.t(nested_pattern())
+  #   where nested_pattern() is %{name, local_predicates, children: [child_spec()]}
   defp tree_pattern(names) do
     StreamData.bind(StreamData.member_of(names), fn root_name ->
       available_child_names = List.delete(names, root_name)
@@ -154,6 +158,14 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Builds one subpattern node. `depth` limits how deep children may nest.
+  #
+  # Input:  name, available_child_names :: [String.t()], depth :: non_neg_integer()
+  # Output: StreamData.t(nested_pattern())
+  # This is the generator-friendly nested shape; flatten_pattern/3 later converts
+  # it to the engine/oracle IR (subpattern maps keyed by id plus parent links).
+  # The two shapes are intentionally separate: names are convenient while
+  # generating, while the engine addresses children by subpattern id.
+  # Future extraction into a dedicated pattern generator module is a possible seam.
   defp subpattern_tree(name, available_child_names, depth) do
     StreamData.bind(local_predicates(), fn predicates ->
       StreamData.bind(child_patterns(available_child_names, depth), fn children ->
@@ -163,11 +175,17 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Leaf nodes have no children.
+  #
+  # Input:  available_child_names :: [String.t()], depth :: non_neg_integer()
+  # Output: StreamData.t([child_spec()])
   defp child_patterns(_available_child_names, 0), do: StreamData.constant([])
 
   defp child_patterns([], _depth), do: StreamData.constant([])
 
   # Generates 0..2 children, each consuming a distinct node name.
+  #
+  # Output child specs keep edge metadata next to the nested child pattern:
+  #   %{direction: :incoming | :outgoing, edge_type: String.t(), pattern: nested_pattern()}
   defp child_patterns(available_child_names, depth) do
     max_children = min(length(available_child_names), 2)
 
@@ -182,6 +200,12 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Picks distinct children recursively so the pattern remains a tree.
+  #
+  # Input state:
+  #   %{available_child_names: [String.t()], depth: non_neg_integer(),
+  #     child_count: non_neg_integer(), children: [child_spec()]}
+  # Output: StreamData.t([child_spec()]) in generation order.
+  # Children are prepended for O(1) accumulation, then reversed once at the end.
   defp pick_children(%{child_count: 0, children: children}) do
     StreamData.constant(Enum.reverse(children))
   end
@@ -198,6 +222,9 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Builds one child requirement and its subtree, then continues picking siblings.
+  #
+  # Input:  state with :remaining_names, child_name :: String.t()
+  # Output: StreamData.t([child_spec()]) via attach_child_pattern/1 recursion.
   defp build_child_spec(state, child_name) do
     StreamData.bind(child_edge(), fn edge ->
       attach_child_pattern(Map.merge(state, %{edge: edge, child_name: child_name}))
@@ -205,6 +232,11 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Attaches a generated child subtree and recurses to pick remaining siblings.
+  #
+  # Input:  state with :edge, :child_name, :remaining_names, :depth, :child_count, :children
+  # Output: StreamData.t([child_spec()])
+  # `names_remaining_after_subtree` prevents reusing names consumed deeper in the
+  # child subtree, preserving the tree shape.
   defp attach_child_pattern(state) do
     StreamData.bind(
       subpattern_tree(state.child_name, state.remaining_names, state.depth),
@@ -223,6 +255,8 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Generates the direction and edge type for one child requirement.
+  #
+  # Output: StreamData.t(%{direction: :incoming | :outgoing, edge_type: String.t()})
   defp child_edge do
     StreamData.fixed_map(%{
       direction: StreamData.member_of([:incoming, :outgoing]),
@@ -231,6 +265,9 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Collects node names used in a pattern subtree.
+  #
+  # Input:  nested_pattern()
+  # Output: [String.t()], used to remove already-consumed names from sibling picks.
   defp subtree_names(pattern) do
     [pattern.name | Enum.flat_map(pattern.children, fn child -> subtree_names(child.pattern) end)]
   end
@@ -331,6 +368,13 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Flattens the nested generated pattern into the standing-query maps.
+  #
+  # Input:
+  #   pattern :: nested_pattern()
+  #   parent_name :: String.t() | nil
+  #   acc :: %{subpatterns: %{id => %Subpattern{}}, parent_subpattern_ids: %{id => parent_id}}
+  # Output: same acc shape, fully populated for the subtree.
+  # This is the nested-tree -> flat engine IR boundary.
   defp flatten_pattern(pattern, parent_name, acc) do
     subpattern = %Subpattern{
       subpattern_id: pattern.name,
