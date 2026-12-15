@@ -75,7 +75,11 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
 
       assert actual_root_ids == expected_root_ids
 
-      # Keep global registries bounded across many generated cases in one test process.
+      # `on_exit` is final crash-safety cleanup for the test process.
+      # These in-loop clears prevent stale standing-query registrations and
+      # manager bookkeeping from accumulating across many generated cases in one
+      # `check all`. Node processes may still accumulate for the life of the test
+      # process; full node teardown/isolation remains a follow-up.
       Registry.clear()
       Manager.clear()
     end
