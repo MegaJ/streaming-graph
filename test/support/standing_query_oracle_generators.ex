@@ -175,28 +175,10 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   #
   #     [%{source: "node_0", target: "node_2", edge_type: "EVENT"}]
   #
-  #     []
-  #
   #     [
-  #       %{source: "node_0", target: "node_2", edge_type: "EVENT"},
-  #       %{source: "node_2", target: "node_2", edge_type: "NEXT"}
-  #     ]
-  #
-  #     [
-  #       %{source: "node_3", target: "node_1", edge_type: "EVENT"},
-  #       %{source: "node_1", target: "node_0", edge_type: "NEXT"},
-  #       %{source: "node_1", target: "node_3", edge_type: "EVENT"},
-  #       %{source: "node_2", target: "node_0", edge_type: "NEXT"},
-  #       %{source: "node_1", target: "node_2", edge_type: "EVENT"}
-  #     ]
-  #
-  #     [
-  #       %{source: "node_0", target: "node_0", edge_type: "NEXT"},
-  #       %{source: "node_1", target: "node_2", edge_type: "NEXT"},
-  #       %{source: "node_0", target: "node_2", edge_type: "EVENT"},
-  #       %{source: "node_0", target: "node_2", edge_type: "NEXT"},
-  #       %{source: "node_0", target: "node_1", edge_type: "NEXT"},
-  #       %{source: "node_2", target: "node_1", edge_type: "NEXT"}
+  #       %{source: "node_2", target: "node_2", edge_type: "NEXT"},
+  #       %{source: "node_0", target: "node_1", edge_type: "EVENT"},
+  #       %{source: "node_1", target: "node_0", edge_type: "NEXT"}
   #     ]
   defp edges(names) do
     edge =
