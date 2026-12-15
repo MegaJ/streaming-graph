@@ -1,0 +1,11 @@
+{
+  "ok": false,
+  "error": {
+    "message": "error: unexpected token `(`, expected clause\n  --> query: 1:22\n   |\n 1 | RETURN text.urlencode(\"x\") AS encoded\n   |                      ^\n",
+    "kind": "syntax",
+    "span": {
+      "start": 21,
+      "end": 22
+    }
+  }
+}

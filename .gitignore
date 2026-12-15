@@ -25,3 +25,6 @@ streaming_graph-*.tar
 # JavaScript dependencies are managed with pnpm (lefthook only for now).
 /node_modules/
 
+
+# Rust parser spike build artifacts.
+/tools/cypher_ast_port/target/

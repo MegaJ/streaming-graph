@@ -1,0 +1,88 @@
+{
+  "ok": true,
+  "ast": {
+    "statements": [
+      {
+        "options": [],
+        "body": {
+          "SingleQuery": {
+            "use_clause": null,
+            "kind": {
+              "SinglePart": {
+                "clauses": [],
+                "body": {
+                  "Return": {
+                    "group_by": null,
+                    "distinct": false,
+                    "star": false,
+                    "items": [
+                      {
+                        "expression": {
+                          "PropertyLookup": {
+                            "base": {
+                              "Parameter": {
+                                "name": {
+                                  "name": "that",
+                                  "span": {
+                                    "start": 8,
+                                    "end": 12
+                                  }
+                                },
+                                "span": {
+                                  "start": 7,
+                                  "end": 12
+                                }
+                              }
+                            },
+                            "property": {
+                              "name": {
+                                "name": "pid",
+                                "span": {
+                                  "start": 13,
+                                  "end": 16
+                                }
+                              }
+                            },
+                            "span": {
+                              "start": 7,
+                              "end": 16
+                            }
+                          }
+                        },
+                        "alias": {
+                          "name": {
+                            "name": "process_id",
+                            "span": {
+                              "start": 20,
+                              "end": 30
+                            }
+                          }
+                        },
+                        "expression_text": "$that.pid",
+                        "expression_span": {
+                          "start": 7,
+                          "end": 16
+                        }
+                      }
+                    ],
+                    "order": null,
+                    "skip": null,
+                    "limit": null,
+                    "span": {
+                      "start": 0,
+                      "end": 30
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "span": {
+      "start": 0,
+      "end": 30
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "ok": false,
+  "error": {
+    "message": "error: unexpected token `(`, expected clause\n  --> query: 11:43\n   |\n 11 |      \"http://localhost/#\" + text.urlencode(\"id(file)='\" + strId(file) + \"'\") AS url\n   |                                           ^\n",
+    "kind": "syntax",
+    "span": {
+      "start": 648,
+      "end": 649
+    }
+  }
+}
