@@ -88,6 +88,7 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   # each node: max total edges is factor * node_count. A single node may still
   # have more than `@edge_count_factor` incident edges, and self-loops are allowed.
   @edge_count_factor 2
+  @default_max_nodes 5
 
   @doc "Generates a random case: graph, operations, and a tree-shaped standing query."
   @spec oracle_case() :: StreamData.t(map())
@@ -120,9 +121,13 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
     end)
   end
 
-  # Generates 1..5 distinct node names so each case stays small and fast.
+  # Generates 1..max distinct node names so each case stays small and fast.
+  # Max is configurable so CI can stress larger cases without slowing local loops.
   defp node_names do
-    StreamData.integer(1..5)
+    max_nodes = max_nodes()
+
+    1..max_nodes
+    |> StreamData.integer()
     |> StreamData.map(fn count -> Enum.map(0..(count - 1), &"node_#{&1}") end)
   end
 
@@ -413,5 +418,12 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
 
   defp maybe_put_parent(parent_subpattern_ids, name, parent_name) do
     Map.put(parent_subpattern_ids, name, parent_name)
+  end
+
+  # Configurable graph-size cap for generated oracle cases.
+  defp max_nodes do
+    "STREAMING_GRAPH_ORACLE_MAX_NODES"
+    |> System.get_env(Integer.to_string(@default_max_nodes))
+    |> String.to_integer()
   end
 end
