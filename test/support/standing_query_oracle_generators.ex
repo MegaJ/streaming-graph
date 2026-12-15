@@ -105,6 +105,18 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Adds generated edges/pattern after node properties are fixed.
+  #
+  # Example return shape:
+  #
+  #     %{
+  #       graph: %{node_id_0 => %{properties: %{"type" => "WRITE"}, labels: MapSet.new(), half_edges: MapSet.new([{:outgoing, "EVENT", node_id_1}])}},
+  #       operations: [
+  #         {node_id_0, {:set_property, "type", "WRITE"}},
+  #         {node_id_0, {:add_half_edge, {:outgoing, "EVENT", node_id_1}}},
+  #         {node_id_1, {:add_half_edge, {:incoming, "EVENT", node_id_0}}}
+  #       ],
+  #       standing_query: %StreamingGraph.StandingQuery{root_subpattern_id: "node_0", ...}
+  #     }
   defp build_case_for_properties(case_prefix, names, properties_by_name) do
     StreamData.bind(edges(names), fn edges ->
       StreamData.map(StandingQueryPatternGenerators.tree_pattern(names), fn pattern ->
@@ -121,7 +133,12 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Generates 1..max distinct node names so each case stays small and fast.
-  # Max is configurable so CI can stress larger cases without slowing local loops.
+  #
+  # Examples (max_nodes = 5):
+  #
+  #     ["node_0"]
+  #     ["node_0", "node_1", "node_2"]
+  #     ["node_0", "node_1", "node_2", "node_3", "node_4"]
   defp node_names do
     max_nodes = max_nodes()
 
@@ -131,6 +148,11 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Generates an optional `type` property for each node. `nil` means no property.
+  #
+  # Examples:
+  #
+  #     %{"node_0" => "WRITE", "node_1" => nil}
+  #     %{"node_0" => nil, "node_1" => "READ", "node_2" => "DELETE"}
   defp node_properties(names) do
     names
     |> Enum.map(fn name ->
@@ -144,9 +166,38 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
 
   # Generates a small set of directed edges between generated node names.
   #
-  # The max is a total-case cap (`@edge_count_factor * node_count`), not a per-node
-  # limit. Because edges are sampled independently, a node may participate in more
-  # than `@edge_count_factor` incident edges and self-loops are allowed.
+  # Total-case cap: at most `@edge_count_factor * length(names)` edges.
+  # A node may have more than `@edge_count_factor` incident edges; self-loops allowed.
+  #
+  # Example possible outputs (actual edge_type values here are "EVENT"/"NEXT"):
+  #
+  #     []
+  #
+  #     [%{source: "node_0", target: "node_2", edge_type: "EVENT"}]
+  #
+  #     []
+  #
+  #     [
+  #       %{source: "node_0", target: "node_2", edge_type: "EVENT"},
+  #       %{source: "node_2", target: "node_2", edge_type: "NEXT"}
+  #     ]
+  #
+  #     [
+  #       %{source: "node_3", target: "node_1", edge_type: "EVENT"},
+  #       %{source: "node_1", target: "node_0", edge_type: "NEXT"},
+  #       %{source: "node_1", target: "node_3", edge_type: "EVENT"},
+  #       %{source: "node_2", target: "node_0", edge_type: "NEXT"},
+  #       %{source: "node_1", target: "node_2", edge_type: "EVENT"}
+  #     ]
+  #
+  #     [
+  #       %{source: "node_0", target: "node_0", edge_type: "NEXT"},
+  #       %{source: "node_1", target: "node_2", edge_type: "NEXT"},
+  #       %{source: "node_0", target: "node_2", edge_type: "EVENT"},
+  #       %{source: "node_0", target: "node_2", edge_type: "NEXT"},
+  #       %{source: "node_0", target: "node_1", edge_type: "NEXT"},
+  #       %{source: "node_2", target: "node_1", edge_type: "NEXT"}
+  #     ]
   defp edges(names) do
     edge =
       StreamData.fixed_map(%{
@@ -160,11 +211,33 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Builds stable node ids for one generated case.
+  #
+  # Example (shape):
+  #
+  #     %{
+  #       "node_0" => <<...16 bytes...>>,
+  #       "node_1" => <<...16 bytes...>>
+  #     }
   defp node_ids(case_prefix, names) do
     Map.new(names, fn name -> {name, NodeId.from_values([case_prefix, name])} end)
   end
 
   # Builds a plain graph map for the brute-force oracle.
+  #
+  # Example (shape):
+  #
+  #     %{
+  #       node_id_0 => %{
+  #         properties: %{"type" => "WRITE"},
+  #         labels: MapSet.new(),
+  #         half_edges: MapSet.new([{:outgoing, "EVENT", node_id_1}])
+  #       },
+  #       node_id_1 => %{
+  #         properties: %{},
+  #         labels: MapSet.new(),
+  #         half_edges: MapSet.new([{:incoming, "EVENT", node_id_0}])
+  #       }
+  #     }
   defp build_graph(node_ids, properties_by_name, edges) do
     Map.new(node_ids, fn {name, node_id} ->
       properties =
@@ -183,6 +256,14 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Builds write operations that establish the same graph in the live engine.
+  #
+  # Example:
+  #
+  #     [
+  #       {node_id_0, {:set_property, "type", "WRITE"}},
+  #       {node_id_0, {:add_half_edge, {:outgoing, "EVENT", node_id_1}}},
+  #       {node_id_1, {:add_half_edge, {:incoming, "EVENT", node_id_0}}}
+  #     ]
   defp build_operations(node_ids, properties_by_name, edges) do
     property_operations =
       Enum.flat_map(node_ids, fn {name, node_id} ->
@@ -207,6 +288,12 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Returns all half-edges incident to one named node.
+  #
+  # Example:
+  #
+  #     name: "node_0"
+  #     edges: [%{source: "node_0", edge_type: "EVENT", target: "node_1"}]
+  #     => [{:outgoing, "EVENT", node_id_1}]
   defp half_edges_for(node_ids, edges, name) do
     Enum.flat_map(edges, fn edge ->
       source_matches? = edge.source == name
@@ -225,9 +312,16 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Adds a half-edge when the node participates in that endpoint.
+  #
+  # Examples:
+  #
+  #     maybe_add_half_edge([], true, {:outgoing, "EVENT", node_id_1})
+  #     #=> [{:outgoing, "EVENT", node_id_1}]
+  #
+  #     maybe_add_half_edge([{:outgoing, "EVENT", node_id_1}], false, {:incoming, "EVENT", node_id_0})
+  #     #=> [{:outgoing, "EVENT", node_id_1}]
   defp maybe_add_half_edge(half_edges, true, half_edge), do: [half_edge | half_edges]
   defp maybe_add_half_edge(half_edges, false, _half_edge), do: half_edges
-
 
   # Configurable graph-size cap for generated oracle cases.
   defp max_nodes do
