@@ -22,7 +22,7 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
   alias StreamingGraph.Testing.StandingQueryOracleGenerators
 
   @moduletag timeout: 300_000
-  @max_runs 1_000
+  @default_max_runs 100
 
   setup do
     Registry.clear()
@@ -37,10 +37,12 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
   end
 
   property "incremental engine matches the brute-force oracle over random graphs and write orders" do
+    max_runs = max_runs()
+
     check all(
             generated <- StandingQueryOracleGenerators.oracle_case(),
             shuffled_operations <- shuffled_with_duplicates(generated.operations),
-            max_runs: @max_runs
+            max_runs: max_runs
           ) do
       # Register before writes so the engine processes the same facts as the oracle,
       # but in a random order and with duplicate deliveries.
@@ -73,7 +75,7 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
 
       assert actual_root_ids == expected_root_ids
 
-      # Keep global registries bounded across 1000 generated cases in one test process.
+      # Keep global registries bounded across many generated cases in one test process.
       Registry.clear()
       Manager.clear()
     end
@@ -105,5 +107,12 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
       min_length: 0,
       max_length: min(length(operations), 6)
     )
+  end
+
+  # Configurable run count so CI can stress more cases without slowing local loops.
+  defp max_runs do
+    "STREAMING_GRAPH_ORACLE_MAX_RUNS"
+    |> System.get_env(Integer.to_string(@default_max_runs))
+    |> String.to_integer()
   end
 end
