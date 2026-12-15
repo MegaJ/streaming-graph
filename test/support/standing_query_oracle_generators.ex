@@ -84,6 +84,10 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
 
   @edge_types ["EVENT", "NEXT"]
   @event_types ["WRITE", "READ", "DELETE", "SEND"]
+  # Total-edge cap factor for generated cases. This bounds the whole case, not
+  # each node: max total edges is factor * node_count. A single node may still
+  # have more than `@edge_count_factor` incident edges, and self-loops are allowed.
+  @edge_count_factor 2
 
   @doc "Generates a random case: graph, operations, and a tree-shaped standing query."
   @spec oracle_case(String.t()) :: StreamData.t(map())
@@ -134,6 +138,10 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   end
 
   # Generates a small set of directed edges between generated node names.
+  #
+  # The max is a total-case cap (`@edge_count_factor * node_count`), not a per-node
+  # limit. Because edges are sampled independently, a node may participate in more
+  # than `@edge_count_factor` incident edges and self-loops are allowed.
   defp edges(names) do
     edge =
       StreamData.fixed_map(%{
@@ -142,7 +150,8 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
         target: StreamData.member_of(names)
       })
 
-    StreamData.uniq_list_of(edge, max_length: length(names) * 2)
+    max_total_edges = @edge_count_factor * length(names)
+    StreamData.uniq_list_of(edge, max_length: max_total_edges)
   end
 
   # Generates a rooted tree pattern. Depth is limited to 2 levels to keep cases small.
