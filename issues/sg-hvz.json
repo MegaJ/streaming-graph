@@ -2,13 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-15T12:22:09Z",
+  "close_reason": "All M4 slices (sg-hvz.1-.6) merged; oracle property + synthetic APT acceptance pass",
   "created": "2026-12-08T10:49:43Z",
   "description": "M4 milestone (§15): incremental standing-query engine — compiler from IR, evaluator (§8.5), manager, registration, quiescence. Done when the oracle property test (§14.2) passes at 1,000+ generated cases and synthetic APT data produces exactly one match, using hand-built IR (no Cypher yet).\n\nSlices (one PR/worktree each):\n- A: StandingQueryRegistry (ETS) + manager/registration (§5/§8.7)\n- B: node-side standing-query state/subscription messages (§6/§8.3-§8.6 plumbing)\n- C: evaluator + incremental delivery (§8.5-§8.6)\n- D: oracle property test (1k+) + synthetic APT acceptance (§14.2/§14.3)\n\nDependency note: B depends on A (registry/manager contract + node init reads registry). A/B are not safely parallel without a stubbed contract.\n\nMermaid:\ngraph LR\n  A[\"A sg-hvz.1: registry+manager\"] --\u003e B[\"B sg-hvz.2: node SQ state/messages\"]\n  B --\u003e C[\"C sg-hvz.3: evaluator+delivery\"]\n  C --\u003e D[\"D sg-hvz.4: oracle+synthetic APT\"]",
   "id": "sg-hvz",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "M4: incremental standing-query engine",
   "type": "epic",
-  "updated_at": "2026-12-08T10:51:19Z"
+  "updated_at": "2026-12-15T12:22:09Z"
 }
