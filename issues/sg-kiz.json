@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-16T08:12:35Z",
@@ -7,8 +7,8 @@
   "id": "sg-kiz",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "M5a decypher spike: backtick namespaced calls",
   "type": "task",
-  "updated_at": "2026-12-16T08:12:35Z"
+  "updated_at": "2026-12-16T08:12:39Z"
 }
