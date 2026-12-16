@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-16T08:12:35Z",
+  "description": "Use backticked text.urlencode in tier-0 enrichment and construct dotted-name fixtures; update SOURCES.md decision.",
+  "id": "sg-kiz",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "M5a decypher spike: backtick namespaced calls",
+  "type": "task",
+  "updated_at": "2026-12-16T08:12:35Z"
+}
