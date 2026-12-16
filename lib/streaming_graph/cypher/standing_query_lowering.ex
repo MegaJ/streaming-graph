@@ -94,7 +94,7 @@ defmodule StreamingGraph.Cypher.StandingQueryLowering do
          graph
        )
        when direction in [:left, :right] and is_binary(edge_type) and is_binary(next_node) do
-    edge = normalize_edge(current_node, next_node, direction, edge_type)
+    edge = normalize_edge({current_node, next_node, direction, edge_type})
     graph = %{graph | nodes: MapSet.put(graph.nodes, next_node), edges: graph.edges ++ [edge]}
 
     add_pattern_elements(rest, next_node, graph)
@@ -113,10 +113,10 @@ defmodule StreamingGraph.Cypher.StandingQueryLowering do
   end
 
   # Normalizes an edge into {from_node, to_node, edge_type} in the Cypher arrow direction.
-  defp normalize_edge(left_node, right_node, :right, edge_type),
+  defp normalize_edge({left_node, right_node, :right, edge_type}),
     do: {left_node, right_node, edge_type}
 
-  defp normalize_edge(left_node, right_node, :left, edge_type),
+  defp normalize_edge({left_node, right_node, :left, edge_type}),
     do: {right_node, left_node, edge_type}
 
   defp validate_connected_tree(%{nodes: nodes, edges: edges}, root_variable) do
@@ -265,21 +265,19 @@ defmodule StreamingGraph.Cypher.StandingQueryLowering do
 
   defp build_parent_subpattern_ids(%{nodes: nodes, edges: edges}, root_variable) do
     adjacency = adjacency(edges)
+    parents = bfs_parents(root_variable, adjacency)
 
     nodes
     |> Enum.sort()
+    |> Enum.reject(&(&1 == root_variable))
     |> Enum.reduce_while({:ok, %{}}, fn node, {:ok, acc} ->
-      if node == root_variable do
-        {:cont, {:ok, acc}}
-      else
-        case parent_of(node, root_variable, adjacency) do
-          nil ->
-            {:halt,
-             unsupported("MATCH pattern must form a connected tree rooted at #{root_variable}")}
+      case Map.get(parents, node) do
+        nil ->
+          {:halt,
+           unsupported("MATCH pattern must form a connected tree rooted at #{root_variable}")}
 
-          parent ->
-            {:cont, {:ok, Map.put(acc, node, parent)}}
-        end
+        parent ->
+          {:cont, {:ok, Map.put(acc, node, parent)}}
       end
     end)
   end
@@ -292,12 +290,18 @@ defmodule StreamingGraph.Cypher.StandingQueryLowering do
   end
 
   defp bfs_parents(root_variable, adjacency) do
-    do_bfs([root_variable], MapSet.new([root_variable]), %{root_variable => nil}, adjacency)
+    state = %{
+      queue: [root_variable],
+      visited: MapSet.new([root_variable]),
+      parents: %{root_variable => nil}
+    }
+
+    do_bfs(state, adjacency)
   end
 
-  defp do_bfs([], _visited, parents, _adjacency), do: parents
+  defp do_bfs(%{queue: []} = state, _adjacency), do: state.parents
 
-  defp do_bfs([current | rest], visited, parents, adjacency) do
+  defp do_bfs(%{queue: [current | rest], visited: visited, parents: parents}, adjacency) do
     neighbors =
       adjacency
       |> Map.get(current, [])
@@ -305,12 +309,17 @@ defmodule StreamingGraph.Cypher.StandingQueryLowering do
       |> Enum.reject(&MapSet.member?(visited, &1))
       |> Enum.sort()
 
-    new_visited = Enum.reduce(neighbors, visited, &MapSet.put(&2, &1))
+    next_state =
+      Enum.reduce(neighbors, %{queue: rest, visited: visited, parents: parents}, fn neighbor,
+                                                                                    acc ->
+        %{
+          queue: acc.queue ++ [neighbor],
+          visited: MapSet.put(acc.visited, neighbor),
+          parents: Map.put(acc.parents, neighbor, current)
+        }
+      end)
 
-    new_parents =
-      Enum.reduce(neighbors, parents, fn neighbor, acc -> Map.put(acc, neighbor, current) end)
-
-    do_bfs(rest ++ neighbors, new_visited, new_parents, adjacency)
+    do_bfs(next_state, adjacency)
   end
 
   defp unsupported(message) do

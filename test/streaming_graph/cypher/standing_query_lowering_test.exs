@@ -59,7 +59,7 @@ defmodule StreamingGraph.Cypher.StandingQueryLoweringTest do
              )
 
     assert error.reason == :unsupported_standing_query_shape
-    assert is_binary(error.message)
+    assert error.message != ""
   end
 
   test "returns an explicit error for invalid cypher syntax", %{executable_path: executable_path} do
@@ -70,7 +70,7 @@ defmodule StreamingGraph.Cypher.StandingQueryLoweringTest do
              )
 
     assert error.reason == :syntax
-    assert is_binary(error.message)
+    assert error.message != ""
   end
 
   defp build_port_executable! do
