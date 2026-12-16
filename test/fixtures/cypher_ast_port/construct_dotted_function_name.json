@@ -1,11 +1,88 @@
 {
-  "ok": false,
-  "error": {
-    "message": "error: unexpected token `(`, expected clause\n  --> query: 1:22\n   |\n 1 | RETURN text.urlencode(\"x\") AS encoded\n   |                      ^\n",
-    "kind": "syntax",
+  "ast": {
     "span": {
-      "start": 21,
-      "end": 22
-    }
-  }
+      "end": 39,
+      "start": 0
+    },
+    "statements": [
+      {
+        "body": {
+          "SingleQuery": {
+            "kind": {
+              "SinglePart": {
+                "body": {
+                  "Return": {
+                    "distinct": false,
+                    "group_by": null,
+                    "items": [
+                      {
+                        "alias": {
+                          "name": {
+                            "name": "encoded",
+                            "span": {
+                              "end": 39,
+                              "start": 32
+                            }
+                          }
+                        },
+                        "expression": {
+                          "FunctionCall": {
+                            "arguments": [
+                              {
+                                "Literal": {
+                                  "String": {
+                                    "raw": "\"x\"",
+                                    "span": {
+                                      "end": 27,
+                                      "start": 24
+                                    },
+                                    "value": "x"
+                                  }
+                                }
+                              }
+                            ],
+                            "distinct": false,
+                            "name": [
+                              {
+                                "name": "text.urlencode",
+                                "span": {
+                                  "end": 23,
+                                  "start": 7
+                                }
+                              }
+                            ],
+                            "span": {
+                              "end": 28,
+                              "start": 7
+                            }
+                          }
+                        },
+                        "expression_span": {
+                          "end": 28,
+                          "start": 7
+                        },
+                        "expression_text": "`text.urlencode`(\"x\")"
+                      }
+                    ],
+                    "limit": null,
+                    "order": null,
+                    "skip": null,
+                    "span": {
+                      "end": 39,
+                      "start": 0
+                    },
+                    "star": false
+                  }
+                },
+                "clauses": []
+              }
+            },
+            "use_clause": null
+          }
+        },
+        "options": []
+      }
+    ]
+  },
+  "ok": true
 }

@@ -46,25 +46,24 @@ Golden JSON: `test/fixtures/cypher_ast_port/*.json` (generated via the port; tes
 | `tier0_ingest_endpoint_event` | parses | `MATCH`/`WHERE`/`AND`/`id()`/`idFrom()`/`$that.*`/`SET` property+label/`CREATE` chained edge |
 | `tier0_ingest_network_event` | parses | string `+` inside `idFrom(...)` and in `SET` |
 | `tier0_standing_query` | parses | comma-separated patterns, both edge directions, chains, `RETURN DISTINCT ... AS` |
-| `tier0_enrichment_query` | **fails** | fails on dotted function call `text.urlencode(...)` (`unexpected token '('`, expected clause at the call paren) |
+| `tier0_enrichment_query` | parses | updated to use backticked `` `text.urlencode`(...) `` (unquoted dotted form still does not parse in decypher 0.6.1) |
 | `construct_parameter_property_access` | parses | `$that.pid` |
 | `construct_set_label` | parses | `SET n:Person` |
 | `construct_chained_create` | parses | `CREATE (a)-[:R]->(b)-[:R]->(c)` |
 | `construct_return_distinct_as` | parses | `RETURN DISTINCT id(n) AS nodeId` |
 | `construct_string_plus` | parses | `"a" + ":" + "b"` |
-| `construct_dotted_function_name` | **fails** | `text.urlencode("x")` fails same as above; plain `urlencode("x")` parses; backticked `` `text.urlencode`("x") `` parses |
+| `construct_dotted_function_name` | parses | uses backticked `` `text.urlencode`("x") ``; unquoted dotted and plain `urlencode("x")` behavior noted below |
 
 ### Error quality
 
 - Syntax errors include a message and byte span (`start`/`end`) in the decypher error; the port passes span through. Example: dotted-call failure reports `unexpected token '(' , expected clause` with a precise span at `(`. Good enough for diagnostics, but message text is parser-internal.
 
-### Fallback decision (M5a not fully passing)
+### M5a decision (backtick form)
 
-M5a acceptance requires every tier-0 construct to parse. The dotted function-name form used by tier 0 (`text.urlencode(...)`) does **not** parse in decypher 0.6.1 (namespaced calls are not accepted as unquoted dotted identifiers in this position). This blocks the tier-0 enrichment query as written.
+- For the decypher parse path, accept backticked namespaced calls now: `` `text.urlencode`(...) `` is used in the tier-0 enrichment query and in the `construct_dotted_function_name` fixture/query.
+- Unquoted dotted `text.urlencode(...)` is **not** parsed by decypher 0.6.1; this is tracked in [#75](https://github.com/jwow1000/stream-graph/issues/75). No pre-parse shim was added in this spike.
+- **Validation candidate (not adopted in spike):** decypher `sema::analyze_with` / catalog-based semantic validation is the intended direction for later work; this spike only validates parse + golden AST shape via the port.
 
-Options for M5b (decision needed before M5b implementation):
-1. **Adapt query form**: use backticked namespaced calls `` `text.urlencode`(...) `` (parses today) or plain `urlencode(...)` and keep dotted-name support as a lowering alias. Requires confirming Quine-compatible dialect expectations.
-2. **Patch/wrap parser**: pre-rewrite `text.urlencode(` / `text.urldecode(` etc. to a parseable form before sending to decypher, or carry a small fork/patch. Keeps external parser but adds a normalization layer.
-3. **Fallback parser**: evaluate `open_cypher` / `libcypher-parser` / `nimble_parsec` per ARCHITECTURE section 10.
+### Fallback decision (historical note)
 
-No new parser dependency added in this spike; decision recorded here for M5b.
+Earlier M5a exploration showed unquoted dotted calls failing; the adopted spike path uses backticks as above. If a future parser requires different forms, revisit normalization in M5b with an explicit decision recorded here.

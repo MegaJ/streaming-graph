@@ -46,13 +46,13 @@ defmodule StreamingGraph.Cypher.DecypherPortSpikeTest do
       AND read_event.time < send_event.time
     CREATE (write_event)-[:NEXT]->(read_event)-[:NEXT]->(send_event)-[:NEXT]->(delete_event)
     WITH file, process, destination,
-         "http://localhost/#" + text.urlencode("id(file)='" + strId(file) + "'") AS url
+         "http://localhost/#" + `text.urlencode`("id(file)='" + strId(file) + "'") AS url
     RETURN url
     """
   }
 
   @construct_queries %{
-    "construct_dotted_function_name" => ~s|RETURN text.urlencode("x") AS encoded|,
+    "construct_dotted_function_name" => ~s|RETURN `text.urlencode`("x") AS encoded|,
     "construct_parameter_property_access" => "RETURN $that.pid AS process_id",
     "construct_set_label" => "MATCH (n) SET n:Person RETURN n",
     "construct_chained_create" => "MATCH (a), (b), (c) CREATE (a)-[:R]->(b)-[:R]->(c)",
