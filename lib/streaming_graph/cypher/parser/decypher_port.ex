@@ -3,15 +3,23 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   Cypher parser adapter backed by the local decypher Rust port.
 
   The port communicates over stdin/stdout using 4-byte big-endian packet framing.
+
+  The adapter can either run one request per OS process (default) or reuse a
+  long-lived port process owned by this module when `:server` is provided.
   """
 
   @behaviour StreamingGraph.Cypher.Parser
 
+  use GenServer
+
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Parsed
 
+  require Logger
+
   @default_manifest "tools/cypher_ast_port/Cargo.toml"
   @default_timeout 15_000
+  @executable_name "cypher_ast_port"
 
   @type options :: keyword()
 
@@ -25,11 +33,10 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
       true
 
   """
-  @impl true
+  @impl StreamingGraph.Cypher.Parser
   @spec parse(String.t(), options()) :: {:ok, Parsed.t()} | {:error, Error.t()}
   def parse(query_text, options \\ []) when is_binary(query_text) and is_list(options) do
-    with {:ok, executable_path} <- executable_path(options),
-         {:ok, response} <- request(executable_path, %{op: "parse", query: query_text}, options) do
+    with {:ok, response} <- request(%{op: "parse", query: query_text}, options) do
       case response do
         %{"ok" => true, "ast" => ast} when is_map(ast) ->
           {:ok, %Parsed{text: query_text, ast: ast, parser: __MODULE__}}
@@ -53,17 +60,12 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
       :ok
 
   """
-  @impl true
+  @impl StreamingGraph.Cypher.Parser
   @spec analyze(String.t(), map(), options()) :: :ok | {:error, Error.t()}
   def analyze(query_text, catalog, options \\ [])
       when is_binary(query_text) and is_map(catalog) and is_list(options) do
-    with {:ok, executable_path} <- executable_path(options),
-         {:ok, response} <-
-           request(
-             executable_path,
-             %{op: "analyze", query: query_text, catalog: catalog},
-             options
-           ) do
+    with {:ok, response} <-
+           request(%{op: "analyze", query: query_text, catalog: catalog}, options) do
       case response do
         %{"ok" => true} ->
           :ok
@@ -77,51 +79,133 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
     end
   end
 
+  @doc """
+  Starts a long-lived decypher port process for reuse across requests.
+
+  Pass the returned server as `server: server` in `parse/2` or `analyze/3`.
+  """
+  @spec start_link(options()) :: GenServer.on_start()
+  def start_link(options \\ []) when is_list(options) do
+    GenServer.start_link(__MODULE__, options, Keyword.take(options, [:name]))
+  end
+
+  @doc "Stops a long-lived decypher port process."
+  @spec stop(GenServer.server()) :: :ok
+  def stop(server), do: GenServer.stop(server)
+
+  @impl GenServer
+  def init(options) do
+    with {:ok, executable_path} <- executable_path(options) do
+      {:ok, %{executable_path: executable_path, port: nil, options: options}}
+    end
+  end
+
+  @impl GenServer
+  def handle_call({:request, payload, options}, _from, state) do
+    timeout =
+      Keyword.get(options, :timeout, Keyword.get(state.options, :timeout, @default_timeout))
+
+    case ensure_port(state) do
+      {:ok, state} ->
+        {reply, state} = request_on_port(state.port, payload, timeout, state)
+        {:reply, reply, state}
+
+      {:error, reason} ->
+        {:reply, {:error, reason}, state}
+    end
+  end
+
+  @impl GenServer
+  def handle_info({port, {:exit_status, status}}, %{port: port} = state) do
+    Logger.warning("cypher_ast_port exited status=#{status}")
+    {:noreply, %{state | port: nil}}
+  end
+
+  def handle_info({port, {:data, _data}}, %{port: port} = state), do: {:noreply, state}
+  def handle_info(_message, state), do: {:noreply, state}
+
+  @impl GenServer
+  def terminate(_reason, %{port: port}) when is_port(port) do
+    safe_close_port(port)
+    :ok
+  end
+
+  def terminate(_reason, _state), do: :ok
+
   @spec executable_path(options()) :: {:ok, String.t()} | {:error, Error.t()}
   defp executable_path(options) do
-    case Keyword.get(options, :executable_path) do
-      path when is_binary(path) ->
-        {:ok, path}
+    cond do
+      is_binary(Keyword.get(options, :executable_path)) ->
+        {:ok, Keyword.get(options, :executable_path)}
 
-      _ ->
-        manifest_path =
-          options
-          |> Keyword.get(:manifest_path, @default_manifest)
-          |> Path.expand()
+      is_binary(Keyword.get(options, :manifest_path)) ->
+        build_executable(options)
 
-        project_directory = Path.dirname(manifest_path)
+      is_binary(config(:executable_path)) ->
+        {:ok, config(:executable_path)}
 
-        case System.cmd(
-               "cargo",
-               ["build", "--manifest-path", manifest_path],
-               cd: project_directory,
-               stderr_to_stdout: true
-             ) do
-          {_output, 0} ->
-            {:ok, Path.join([project_directory, "target", "debug", "cypher_ast_port"])}
+      is_binary(config(:manifest_path)) ->
+        build_executable(Keyword.put_new(options, :manifest_path, config(:manifest_path)))
 
-          {output, status} ->
-            {:error,
-             Error.new(:port, "cargo build failed for cypher_ast_port", nil, %{
-               status: status,
-               output: output
-             })}
+      true ->
+        build_executable(options)
+    end
+  end
+
+  @spec build_executable(options()) :: {:ok, String.t()} | {:error, Error.t()}
+  defp build_executable(options) do
+    manifest_path =
+      options
+      |> Keyword.get(:manifest_path, @default_manifest)
+      |> Path.expand()
+
+    project_directory = Path.dirname(manifest_path)
+
+    with :ok <- cargo_build(manifest_path, project_directory) do
+      {:ok, Path.join([project_directory, "target", "debug", @executable_name])}
+    end
+  end
+
+  @spec cargo_build(String.t(), String.t()) :: :ok | {:error, Error.t()}
+  defp cargo_build(manifest_path, project_directory) do
+    arguments = ["build", "--manifest-path", manifest_path]
+
+    case System.cmd("cargo", arguments, cd: project_directory, stderr_to_stdout: true) do
+      {_output, 0} ->
+        :ok
+
+      {output, status} ->
+        message = "cargo build failed for #{@executable_name}"
+
+        {:error, Error.new(:port, message, nil, %{status: status, output: output})}
+    end
+  end
+
+  @spec request(map(), options()) :: {:ok, map()} | {:error, Error.t()}
+  defp request(payload, options) do
+    cond do
+      Keyword.has_key?(options, :executable_path) or Keyword.has_key?(options, :manifest_path) ->
+        with {:ok, executable_path} <- executable_path(options) do
+          request_once(executable_path, payload, options)
+        end
+
+      server = Keyword.get(options, :server) || config(:server) ->
+        timeout = Keyword.get(options, :timeout, @default_timeout)
+        GenServer.call(server, {:request, payload, options}, timeout + 100)
+
+      true ->
+        with {:ok, executable_path} <- executable_path(options) do
+          request_once(executable_path, payload, options)
         end
     end
   end
 
-  @spec request(String.t(), map(), options()) :: {:ok, map()} | {:error, Error.t()}
-  defp request(executable_path, payload, options) do
+  @spec request_once(String.t(), map(), options()) :: {:ok, map()} | {:error, Error.t()}
+  defp request_once(executable_path, payload, options) do
     timeout = Keyword.get(options, :timeout, @default_timeout)
 
     try do
-      port =
-        Port.open({:spawn_executable, String.to_charlist(executable_path)}, [
-          :binary,
-          {:packet, 4},
-          :exit_status
-        ])
-
+      port = open_port(executable_path)
       request_with_port(port, payload, timeout)
     rescue
       error in ErlangError ->
@@ -138,18 +222,7 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
 
     receive do
       {^port, {:data, response_payload}} ->
-        case Jason.decode(response_payload) do
-          {:ok, response} when is_map(response) ->
-            {:ok, response}
-
-          {:ok, other} ->
-            {:error,
-             Error.new(:port, "port response was not a JSON object", nil, %{response: other})}
-
-          {:error, reason} ->
-            {:error,
-             Error.new(:port, "invalid JSON from cypher port", nil, %{reason: inspect(reason)})}
-        end
+        decode_response(response_payload)
 
       {^port, {:exit_status, status}} ->
         {:error, Error.new(:port, "cypher port exited before responding", nil, %{status: status})}
@@ -164,6 +237,63 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
     safe_close_port(port)
   end
 
+  defp ensure_port(%{port: port} = state) when is_port(port), do: {:ok, state}
+
+  defp ensure_port(state) do
+    {:ok, %{state | port: open_port(state.executable_path)}}
+  rescue
+    error in ErlangError ->
+      {:error,
+       Error.new(:port, "failed to open cypher_ast_port", nil, %{
+         reason: Exception.message(error),
+         executable_path: state.executable_path
+       })}
+  end
+
+  defp request_on_port(port, payload, timeout, state) do
+    true = Port.command(port, Jason.encode!(payload))
+
+    receive do
+      {^port, {:data, response_payload}} ->
+        {decode_response(response_payload), state}
+
+      {^port, {:exit_status, status}} ->
+        {{:error,
+          Error.new(:port, "cypher port exited before responding", nil, %{status: status})},
+         %{state | port: nil}}
+    after
+      timeout ->
+        safe_close_port(port)
+
+        {{:error,
+          Error.new(:port, "timed out waiting for cypher_ast_port response", nil, %{
+            timeout: timeout
+          })}, %{state | port: nil}}
+    end
+  end
+
+  defp decode_response(response_payload) do
+    case Jason.decode(response_payload) do
+      {:ok, response} when is_map(response) ->
+        {:ok, response}
+
+      {:ok, other} ->
+        {:error, Error.new(:port, "port response was not a JSON object", nil, %{response: other})}
+
+      {:error, reason} ->
+        {:error,
+         Error.new(:port, "invalid JSON from cypher port", nil, %{reason: inspect(reason)})}
+    end
+  end
+
+  defp open_port(executable_path) do
+    Port.open({:spawn_executable, String.to_charlist(executable_path)}, [
+      :binary,
+      {:packet, 4},
+      :exit_status
+    ])
+  end
+
   @spec safe_close_port(port()) :: :ok
   defp safe_close_port(port) do
     if Port.info(port) != nil do
@@ -172,7 +302,9 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
 
     :ok
   catch
-    _, _ -> :ok
+    kind, reason ->
+      Logger.warning("failed to close cypher_ast_port: #{inspect({kind, reason})}")
+      :ok
   end
 
   @spec error_from_port(map()) :: Error.t()
@@ -201,4 +333,8 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   end
 
   defp port_error_span(_span), do: nil
+
+  defp config(key) do
+    Application.get_env(:streaming_graph, __MODULE__, []) |> Keyword.get(key)
+  end
 end
