@@ -2,6 +2,7 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-17T05:59:24Z",
   "created": "2026-12-16T08:21:59Z",
   "description": "Add clean Cypher parser/validation/lowering boundary for tier-0 standing query using decypher port adapter. Includes parser behaviour, DecypherPort adapter, Cypher entrypoint, sema/validation mapping, normalized form + lowering to StandingQuery equal to Patterns.exfiltration/0.",
   "id": "sg-pxy",
@@ -13,8 +14,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "M5b decypher parser adapter + sema validation + standing-query lowering",
   "type": "task",
-  "updated_at": "2026-12-17T05:58:32Z"
+  "updated_at": "2026-12-17T05:59:24Z"
 }
