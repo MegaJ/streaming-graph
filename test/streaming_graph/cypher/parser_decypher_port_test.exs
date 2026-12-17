@@ -50,4 +50,19 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
     assert error.kind == :semantic
     assert error.message =~ "unknown"
   end
+
+  test "parse/2 reuses an explicit long-lived server" do
+    name = :"decypher_port_test_#{System.unique_integer([:positive])}"
+    start_supervised!({DecypherPort, name: name})
+
+    assert {:ok, parsed} = DecypherPort.parse("MATCH (n) RETURN n", server: name)
+    assert [%{"body" => _body}] = parsed.ast["statements"]
+
+    assert :ok =
+             DecypherPort.analyze(
+               ~s|RETURN strId(\"x\")|,
+               %{functions: [%{name: "strId", min_args: 1, max_args: 1}], strict: true},
+               server: name
+             )
+  end
 end
