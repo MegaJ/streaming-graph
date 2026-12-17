@@ -1,5 +1,5 @@
 defmodule StreamingGraph.Cypher.StandingQueryLoweringTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias StreamingGraph.Cypher
   alias StreamingGraph.StandingQuery.Patterns

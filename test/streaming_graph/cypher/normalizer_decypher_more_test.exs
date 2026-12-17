@@ -3,37 +3,12 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherMoreTest do
 
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Normalizer.Decypher
-  alias StreamingGraph.Cypher.Parsed
+  alias StreamingGraph.Cypher.Parser.DecypherPort
 
-  defp parsed(ast), do: %Parsed{text: "q", ast: ast, parser: Fake}
+  test "rejects query missing WHERE clause for tier-0 standing query" do
+    query = "MATCH (n) RETURN DISTINCT id(n) AS id"
 
-  test "rejects query without return body" do
-    ast = %{
-      "statements" => [
-        %{
-          "body" => %{
-            "SingleQuery" => %{
-              "kind" => %{
-                "SinglePart" => %{
-                  "clauses" => [
-                    %{
-                      "Reading" => %{
-                        "Match" => %{
-                          "pattern" => %{"parts" => []},
-                          "where_clause" => %{"Literal" => %{"Boolean" => true}}
-                        }
-                      }
-                    }
-                  ],
-                  "body" => %{}
-                }
-              }
-            }
-          }
-        }
-      ]
-    }
-
-    assert {:error, %Error{kind: :unsupported}} = Decypher.normalize_standing_query(parsed(ast))
+    assert {:ok, parsed} = DecypherPort.parse(query)
+    assert {:error, %Error{kind: :unsupported}} = Decypher.normalize_standing_query(parsed)
   end
 end
