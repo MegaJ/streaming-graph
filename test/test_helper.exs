@@ -28,7 +28,8 @@ end
 exe = StreamingGraph.TestSupport.CypherPort.ensure_built!()
 
 Application.put_env(:streaming_graph, StreamingGraph.Cypher.Parser.DecypherPort,
-  executable_path: exe
+  executable_path: exe,
+  server: StreamingGraph.Cypher.Parser.DecypherPort
 )
 
 ExUnit.start()

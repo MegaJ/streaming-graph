@@ -20,6 +20,7 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   @default_manifest "tools/cypher_ast_port/Cargo.toml"
   @default_timeout 15_000
   @executable_name "cypher_ast_port"
+  @default_server __MODULE__
 
   @type options :: keyword()
 
@@ -86,8 +87,13 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   """
   @spec start_link(options()) :: GenServer.on_start()
   def start_link(options \\ []) when is_list(options) do
-    GenServer.start_link(__MODULE__, options, Keyword.take(options, [:name]))
+    name = Keyword.get(options, :name, @default_server)
+    GenServer.start_link(__MODULE__, options, name: name)
   end
+
+  @doc "Returns the default named server used by parse/analyze when configured."
+  @spec default_server() :: atom()
+  def default_server, do: @default_server
 
   @doc "Stops a long-lived decypher port process."
   @spec stop(GenServer.server()) :: :ok
@@ -183,22 +189,47 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
 
   @spec request(map(), options()) :: {:ok, map()} | {:error, Error.t()}
   defp request(payload, options) do
-    cond do
-      Keyword.has_key?(options, :executable_path) or Keyword.has_key?(options, :manifest_path) ->
-        with {:ok, executable_path} <- executable_path(options) do
-          request_once(executable_path, payload, options)
-        end
+    if Keyword.has_key?(options, :executable_path) or Keyword.has_key?(options, :manifest_path) do
+      with {:ok, executable_path} <- executable_path(options) do
+        request_once(executable_path, payload, options)
+      end
+    else
+      server = server_option(options)
+      timeout = Keyword.get(options, :timeout, @default_timeout)
 
-      server = Keyword.get(options, :server) || config(:server) ->
-        timeout = Keyword.get(options, :timeout, @default_timeout)
-        GenServer.call(server, {:request, payload, options}, timeout + 100)
+      cond do
+        server && server_available?(server) ->
+          GenServer.call(server, {:request, payload, options}, timeout + 100)
 
-      true ->
-        with {:ok, executable_path} <- executable_path(options) do
-          request_once(executable_path, payload, options)
-        end
+        server ->
+          with {:ok, executable_path} <- executable_path(options) do
+            request_once(executable_path, payload, options)
+          end
+
+        true ->
+          with {:ok, executable_path} <- executable_path(options) do
+            request_once(executable_path, payload, options)
+          end
+      end
     end
   end
+
+  defp server_option(options) do
+    case Keyword.fetch(options, :server) do
+      {:ok, server} -> server
+      :error -> config(:server, @default_server)
+    end
+  end
+
+  defp server_available?(server) when is_pid(server), do: Process.alive?(server)
+  defp server_available?(server) when is_atom(server), do: not is_nil(Process.whereis(server))
+
+  defp server_available?({name, node}) when is_atom(name) and is_atom(node),
+    do: node == Node.self() and not is_nil(Process.whereis(name))
+
+  defp server_available?({:global, _name}), do: true
+  defp server_available?({:via, _mod, _name}), do: true
+  defp server_available?(_server), do: false
 
   @spec request_once(String.t(), map(), options()) :: {:ok, map()} | {:error, Error.t()}
   defp request_once(executable_path, payload, options) do
@@ -336,6 +367,10 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   defp port_error_span(_span), do: nil
 
   defp config(key) do
-    Application.get_env(:streaming_graph, __MODULE__, []) |> Keyword.get(key)
+    config(key, nil)
+  end
+
+  defp config(key, default) do
+    Application.get_env(:streaming_graph, __MODULE__, []) |> Keyword.get(key, default)
   end
 end
