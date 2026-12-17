@@ -1,3 +1,7 @@
+// cypher_ast_port: stdio JSON bridge for decypher.
+// Protocol: 4-byte big-endian length-prefixed JSON packets (Elixir Port {packet,4}).
+// Ops: {"op":"parse","query":...} and {"op":"analyze","query":...,"catalog":...}.
+// Responds with {"ok":true,...} or {"ok":false,"error":{kind,message,span,...}}.
 use decypher::sema::{Catalog, Signature};
 use decypher::{parse, sema};
 use serde::{Deserialize, Serialize};
