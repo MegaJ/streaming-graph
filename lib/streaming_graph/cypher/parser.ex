@@ -4,6 +4,15 @@ defmodule StreamingGraph.Cypher.Parser do
 
   Implementations parse Cypher text and may also perform semantic analysis.
   Callers should depend on this boundary, not on a concrete parser.
+
+  ## Terms
+
+  - **Parse**: turn query text into a parser-specific AST/structure (syntax).
+  - **Semantic analysis**: validate meaning beyond syntax (for example unknown
+    functions or wrong arity) using a catalog.
+  - **Catalog**: the known symbols/rules for semantic analysis. In this codebase
+    it is a map like `%{strict: boolean(), functions: [%{name: ..., min_args: ..., max_args: ...}]}`.
+  - **Strict/policy**: when `strict` is true, unknown functions are rejected.
   """
 
   alias StreamingGraph.Cypher.Error
@@ -14,7 +23,7 @@ defmodule StreamingGraph.Cypher.Parser do
   @typedoc "Parser options."
   @type options :: keyword()
 
-  @typedoc "Semantic analysis catalog/options."
+  @typedoc "Semantic analysis catalog (known functions and strictness policy)."
   @type analysis_catalog :: map()
 
   @doc """
