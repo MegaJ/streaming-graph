@@ -1,5 +1,5 @@
 defmodule StreamingGraph.Cypher.Parser.DecypherPortMoreTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Parser.DecypherPort

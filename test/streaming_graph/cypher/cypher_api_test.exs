@@ -1,5 +1,5 @@
 defmodule StreamingGraph.Cypher.CypherApiTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
