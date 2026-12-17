@@ -22,3 +22,48 @@ Every public source used for a design decision is recorded here.
   persistence (`docs/ARCHITECTURE.md` sections 2.2 and 5). Revisit when the
   persistence milestone lands.
 - **Dialyzer** — explicitly excluded from the Elixir Vibe stack for this repo.
+
+## M5a parser spike (sg-drf)
+
+| Source | Used for |
+| --- | --- |
+| https://github.com/sunsided/decypher (decypher 0.6.1, MIT/EUPL-1.2/Apache-2.0; pinned in `tools/cypher_ast_port/Cargo.toml`) | Rust Cypher parser used by the spike port; AST serialized with `serde` feature |
+| https://crates.io/crates/decypher/0.6.1 | Version/feature/rust-version confirmation (edition 2024, rustc 1.94) |
+| `docs/ARCHITECTURE.md` section 10.2 / 15 (M5a) | Tier-0 query fixtures and construct checklist |
+
+### Build / install
+
+- Port: `tools/cypher_ast_port/` (`cypher_ast_port` binary). Pinned toolchain `rustc 1.94.0` (`tools/cypher_ast_port/rust-toolchain.toml`).
+- Build: `cargo build --manifest-path tools/cypher_ast_port/Cargo.toml` (debug binary at `tools/cypher_ast_port/target/debug/cypher_ast_port`).
+- Protocol: 4-byte big-endian length-prefixed request/response frames over stdin/stdout (`Port.open({:spawn_executable, path}, [:binary, packet: 4])` shape). Response JSON: `{"ok":true,"ast":...}` or `{"ok":false,"error":{"kind":"syntax|unsupported|internal|invalid_utf8","message":"...","span":{"start":N,"end":M}}}`.
+
+### Tier-0 fixture results (decypher 0.6.1)
+
+Golden JSON: `test/fixtures/cypher_ast_port/*.json` (generated via the port; test compares port output to these files).
+
+| Fixture | Result | Notes |
+| --- | --- | --- |
+| `tier0_ingest_endpoint_event` | parses | `MATCH`/`WHERE`/`AND`/`id()`/`idFrom()`/`$that.*`/`SET` property+label/`CREATE` chained edge |
+| `tier0_ingest_network_event` | parses | string `+` inside `idFrom(...)` and in `SET` |
+| `tier0_standing_query` | parses | comma-separated patterns, both edge directions, chains, `RETURN DISTINCT ... AS` |
+| `tier0_enrichment_query` | parses | updated to use backticked `` `text.urlencode`(...) `` (unquoted dotted form still does not parse in decypher 0.6.1) |
+| `construct_parameter_property_access` | parses | `$that.pid` |
+| `construct_set_label` | parses | `SET n:Person` |
+| `construct_chained_create` | parses | `CREATE (a)-[:R]->(b)-[:R]->(c)` |
+| `construct_return_distinct_as` | parses | `RETURN DISTINCT id(n) AS nodeId` |
+| `construct_string_plus` | parses | `"a" + ":" + "b"` |
+| `construct_dotted_function_name` | parses | uses backticked `` `text.urlencode`("x") ``; unquoted dotted and plain `urlencode("x")` behavior noted below |
+
+### Error quality
+
+- Syntax errors include a message and byte span (`start`/`end`) in the decypher error; the port passes span through. Example: dotted-call failure reports `unexpected token '(' , expected clause` with a precise span at `(`. Good enough for diagnostics, but message text is parser-internal.
+
+### M5a decision (backtick form)
+
+- For the decypher parse path, accept backticked namespaced calls now: `` `text.urlencode`(...) `` is used in the tier-0 enrichment query and in the `construct_dotted_function_name` fixture/query.
+- Unquoted dotted `text.urlencode(...)` is **not** parsed by decypher 0.6.1; this is tracked in [#75](https://github.com/jwow1000/stream-graph/issues/75). No pre-parse shim was added in this spike.
+- **Validation candidate (not adopted in spike):** decypher `sema::analyze_with` / catalog-based semantic validation is the intended direction for later work; this spike only validates parse + golden AST shape via the port.
+
+### Fallback decision (historical note)
+
+Earlier M5a exploration showed unquoted dotted calls failing; the adopted spike path uses backticks as above. If a future parser requires different forms, revisit normalization in M5b with an explicit decision recorded here.

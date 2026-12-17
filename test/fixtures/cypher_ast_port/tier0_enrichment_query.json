@@ -1,0 +1,1488 @@
+{
+  "ast": {
+    "span": {
+      "end": 702,
+      "start": 0
+    },
+    "statements": [
+      {
+        "body": {
+          "SingleQuery": {
+            "kind": {
+              "MultiPart": {
+                "final_part": {
+                  "body": {
+                    "Return": {
+                      "distinct": false,
+                      "group_by": null,
+                      "items": [
+                        {
+                          "alias": null,
+                          "expression": {
+                            "Variable": {
+                              "name": {
+                                "name": "url",
+                                "span": {
+                                  "end": 702,
+                                  "start": 699
+                                }
+                              }
+                            }
+                          },
+                          "expression_span": {
+                            "end": 702,
+                            "start": 699
+                          },
+                          "expression_text": "url"
+                        }
+                      ],
+                      "limit": null,
+                      "order": null,
+                      "skip": null,
+                      "span": {
+                        "end": 702,
+                        "start": 692
+                      },
+                      "star": false
+                    }
+                  },
+                  "clauses": []
+                },
+                "parts": [
+                  {
+                    "clauses": [
+                      {
+                        "Reading": {
+                          "Match": {
+                            "hints": [],
+                            "mode": null,
+                            "optional": false,
+                            "pattern": {
+                              "parts": [
+                                {
+                                  "anonymous": {
+                                    "element": {
+                                      "Path": {
+                                        "chains": [
+                                          {
+                                            "node": {
+                                              "labels": [],
+                                              "properties": null,
+                                              "span": {
+                                                "end": 38,
+                                                "start": 25
+                                              },
+                                              "variable": {
+                                                "name": {
+                                                  "name": "write_event",
+                                                  "span": {
+                                                    "end": 37,
+                                                    "start": 26
+                                                  }
+                                                }
+                                              },
+                                              "where_clause": null
+                                            },
+                                            "relationship": {
+                                              "detail": {
+                                                "properties": null,
+                                                "range": null,
+                                                "span": {
+                                                  "end": 23,
+                                                  "start": 15
+                                                },
+                                                "types": {
+                                                  "Static": {
+                                                    "name": "EVENT",
+                                                    "span": {
+                                                      "end": 22,
+                                                      "start": 17
+                                                    }
+                                                  }
+                                                },
+                                                "variable": null,
+                                                "where_clause": null
+                                              },
+                                              "direction": "Right",
+                                              "quantifier": null,
+                                              "span": {
+                                                "end": 25,
+                                                "start": 14
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "node": {
+                                              "labels": [],
+                                              "properties": null,
+                                              "span": {
+                                                "end": 55,
+                                                "start": 49
+                                              },
+                                              "variable": {
+                                                "name": {
+                                                  "name": "file",
+                                                  "span": {
+                                                    "end": 54,
+                                                    "start": 50
+                                                  }
+                                                }
+                                              },
+                                              "where_clause": null
+                                            },
+                                            "relationship": {
+                                              "detail": {
+                                                "properties": null,
+                                                "range": null,
+                                                "span": {
+                                                  "end": 47,
+                                                  "start": 39
+                                                },
+                                                "types": {
+                                                  "Static": {
+                                                    "name": "EVENT",
+                                                    "span": {
+                                                      "end": 46,
+                                                      "start": 41
+                                                    }
+                                                  }
+                                                },
+                                                "variable": null,
+                                                "where_clause": null
+                                              },
+                                              "direction": "Right",
+                                              "quantifier": null,
+                                              "span": {
+                                                "end": 49,
+                                                "start": 38
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "node": {
+                                              "labels": [],
+                                              "properties": null,
+                                              "span": {
+                                                "end": 78,
+                                                "start": 66
+                                              },
+                                              "variable": {
+                                                "name": {
+                                                  "name": "read_event",
+                                                  "span": {
+                                                    "end": 77,
+                                                    "start": 67
+                                                  }
+                                                }
+                                              },
+                                              "where_clause": null
+                                            },
+                                            "relationship": {
+                                              "detail": {
+                                                "properties": null,
+                                                "range": null,
+                                                "span": {
+                                                  "end": 65,
+                                                  "start": 57
+                                                },
+                                                "types": {
+                                                  "Static": {
+                                                    "name": "EVENT",
+                                                    "span": {
+                                                      "end": 64,
+                                                      "start": 59
+                                                    }
+                                                  }
+                                                },
+                                                "variable": null,
+                                                "where_clause": null
+                                              },
+                                              "direction": "Left",
+                                              "quantifier": null,
+                                              "span": {
+                                                "end": 66,
+                                                "start": 55
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "node": {
+                                              "labels": [],
+                                              "properties": null,
+                                              "span": {
+                                                "end": 98,
+                                                "start": 89
+                                              },
+                                              "variable": {
+                                                "name": {
+                                                  "name": "process",
+                                                  "span": {
+                                                    "end": 97,
+                                                    "start": 90
+                                                  }
+                                                }
+                                              },
+                                              "where_clause": null
+                                            },
+                                            "relationship": {
+                                              "detail": {
+                                                "properties": null,
+                                                "range": null,
+                                                "span": {
+                                                  "end": 88,
+                                                  "start": 80
+                                                },
+                                                "types": {
+                                                  "Static": {
+                                                    "name": "EVENT",
+                                                    "span": {
+                                                      "end": 87,
+                                                      "start": 82
+                                                    }
+                                                  }
+                                                },
+                                                "variable": null,
+                                                "where_clause": null
+                                              },
+                                              "direction": "Left",
+                                              "quantifier": null,
+                                              "span": {
+                                                "end": 89,
+                                                "start": 78
+                                              }
+                                            }
+                                          }
+                                        ],
+                                        "start": {
+                                          "labels": [],
+                                          "properties": null,
+                                          "span": {
+                                            "end": 14,
+                                            "start": 6
+                                          },
+                                          "variable": {
+                                            "name": {
+                                              "name": "writer",
+                                              "span": {
+                                                "end": 13,
+                                                "start": 7
+                                              }
+                                            }
+                                          },
+                                          "where_clause": null
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "selector": null,
+                                  "span": {
+                                    "end": 98,
+                                    "start": 6
+                                  },
+                                  "variable": null
+                                },
+                                {
+                                  "anonymous": {
+                                    "element": {
+                                      "Path": {
+                                        "chains": [
+                                          {
+                                            "node": {
+                                              "labels": [],
+                                              "properties": null,
+                                              "span": {
+                                                "end": 137,
+                                                "start": 123
+                                              },
+                                              "variable": {
+                                                "name": {
+                                                  "name": "delete_event",
+                                                  "span": {
+                                                    "end": 136,
+                                                    "start": 124
+                                                  }
+                                                }
+                                              },
+                                              "where_clause": null
+                                            },
+                                            "relationship": {
+                                              "detail": {
+                                                "properties": null,
+                                                "range": null,
+                                                "span": {
+                                                  "end": 122,
+                                                  "start": 114
+                                                },
+                                                "types": {
+                                                  "Static": {
+                                                    "name": "EVENT",
+                                                    "span": {
+                                                      "end": 121,
+                                                      "start": 116
+                                                    }
+                                                  }
+                                                },
+                                                "variable": null,
+                                                "where_clause": null
+                                              },
+                                              "direction": "Left",
+                                              "quantifier": null,
+                                              "span": {
+                                                "end": 123,
+                                                "start": 112
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "node": {
+                                              "labels": [],
+                                              "properties": null,
+                                              "span": {
+                                                "end": 157,
+                                                "start": 148
+                                              },
+                                              "variable": {
+                                                "name": {
+                                                  "name": "process",
+                                                  "span": {
+                                                    "end": 156,
+                                                    "start": 149
+                                                  }
+                                                }
+                                              },
+                                              "where_clause": null
+                                            },
+                                            "relationship": {
+                                              "detail": {
+                                                "properties": null,
+                                                "range": null,
+                                                "span": {
+                                                  "end": 147,
+                                                  "start": 139
+                                                },
+                                                "types": {
+                                                  "Static": {
+                                                    "name": "EVENT",
+                                                    "span": {
+                                                      "end": 146,
+                                                      "start": 141
+                                                    }
+                                                  }
+                                                },
+                                                "variable": null,
+                                                "where_clause": null
+                                              },
+                                              "direction": "Left",
+                                              "quantifier": null,
+                                              "span": {
+                                                "end": 148,
+                                                "start": 137
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "node": {
+                                              "labels": [],
+                                              "properties": null,
+                                              "span": {
+                                                "end": 180,
+                                                "start": 168
+                                              },
+                                              "variable": {
+                                                "name": {
+                                                  "name": "send_event",
+                                                  "span": {
+                                                    "end": 179,
+                                                    "start": 169
+                                                  }
+                                                }
+                                              },
+                                              "where_clause": null
+                                            },
+                                            "relationship": {
+                                              "detail": {
+                                                "properties": null,
+                                                "range": null,
+                                                "span": {
+                                                  "end": 166,
+                                                  "start": 158
+                                                },
+                                                "types": {
+                                                  "Static": {
+                                                    "name": "EVENT",
+                                                    "span": {
+                                                      "end": 165,
+                                                      "start": 160
+                                                    }
+                                                  }
+                                                },
+                                                "variable": null,
+                                                "where_clause": null
+                                              },
+                                              "direction": "Right",
+                                              "quantifier": null,
+                                              "span": {
+                                                "end": 168,
+                                                "start": 157
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "node": {
+                                              "labels": [],
+                                              "properties": null,
+                                              "span": {
+                                                "end": 204,
+                                                "start": 191
+                                              },
+                                              "variable": {
+                                                "name": {
+                                                  "name": "destination",
+                                                  "span": {
+                                                    "end": 203,
+                                                    "start": 192
+                                                  }
+                                                }
+                                              },
+                                              "where_clause": null
+                                            },
+                                            "relationship": {
+                                              "detail": {
+                                                "properties": null,
+                                                "range": null,
+                                                "span": {
+                                                  "end": 189,
+                                                  "start": 181
+                                                },
+                                                "types": {
+                                                  "Static": {
+                                                    "name": "EVENT",
+                                                    "span": {
+                                                      "end": 188,
+                                                      "start": 183
+                                                    }
+                                                  }
+                                                },
+                                                "variable": null,
+                                                "where_clause": null
+                                              },
+                                              "direction": "Right",
+                                              "quantifier": null,
+                                              "span": {
+                                                "end": 191,
+                                                "start": 180
+                                              }
+                                            }
+                                          }
+                                        ],
+                                        "start": {
+                                          "labels": [],
+                                          "properties": null,
+                                          "span": {
+                                            "end": 112,
+                                            "start": 106
+                                          },
+                                          "variable": {
+                                            "name": {
+                                              "name": "file",
+                                              "span": {
+                                                "end": 111,
+                                                "start": 107
+                                              }
+                                            }
+                                          },
+                                          "where_clause": null
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "selector": null,
+                                  "span": {
+                                    "end": 204,
+                                    "start": 106
+                                  },
+                                  "variable": null
+                                }
+                              ],
+                              "span": {
+                                "end": 204,
+                                "start": 6
+                              }
+                            },
+                            "search": null,
+                            "span": {
+                              "end": 483,
+                              "start": 0
+                            },
+                            "where_clause": {
+                              "BinaryOp": {
+                                "lhs": {
+                                  "BinaryOp": {
+                                    "lhs": {
+                                      "BinaryOp": {
+                                        "lhs": {
+                                          "BinaryOp": {
+                                            "lhs": {
+                                              "BinaryOp": {
+                                                "lhs": {
+                                                  "BinaryOp": {
+                                                    "lhs": {
+                                                      "BinaryOp": {
+                                                        "lhs": {
+                                                          "Comparison": {
+                                                            "lhs": {
+                                                              "FunctionCall": {
+                                                                "arguments": [
+                                                                  {
+                                                                    "Variable": {
+                                                                      "name": {
+                                                                        "name": "file",
+                                                                        "span": {
+                                                                          "end": 218,
+                                                                          "start": 214
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                ],
+                                                                "distinct": false,
+                                                                "name": [
+                                                                  {
+                                                                    "name": "id",
+                                                                    "span": {
+                                                                      "end": 213,
+                                                                      "start": 211
+                                                                    }
+                                                                  }
+                                                                ],
+                                                                "span": {
+                                                                  "end": 219,
+                                                                  "start": 211
+                                                                }
+                                                              }
+                                                            },
+                                                            "operators": [
+                                                              [
+                                                                "Eq",
+                                                                {
+                                                                  "PropertyLookup": {
+                                                                    "base": {
+                                                                      "Parameter": {
+                                                                        "name": {
+                                                                          "name": "that",
+                                                                          "span": {
+                                                                            "end": 227,
+                                                                            "start": 223
+                                                                          }
+                                                                        },
+                                                                        "span": {
+                                                                          "end": 227,
+                                                                          "start": 222
+                                                                        }
+                                                                      }
+                                                                    },
+                                                                    "property": {
+                                                                      "name": {
+                                                                        "name": "fileId",
+                                                                        "span": {
+                                                                          "end": 234,
+                                                                          "start": 228
+                                                                        }
+                                                                      }
+                                                                    },
+                                                                    "span": {
+                                                                      "end": 234,
+                                                                      "start": 222
+                                                                    }
+                                                                  }
+                                                                }
+                                                              ]
+                                                            ],
+                                                            "span": {
+                                                              "end": 234,
+                                                              "start": 211
+                                                            }
+                                                          }
+                                                        },
+                                                        "op": "And",
+                                                        "rhs": {
+                                                          "Comparison": {
+                                                            "lhs": {
+                                                              "PropertyLookup": {
+                                                                "base": {
+                                                                  "Variable": {
+                                                                    "name": {
+                                                                      "name": "write_event",
+                                                                      "span": {
+                                                                        "end": 252,
+                                                                        "start": 241
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                },
+                                                                "property": {
+                                                                  "name": {
+                                                                    "name": "type",
+                                                                    "span": {
+                                                                      "end": 257,
+                                                                      "start": 253
+                                                                    }
+                                                                  }
+                                                                },
+                                                                "span": {
+                                                                  "end": 257,
+                                                                  "start": 241
+                                                                }
+                                                              }
+                                                            },
+                                                            "operators": [
+                                                              [
+                                                                "Eq",
+                                                                {
+                                                                  "Literal": {
+                                                                    "String": {
+                                                                      "raw": "\"WRITE\"",
+                                                                      "span": {
+                                                                        "end": 267,
+                                                                        "start": 260
+                                                                      },
+                                                                      "value": "WRITE"
+                                                                    }
+                                                                  }
+                                                                }
+                                                              ]
+                                                            ],
+                                                            "span": {
+                                                              "end": 267,
+                                                              "start": 241
+                                                            }
+                                                          }
+                                                        },
+                                                        "span": {
+                                                          "end": 267,
+                                                          "start": 211
+                                                        }
+                                                      }
+                                                    },
+                                                    "op": "And",
+                                                    "rhs": {
+                                                      "Comparison": {
+                                                        "lhs": {
+                                                          "PropertyLookup": {
+                                                            "base": {
+                                                              "Variable": {
+                                                                "name": {
+                                                                  "name": "read_event",
+                                                                  "span": {
+                                                                    "end": 282,
+                                                                    "start": 272
+                                                                  }
+                                                                }
+                                                              }
+                                                            },
+                                                            "property": {
+                                                              "name": {
+                                                                "name": "type",
+                                                                "span": {
+                                                                  "end": 287,
+                                                                  "start": 283
+                                                                }
+                                                              }
+                                                            },
+                                                            "span": {
+                                                              "end": 287,
+                                                              "start": 272
+                                                            }
+                                                          }
+                                                        },
+                                                        "operators": [
+                                                          [
+                                                            "Eq",
+                                                            {
+                                                              "Literal": {
+                                                                "String": {
+                                                                  "raw": "\"READ\"",
+                                                                  "span": {
+                                                                    "end": 296,
+                                                                    "start": 290
+                                                                  },
+                                                                  "value": "READ"
+                                                                }
+                                                              }
+                                                            }
+                                                          ]
+                                                        ],
+                                                        "span": {
+                                                          "end": 296,
+                                                          "start": 272
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 296,
+                                                      "start": 211
+                                                    }
+                                                  }
+                                                },
+                                                "op": "And",
+                                                "rhs": {
+                                                  "Comparison": {
+                                                    "lhs": {
+                                                      "PropertyLookup": {
+                                                        "base": {
+                                                          "Variable": {
+                                                            "name": {
+                                                              "name": "delete_event",
+                                                              "span": {
+                                                                "end": 315,
+                                                                "start": 303
+                                                              }
+                                                            }
+                                                          }
+                                                        },
+                                                        "property": {
+                                                          "name": {
+                                                            "name": "type",
+                                                            "span": {
+                                                              "end": 320,
+                                                              "start": 316
+                                                            }
+                                                          }
+                                                        },
+                                                        "span": {
+                                                          "end": 320,
+                                                          "start": 303
+                                                        }
+                                                      }
+                                                    },
+                                                    "operators": [
+                                                      [
+                                                        "Eq",
+                                                        {
+                                                          "Literal": {
+                                                            "String": {
+                                                              "raw": "\"DELETE\"",
+                                                              "span": {
+                                                                "end": 331,
+                                                                "start": 323
+                                                              },
+                                                              "value": "DELETE"
+                                                            }
+                                                          }
+                                                        }
+                                                      ]
+                                                    ],
+                                                    "span": {
+                                                      "end": 331,
+                                                      "start": 303
+                                                    }
+                                                  }
+                                                },
+                                                "span": {
+                                                  "end": 331,
+                                                  "start": 211
+                                                }
+                                              }
+                                            },
+                                            "op": "And",
+                                            "rhs": {
+                                              "Comparison": {
+                                                "lhs": {
+                                                  "PropertyLookup": {
+                                                    "base": {
+                                                      "Variable": {
+                                                        "name": {
+                                                          "name": "send_event",
+                                                          "span": {
+                                                            "end": 346,
+                                                            "start": 336
+                                                          }
+                                                        }
+                                                      }
+                                                    },
+                                                    "property": {
+                                                      "name": {
+                                                        "name": "type",
+                                                        "span": {
+                                                          "end": 351,
+                                                          "start": 347
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 351,
+                                                      "start": 336
+                                                    }
+                                                  }
+                                                },
+                                                "operators": [
+                                                  [
+                                                    "Eq",
+                                                    {
+                                                      "Literal": {
+                                                        "String": {
+                                                          "raw": "\"SEND\"",
+                                                          "span": {
+                                                            "end": 360,
+                                                            "start": 354
+                                                          },
+                                                          "value": "SEND"
+                                                        }
+                                                      }
+                                                    }
+                                                  ]
+                                                ],
+                                                "span": {
+                                                  "end": 360,
+                                                  "start": 336
+                                                }
+                                              }
+                                            },
+                                            "span": {
+                                              "end": 360,
+                                              "start": 211
+                                            }
+                                          }
+                                        },
+                                        "op": "And",
+                                        "rhs": {
+                                          "Comparison": {
+                                            "lhs": {
+                                              "PropertyLookup": {
+                                                "base": {
+                                                  "Variable": {
+                                                    "name": {
+                                                      "name": "write_event",
+                                                      "span": {
+                                                        "end": 378,
+                                                        "start": 367
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                "property": {
+                                                  "name": {
+                                                    "name": "time",
+                                                    "span": {
+                                                      "end": 383,
+                                                      "start": 379
+                                                    }
+                                                  }
+                                                },
+                                                "span": {
+                                                  "end": 383,
+                                                  "start": 367
+                                                }
+                                              }
+                                            },
+                                            "operators": [
+                                              [
+                                                "Lt",
+                                                {
+                                                  "PropertyLookup": {
+                                                    "base": {
+                                                      "Variable": {
+                                                        "name": {
+                                                          "name": "read_event",
+                                                          "span": {
+                                                            "end": 396,
+                                                            "start": 386
+                                                          }
+                                                        }
+                                                      }
+                                                    },
+                                                    "property": {
+                                                      "name": {
+                                                        "name": "time",
+                                                        "span": {
+                                                          "end": 401,
+                                                          "start": 397
+                                                        }
+                                                      }
+                                                    },
+                                                    "span": {
+                                                      "end": 401,
+                                                      "start": 386
+                                                    }
+                                                  }
+                                                }
+                                              ]
+                                            ],
+                                            "span": {
+                                              "end": 401,
+                                              "start": 367
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 401,
+                                          "start": 211
+                                        }
+                                      }
+                                    },
+                                    "op": "And",
+                                    "rhs": {
+                                      "Comparison": {
+                                        "lhs": {
+                                          "PropertyLookup": {
+                                            "base": {
+                                              "Variable": {
+                                                "name": {
+                                                  "name": "read_event",
+                                                  "span": {
+                                                    "end": 418,
+                                                    "start": 408
+                                                  }
+                                                }
+                                              }
+                                            },
+                                            "property": {
+                                              "name": {
+                                                "name": "time",
+                                                "span": {
+                                                  "end": 423,
+                                                  "start": 419
+                                                }
+                                              }
+                                            },
+                                            "span": {
+                                              "end": 423,
+                                              "start": 408
+                                            }
+                                          }
+                                        },
+                                        "operators": [
+                                          [
+                                            "Lt",
+                                            {
+                                              "PropertyLookup": {
+                                                "base": {
+                                                  "Variable": {
+                                                    "name": {
+                                                      "name": "delete_event",
+                                                      "span": {
+                                                        "end": 438,
+                                                        "start": 426
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                "property": {
+                                                  "name": {
+                                                    "name": "time",
+                                                    "span": {
+                                                      "end": 443,
+                                                      "start": 439
+                                                    }
+                                                  }
+                                                },
+                                                "span": {
+                                                  "end": 443,
+                                                  "start": 426
+                                                }
+                                              }
+                                            }
+                                          ]
+                                        ],
+                                        "span": {
+                                          "end": 443,
+                                          "start": 408
+                                        }
+                                      }
+                                    },
+                                    "span": {
+                                      "end": 443,
+                                      "start": 211
+                                    }
+                                  }
+                                },
+                                "op": "And",
+                                "rhs": {
+                                  "Comparison": {
+                                    "lhs": {
+                                      "PropertyLookup": {
+                                        "base": {
+                                          "Variable": {
+                                            "name": {
+                                              "name": "read_event",
+                                              "span": {
+                                                "end": 460,
+                                                "start": 450
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "property": {
+                                          "name": {
+                                            "name": "time",
+                                            "span": {
+                                              "end": 465,
+                                              "start": 461
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 465,
+                                          "start": 450
+                                        }
+                                      }
+                                    },
+                                    "operators": [
+                                      [
+                                        "Lt",
+                                        {
+                                          "PropertyLookup": {
+                                            "base": {
+                                              "Variable": {
+                                                "name": {
+                                                  "name": "send_event",
+                                                  "span": {
+                                                    "end": 478,
+                                                    "start": 468
+                                                  }
+                                                }
+                                              }
+                                            },
+                                            "property": {
+                                              "name": {
+                                                "name": "time",
+                                                "span": {
+                                                  "end": 483,
+                                                  "start": 479
+                                                }
+                                              }
+                                            },
+                                            "span": {
+                                              "end": 483,
+                                              "start": 468
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    ],
+                                    "span": {
+                                      "end": 483,
+                                      "start": 450
+                                    }
+                                  }
+                                },
+                                "span": {
+                                  "end": 483,
+                                  "start": 211
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "Updating": {
+                          "Create": {
+                            "insert": false,
+                            "pattern": {
+                              "parts": [
+                                {
+                                  "anonymous": {
+                                    "element": {
+                                      "Path": {
+                                        "chains": [
+                                          {
+                                            "node": {
+                                              "labels": [],
+                                              "properties": null,
+                                              "span": {
+                                                "end": 526,
+                                                "start": 514
+                                              },
+                                              "variable": {
+                                                "name": {
+                                                  "name": "read_event",
+                                                  "span": {
+                                                    "end": 525,
+                                                    "start": 515
+                                                  }
+                                                }
+                                              },
+                                              "where_clause": null
+                                            },
+                                            "relationship": {
+                                              "detail": {
+                                                "properties": null,
+                                                "range": null,
+                                                "span": {
+                                                  "end": 512,
+                                                  "start": 505
+                                                },
+                                                "types": {
+                                                  "Static": {
+                                                    "name": "NEXT",
+                                                    "span": {
+                                                      "end": 511,
+                                                      "start": 507
+                                                    }
+                                                  }
+                                                },
+                                                "variable": null,
+                                                "where_clause": null
+                                              },
+                                              "direction": "Right",
+                                              "quantifier": null,
+                                              "span": {
+                                                "end": 514,
+                                                "start": 504
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "node": {
+                                              "labels": [],
+                                              "properties": null,
+                                              "span": {
+                                                "end": 548,
+                                                "start": 536
+                                              },
+                                              "variable": {
+                                                "name": {
+                                                  "name": "send_event",
+                                                  "span": {
+                                                    "end": 547,
+                                                    "start": 537
+                                                  }
+                                                }
+                                              },
+                                              "where_clause": null
+                                            },
+                                            "relationship": {
+                                              "detail": {
+                                                "properties": null,
+                                                "range": null,
+                                                "span": {
+                                                  "end": 534,
+                                                  "start": 527
+                                                },
+                                                "types": {
+                                                  "Static": {
+                                                    "name": "NEXT",
+                                                    "span": {
+                                                      "end": 533,
+                                                      "start": 529
+                                                    }
+                                                  }
+                                                },
+                                                "variable": null,
+                                                "where_clause": null
+                                              },
+                                              "direction": "Right",
+                                              "quantifier": null,
+                                              "span": {
+                                                "end": 536,
+                                                "start": 526
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "node": {
+                                              "labels": [],
+                                              "properties": null,
+                                              "span": {
+                                                "end": 572,
+                                                "start": 558
+                                              },
+                                              "variable": {
+                                                "name": {
+                                                  "name": "delete_event",
+                                                  "span": {
+                                                    "end": 571,
+                                                    "start": 559
+                                                  }
+                                                }
+                                              },
+                                              "where_clause": null
+                                            },
+                                            "relationship": {
+                                              "detail": {
+                                                "properties": null,
+                                                "range": null,
+                                                "span": {
+                                                  "end": 556,
+                                                  "start": 549
+                                                },
+                                                "types": {
+                                                  "Static": {
+                                                    "name": "NEXT",
+                                                    "span": {
+                                                      "end": 555,
+                                                      "start": 551
+                                                    }
+                                                  }
+                                                },
+                                                "variable": null,
+                                                "where_clause": null
+                                              },
+                                              "direction": "Right",
+                                              "quantifier": null,
+                                              "span": {
+                                                "end": 558,
+                                                "start": 548
+                                              }
+                                            }
+                                          }
+                                        ],
+                                        "start": {
+                                          "labels": [],
+                                          "properties": null,
+                                          "span": {
+                                            "end": 504,
+                                            "start": 491
+                                          },
+                                          "variable": {
+                                            "name": {
+                                              "name": "write_event",
+                                              "span": {
+                                                "end": 503,
+                                                "start": 492
+                                              }
+                                            }
+                                          },
+                                          "where_clause": null
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "selector": null,
+                                  "span": {
+                                    "end": 572,
+                                    "start": 491
+                                  },
+                                  "variable": null
+                                }
+                              ],
+                              "span": {
+                                "end": 572,
+                                "start": 491
+                              }
+                            },
+                            "span": {
+                              "end": 572,
+                              "start": 484
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "with": {
+                      "distinct": false,
+                      "group_by": null,
+                      "items": [
+                        {
+                          "alias": null,
+                          "expression": {
+                            "Variable": {
+                              "name": {
+                                "name": "file",
+                                "span": {
+                                  "end": 582,
+                                  "start": 578
+                                }
+                              }
+                            }
+                          },
+                          "expression_span": {
+                            "end": 582,
+                            "start": 578
+                          },
+                          "expression_text": "file"
+                        },
+                        {
+                          "alias": null,
+                          "expression": {
+                            "Variable": {
+                              "name": {
+                                "name": "process",
+                                "span": {
+                                  "end": 591,
+                                  "start": 584
+                                }
+                              }
+                            }
+                          },
+                          "expression_span": {
+                            "end": 591,
+                            "start": 584
+                          },
+                          "expression_text": "process"
+                        },
+                        {
+                          "alias": null,
+                          "expression": {
+                            "Variable": {
+                              "name": {
+                                "name": "destination",
+                                "span": {
+                                  "end": 604,
+                                  "start": 593
+                                }
+                              }
+                            }
+                          },
+                          "expression_span": {
+                            "end": 604,
+                            "start": 593
+                          },
+                          "expression_text": "destination"
+                        },
+                        {
+                          "alias": {
+                            "name": {
+                              "name": "url",
+                              "span": {
+                                "end": 691,
+                                "start": 688
+                              }
+                            }
+                          },
+                          "expression": {
+                            "BinaryOp": {
+                              "lhs": {
+                                "Literal": {
+                                  "String": {
+                                    "raw": "\"http://localhost/#\"",
+                                    "span": {
+                                      "end": 631,
+                                      "start": 611
+                                    },
+                                    "value": "http://localhost/#"
+                                  }
+                                }
+                              },
+                              "op": "Add",
+                              "rhs": {
+                                "FunctionCall": {
+                                  "arguments": [
+                                    {
+                                      "BinaryOp": {
+                                        "lhs": {
+                                          "BinaryOp": {
+                                            "lhs": {
+                                              "Literal": {
+                                                "String": {
+                                                  "raw": "\"id(file)='\"",
+                                                  "span": {
+                                                    "end": 663,
+                                                    "start": 651
+                                                  },
+                                                  "value": "id(file)='"
+                                                }
+                                              }
+                                            },
+                                            "op": "Add",
+                                            "rhs": {
+                                              "FunctionCall": {
+                                                "arguments": [
+                                                  {
+                                                    "Variable": {
+                                                      "name": {
+                                                        "name": "file",
+                                                        "span": {
+                                                          "end": 676,
+                                                          "start": 672
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                ],
+                                                "distinct": false,
+                                                "name": [
+                                                  {
+                                                    "name": "strId",
+                                                    "span": {
+                                                      "end": 671,
+                                                      "start": 666
+                                                    }
+                                                  }
+                                                ],
+                                                "span": {
+                                                  "end": 677,
+                                                  "start": 666
+                                                }
+                                              }
+                                            },
+                                            "span": {
+                                              "end": 677,
+                                              "start": 651
+                                            }
+                                          }
+                                        },
+                                        "op": "Add",
+                                        "rhs": {
+                                          "Literal": {
+                                            "String": {
+                                              "raw": "\"'\"",
+                                              "span": {
+                                                "end": 683,
+                                                "start": 680
+                                              },
+                                              "value": "'"
+                                            }
+                                          }
+                                        },
+                                        "span": {
+                                          "end": 683,
+                                          "start": 651
+                                        }
+                                      }
+                                    }
+                                  ],
+                                  "distinct": false,
+                                  "name": [
+                                    {
+                                      "name": "text.urlencode",
+                                      "span": {
+                                        "end": 650,
+                                        "start": 634
+                                      }
+                                    }
+                                  ],
+                                  "span": {
+                                    "end": 684,
+                                    "start": 634
+                                  }
+                                }
+                              },
+                              "span": {
+                                "end": 684,
+                                "start": 611
+                              }
+                            }
+                          },
+                          "expression_span": {
+                            "end": 684,
+                            "start": 611
+                          },
+                          "expression_text": "\"http://localhost/#\" + `text.urlencode`(\"id(file)='\" + strId(file) + \"'\")"
+                        }
+                      ],
+                      "let_clause": false,
+                      "limit": null,
+                      "order": null,
+                      "skip": null,
+                      "span": {
+                        "end": 691,
+                        "start": 573
+                      },
+                      "star": false,
+                      "where_clause": null
+                    }
+                  }
+                ]
+              }
+            },
+            "use_clause": null
+          }
+        },
+        "options": []
+      }
+    ]
+  },
+  "ok": true
+}
