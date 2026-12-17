@@ -1,0 +1,316 @@
+defmodule StreamingGraph.Cypher.Normalizer.Decypher do
+  @moduledoc """
+  Normalizes decypher AST into the minimal tier-0 standing-query form.
+  """
+
+  alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Cypher.NormalizedStandingQuery
+  alias StreamingGraph.Cypher.Parsed
+
+  @doc """
+  Converts a parsed decypher standing query into normalized form.
+  """
+  @spec normalize_standing_query(Parsed.t(), keyword()) ::
+          {:ok, NormalizedStandingQuery.t()} | {:error, Error.t()}
+  def normalize_standing_query(%Parsed{ast: ast}, options \\ []) when is_map(ast) do
+    with {:ok, single_part} <- single_part(ast),
+         {:ok, match_clause} <- match_clause(single_part),
+         {:ok, where_expression} <- fetch_required(match_clause, "where_clause", :unsupported),
+         {:ok, return_clause} <- return_clause(single_part),
+         {:ok, edges, variables} <- extract_edges_and_variables(match_clause),
+         {:ok, predicates} <- extract_predicates(where_expression),
+         {:ok, result_name, result_variable} <- extract_return(return_clause),
+         {:ok, root_subpattern_id} <- infer_root(edges, result_variable) do
+      oriented = orient_edges(edges, root_subpattern_id)
+
+      subpatterns =
+        variables
+        |> Enum.sort()
+        |> Enum.map(fn variable ->
+          %{
+            id: variable,
+            local_predicates: Map.get(predicates, variable, []),
+            child_requirements: Map.get(oriented, variable, [])
+          }
+        end)
+
+      {:ok,
+       %NormalizedStandingQuery{
+         name: Keyword.get(options, :name, "tier0-standing-query"),
+         root_subpattern_id: root_subpattern_id,
+         result_name: result_name,
+         result_variable: result_variable,
+         subpatterns: subpatterns
+       }}
+    end
+  end
+
+  defp single_part(ast) do
+    with {:ok, statements} <- fetch_required(ast, "statements", :unsupported),
+         [statement] <- statements,
+         {:ok, body} <- fetch_required(statement, "body", :unsupported),
+         {:ok, single_query} <- fetch_required(body, "SingleQuery", :unsupported),
+         {:ok, kind} <- fetch_required(single_query, "kind", :unsupported),
+         {:ok, single_part} <- fetch_required(kind, "SinglePart", :unsupported) do
+      {:ok, single_part}
+    else
+      _ ->
+        {:error,
+         Error.new(:unsupported, "expected a single-part standing query", nil, %{ast: ast})}
+    end
+  end
+
+  defp match_clause(%{"clauses" => clauses}) when is_list(clauses) do
+    case clauses do
+      [%{"Reading" => %{"Match" => match_clause}} | _] ->
+        {:ok, match_clause}
+
+      _ ->
+        {:error,
+         Error.new(:unsupported, "expected MATCH as first clause", nil, %{clauses: clauses})}
+    end
+  end
+
+  defp match_clause(other),
+    do: {:error, Error.new(:unsupported, "expected MATCH clause", nil, %{value: other})}
+
+  defp return_clause(%{"body" => %{"Return" => return_clause}}), do: {:ok, return_clause}
+
+  defp return_clause(other),
+    do: {:error, Error.new(:unsupported, "expected RETURN clause", nil, %{value: other})}
+
+  defp extract_edges_and_variables(match_clause) do
+    with {:ok, pattern} <- fetch_required(match_clause, "pattern", :unsupported),
+         {:ok, parts} <- fetch_required(pattern, "parts", :unsupported) do
+      parts
+      |> Enum.reduce_while({:ok, [], MapSet.new()}, &accumulate_path/2)
+      |> case do
+        {:ok, edges, variables} -> {:ok, edges, MapSet.to_list(variables)}
+        error -> error
+      end
+    end
+  end
+
+  # Adds one path part's edges/variables into the accumulator.
+  defp accumulate_path(part, {:ok, edges, variables}) do
+    case extract_path(part) do
+      {:ok, path_edges, path_variables} ->
+        {:cont, {:ok, edges ++ path_edges, MapSet.union(variables, path_variables)}}
+
+      {:error, _} = error ->
+        {:halt, error}
+    end
+  end
+
+  defp extract_path(%{
+         "anonymous" => %{"element" => %{"Path" => %{"start" => start, "chains" => chains}}}
+       }) do
+    with {:ok, start_name} <- node_variable(start) do
+      initial = %{current: start_name, edges: [], variables: MapSet.new([start_name])}
+
+      case Enum.reduce_while(chains, {:ok, initial}, &accumulate_chain/2) do
+        {:ok, %{edges: edges, variables: vars}} -> {:ok, edges, vars}
+        error -> error
+      end
+    end
+  end
+
+  defp extract_path(other),
+    do: {:error, Error.new(:unsupported, "expected simple path pattern", nil, %{value: other})}
+
+  # Extends a path with one relationship chain element.
+  defp accumulate_chain(chain, {:ok, state}) do
+    with {:ok, edge_type, direction} <- relationship(chain),
+         {:ok, next_name} <- node_variable(Map.get(chain, "node")) do
+      edge = %{
+        left: state.current,
+        right: next_name,
+        direction_from_left: direction,
+        edge_type: edge_type
+      }
+
+      {:cont,
+       {:ok,
+        %{
+          current: next_name,
+          edges: state.edges ++ [edge],
+          variables: MapSet.put(state.variables, next_name)
+        }}}
+    else
+      {:error, _} = error -> {:halt, error}
+    end
+  end
+
+  defp node_variable(%{"variable" => %{"name" => %{"name" => name}}}) when is_binary(name),
+    do: {:ok, name}
+
+  defp node_variable(other),
+    do: {:error, Error.new(:unsupported, "expected named node variable", nil, %{value: other})}
+
+  defp relationship(%{
+         "relationship" => %{
+           "direction" => direction,
+           "detail" => %{"types" => %{"Static" => %{"name" => edge_type}}}
+         }
+       })
+       when is_binary(edge_type) do
+    case direction do
+      "Left" ->
+        {:ok, edge_type, :incoming}
+
+      "Right" ->
+        {:ok, edge_type, :outgoing}
+
+      _ ->
+        {:error,
+         Error.new(:unsupported, "unsupported relationship direction", nil, %{
+           direction: direction
+         })}
+    end
+  end
+
+  defp relationship(other),
+    do: {:error, Error.new(:unsupported, "expected typed relationship", nil, %{value: other})}
+
+  defp extract_predicates(expression) do
+    expression
+    |> flatten_and()
+    |> Enum.reduce_while({:ok, %{}}, fn expr, {:ok, acc} ->
+      case predicate(expr) do
+        {:ok, variable, predicate} ->
+          {:cont, {:ok, Map.update(acc, variable, [predicate], &(&1 ++ [predicate]))}}
+
+        {:error, _} = error ->
+          {:halt, error}
+      end
+    end)
+  end
+
+  defp orient_edges(edges, root) do
+    adjacency =
+      Enum.reduce(edges, %{}, fn edge, acc ->
+        acc
+        |> Map.update(edge.left, [edge], &(&1 ++ [edge]))
+        |> Map.update(edge.right, [edge], &(&1 ++ [edge]))
+      end)
+
+    walk_edges(%{adjacency: adjacency, frontier: [root], seen: MapSet.new([root]), oriented: %{}})
+  end
+
+  # Breadth-first walk from root, orienting edges away from the root.
+  defp walk_edges(%{frontier: []} = state), do: state.oriented
+
+  defp walk_edges(%{frontier: [current | rest]} = state) do
+    {next, seen, oriented} =
+      state.adjacency
+      |> Map.get(current, [])
+      |> Enum.reduce({[], state.seen, state.oriented}, fn edge, acc ->
+        visit_edge(edge, current, acc)
+      end)
+
+    walk_edges(%{state | frontier: rest ++ Enum.reverse(next), seen: seen, oriented: oriented})
+  end
+
+  # Adds one unseen neighbor to the frontier and records its oriented requirement.
+  defp visit_edge(edge, current, {next_acc, seen_acc, oriented_acc}) do
+    other = if edge.left == current, do: edge.right, else: edge.left
+
+    if MapSet.member?(seen_acc, other) do
+      {next_acc, seen_acc, oriented_acc}
+    else
+      requirement = %{
+        direction: edge_direction(edge, current),
+        edge_type: edge.edge_type,
+        child: other
+      }
+
+      {
+        [other | next_acc],
+        MapSet.put(seen_acc, other),
+        Map.update(oriented_acc, current, [requirement], &(&1 ++ [requirement]))
+      }
+    end
+  end
+
+  # Returns edge direction as seen from `current` toward the other endpoint.
+  defp edge_direction(edge, current) do
+    case {edge.left == current, edge.direction_from_left} do
+      {true, :outgoing} -> :outgoing
+      {true, :incoming} -> :incoming
+      {false, :outgoing} -> :incoming
+      {false, :incoming} -> :outgoing
+    end
+  end
+
+  defp flatten_and(%{"BinaryOp" => %{"op" => "And", "lhs" => lhs, "rhs" => rhs}}),
+    do: flatten_and(lhs) ++ flatten_and(rhs)
+
+  defp flatten_and(other), do: [other]
+
+  defp predicate(%{
+         "Comparison" => %{
+           "lhs" => %{
+             "PropertyLookup" => %{
+               "base" => %{"Variable" => %{"name" => %{"name" => variable}}},
+               "property" => %{"name" => %{"name" => property}}
+             }
+           },
+           "operators" => [["Eq", %{"Literal" => %{"String" => %{"value" => value}}}]]
+         }
+       })
+       when is_binary(variable) and is_binary(property) and is_binary(value) do
+    {:ok, variable, {:property_equals, property, value}}
+  end
+
+  defp predicate(other) do
+    {:error,
+     Error.new(
+       :unsupported,
+       "only AND of property string equality predicates are supported",
+       nil,
+       %{expression: other}
+     )}
+  end
+
+  defp extract_return(%{"distinct" => true, "items" => [item]}) do
+    with {:ok, alias_name} <- return_alias(item),
+         {:ok, variable} <- return_variable(item) do
+      {:ok, alias_name, variable}
+    end
+  end
+
+  defp extract_return(other),
+    do:
+      {:error,
+       Error.new(:unsupported, "expected RETURN DISTINCT id(variable) AS alias", nil, %{
+         value: other
+       })}
+
+  defp return_alias(%{"alias" => %{"name" => %{"name" => name}}}) when is_binary(name),
+    do: {:ok, name}
+
+  defp return_alias(_),
+    do: {:error, Error.new(:unsupported, "RETURN item must have alias", nil, %{})}
+
+  defp return_variable(%{
+         "expression" => %{
+           "FunctionCall" => %{
+             "name" => [%{"name" => "id"}],
+             "arguments" => [%{"Variable" => %{"name" => %{"name" => variable}}}]
+           }
+         }
+       })
+       when is_binary(variable), do: {:ok, variable}
+
+  defp return_variable(_),
+    do: {:error, Error.new(:unsupported, "RETURN expression must be id(variable)", nil, %{})}
+
+  defp infer_root(_edges, result_variable), do: {:ok, result_variable}
+
+  defp fetch_required(map, key, kind) when is_map(map) do
+    case Map.fetch(map, key) do
+      {:ok, value} -> {:ok, value}
+      :error -> {:error, Error.new(kind, "missing #{key} in decypher AST", nil, %{key: key})}
+    end
+  end
+end
