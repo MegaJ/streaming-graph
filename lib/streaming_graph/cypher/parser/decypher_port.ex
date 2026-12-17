@@ -107,7 +107,7 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
 
     case ensure_port(state) do
       {:ok, state} ->
-        {reply, state} = request_on_port(state.port, payload, timeout, state)
+        {reply, state} = request_on_port(state, payload, timeout)
         {:reply, reply, state}
 
       {:error, reason} ->
@@ -250,7 +250,8 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
        })}
   end
 
-  defp request_on_port(port, payload, timeout, state) do
+  defp request_on_port(state, payload, timeout) do
+    port = state.port
     true = Port.command(port, Jason.encode!(payload))
 
     receive do
