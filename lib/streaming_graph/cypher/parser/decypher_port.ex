@@ -6,6 +6,65 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
 
   The adapter can either run one request per OS process (default) or reuse a
   long-lived port process owned by this module when `:server` is provided.
+
+  ## Example AST shape
+
+  For `MATCH (n) RETURN n`, the port returns a string-keyed decypher AST like:
+
+      %{
+        "statements" => [
+          %{
+            "body" => %{
+              "SingleQuery" => %{
+                "kind" => %{
+                  "SinglePart" => %{
+                    "clauses" => [
+                      %{
+                        "Reading" => %{
+                          "Match" => %{
+                            "pattern" => %{
+                              "parts" => [
+                                %{
+                                  "anonymous" => %{
+                                    "element" => %{
+                                      "Path" => %{
+                                        "start" => %{
+                                          "variable" => %{"name" => %{"name" => "n"}},
+                                          "labels" => [],
+                                          "properties" => nil
+                                        },
+                                        "chains" => []
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            "where_clause" => nil
+                          }
+                        }
+                      }
+                    ],
+                    "body" => %{
+                      "Return" => %{
+                        "distinct" => false,
+                        "items" => [
+                          %{
+                            "alias" => nil,
+                            "expression" => %{"Variable" => %{"name" => %{"name" => "n"}}}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+
+  (Spans and other metadata omitted above; the real AST includes them.)
   """
 
   @behaviour StreamingGraph.Cypher.Parser
