@@ -189,28 +189,31 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
 
   @spec request(map(), options()) :: {:ok, map()} | {:error, Error.t()}
   defp request(payload, options) do
-    if Keyword.has_key?(options, :executable_path) or Keyword.has_key?(options, :manifest_path) do
-      with {:ok, executable_path} <- executable_path(options) do
-        request_once(executable_path, payload, options)
-      end
+    if explicit_executable?(options) do
+      request_once_from_options(payload, options)
     else
-      server = server_option(options)
-      timeout = Keyword.get(options, :timeout, @default_timeout)
+      request_via_server_or_once(payload, options)
+    end
+  end
 
-      cond do
-        server && server_available?(server) ->
-          GenServer.call(server, {:request, payload, options}, timeout + 100)
+  defp explicit_executable?(options) do
+    Keyword.has_key?(options, :executable_path) or Keyword.has_key?(options, :manifest_path)
+  end
 
-        server ->
-          with {:ok, executable_path} <- executable_path(options) do
-            request_once(executable_path, payload, options)
-          end
+  defp request_via_server_or_once(payload, options) do
+    server = server_option(options)
+    timeout = Keyword.get(options, :timeout, @default_timeout)
 
-        true ->
-          with {:ok, executable_path} <- executable_path(options) do
-            request_once(executable_path, payload, options)
-          end
-      end
+    if server && server_available?(server) do
+      GenServer.call(server, {:request, payload, options}, timeout + 100)
+    else
+      request_once_from_options(payload, options)
+    end
+  end
+
+  defp request_once_from_options(payload, options) do
+    with {:ok, executable_path} <- executable_path(options) do
+      request_once(executable_path, payload, options)
     end
   end
 

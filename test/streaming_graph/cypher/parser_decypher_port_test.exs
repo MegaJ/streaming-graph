@@ -65,4 +65,20 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
                server: name
              )
   end
+
+  test "parse/2 falls back to one-shot when configured server is unavailable" do
+    assert {:ok, parsed} =
+             DecypherPort.parse("MATCH (n) RETURN n", server: :missing_decypher_port_server)
+
+    assert [%{"body" => _body}] = parsed.ast["statements"]
+  end
+
+  test "parse/2 can bypass server mode explicitly" do
+    assert {:ok, parsed} = DecypherPort.parse("MATCH (n) RETURN n", server: nil)
+    assert [%{"body" => _body}] = parsed.ast["statements"]
+  end
+
+  test "default_server/0 returns module name" do
+    assert DecypherPort.default_server() == DecypherPort
+  end
 end
