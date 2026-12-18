@@ -3,8 +3,9 @@ defmodule StreamingGraph.Cypher.CypherOptionsTest do
 
   alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
-  alias StreamingGraph.Cypher.NormalizedStandingQuery
   alias StreamingGraph.Cypher.Parsed
+  alias StreamingGraph.StandingQuery
+  alias StreamingGraph.StandingQuery.Subpattern
 
   defmodule FakeParser do
     @behaviour StreamingGraph.Cypher.Parser
@@ -21,14 +22,15 @@ defmodule StreamingGraph.Cypher.CypherOptionsTest do
   end
 
   defmodule FakeNormalizer do
-    def normalize_standing_query(%Parsed{ast: %{"fake" => true}}, _opts) do
+    def normalize_standing_query(%Parsed{ast: %{"fake" => true}}, opts) do
       {:ok,
-       %NormalizedStandingQuery{
+       %StandingQuery{
+         standing_query_id: Keyword.get(opts, :standing_query_id, "n"),
          name: "n",
          root_subpattern_id: "a",
          result_name: "aId",
-         result_variable: "a",
-         subpatterns: [%{id: "a", local_predicates: [], child_requirements: []}]
+         subpatterns: %{"a" => %Subpattern{subpattern_id: "a"}},
+         parent_subpattern_ids: %{}
        }}
     end
   end
