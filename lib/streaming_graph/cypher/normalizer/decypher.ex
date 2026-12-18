@@ -157,9 +157,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     end
   end
 
-  defp match_clause(other),
-    do: {:error, Error.new(:unsupported, "expected MATCH clause", nil, %{value: other})}
-
   defp return_clause(%{"body" => %{"Return" => return_clause}}), do: {:ok, return_clause}
 
   defp return_clause(other),

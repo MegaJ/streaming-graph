@@ -50,6 +50,24 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
       assert {:property_equals, "name", "x"} in a.local_predicates
     end
 
+    test "normalizes left-direction relationship from right endpoint" do
+      query = """
+      MATCH (a)<-[:R]-(b)
+      WHERE a.type = 'A' AND b.type = 'B'
+      RETURN DISTINCT id(b) AS bId
+      """
+
+      assert {:ok, parsed} = DecypherPort.parse(query)
+      assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
+
+      b = sq.subpatterns["b"]
+
+      assert Enum.any?(
+               b.child_requirements,
+               &(&1.direction == :outgoing and &1.child_subpattern_id == "a")
+             )
+    end
+
     test "normalizes right-direction relationship" do
       query = """
       MATCH (a)-[:R]->(b)
@@ -129,6 +147,69 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
 
       assert {:error, %Error{kind: :unsupported}} =
                Decypher.normalize_standing_query(parsed)
+    end
+
+    test "rejects query without RETURN clause" do
+      query = "MATCH (n) WHERE n.type = 'X' CREATE (m)"
+
+      assert {:ok, parsed} = DecypherPort.parse(query)
+
+      assert {:error, %Error{kind: :unsupported, message: "expected RETURN clause"}} =
+               Decypher.normalize_standing_query(parsed)
+    end
+
+    test "rejects unnamed start or target node" do
+      assert {:ok, p1} =
+               DecypherPort.parse(
+                 "MATCH ()-[:R]->(m) WHERE m.type = 'X' RETURN DISTINCT id(m) AS id"
+               )
+
+      assert {:error, %Error{kind: :unsupported, message: "expected named node variable"}} =
+               Decypher.normalize_standing_query(p1)
+
+      assert {:ok, p2} =
+               DecypherPort.parse(
+                 "MATCH (n)-[:R]->() WHERE n.type = 'X' RETURN DISTINCT id(n) AS id"
+               )
+
+      assert {:error, %Error{kind: :unsupported, message: "expected named node variable"}} =
+               Decypher.normalize_standing_query(p2)
+    end
+
+    test "rejects undirected and untyped relationships" do
+      assert {:ok, p1} =
+               DecypherPort.parse(
+                 "MATCH (n)-[:R]-(m) WHERE n.type = 'X' RETURN DISTINCT id(n) AS id"
+               )
+
+      assert {:error, %Error{kind: :unsupported, message: "unsupported relationship direction"}} =
+               Decypher.normalize_standing_query(p1)
+
+      assert {:ok, p2} =
+               DecypherPort.parse(
+                 "MATCH (n)-->(m) WHERE n.type = 'X' RETURN DISTINCT id(n) AS id"
+               )
+
+      assert {:error, %Error{kind: :unsupported, message: "expected typed relationship"}} =
+               Decypher.normalize_standing_query(p2)
+    end
+
+    test "rejects non-DISTINCT RETURN and non-id RETURN expression" do
+      assert {:ok, p1} = DecypherPort.parse("MATCH (n) WHERE n.type = 'X' RETURN id(n) AS id")
+
+      assert {:error,
+              %Error{
+                kind: :unsupported,
+                message: "expected RETURN DISTINCT id(variable) AS alias"
+              }} =
+               Decypher.normalize_standing_query(p1)
+
+      assert {:ok, p2} =
+               DecypherPort.parse("MATCH (n) WHERE n.type = 'X' RETURN DISTINCT n AS id")
+
+      assert {:error,
+              %Error{kind: :unsupported, message: "RETURN expression must be id(variable)"}} =
+               Decypher.normalize_standing_query(p2)
     end
   end
 
