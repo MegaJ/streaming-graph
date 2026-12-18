@@ -7,12 +7,11 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTimeoutTest do
   @moduletag :tmp_dir
 
   test "returns timeout error when port does not respond", %{tmp_dir: tmp_dir} do
-    script = Path.join(tmp_dir, "sleepy.py")
+    script = Path.join(tmp_dir, "sleepy.sh")
 
     File.write!(script, """
-    #!/usr/bin/env python3
-    import time
-    time.sleep(5)
+    #!/usr/bin/env sh
+    sleep 5
     """)
 
     File.chmod!(script, 0o755)

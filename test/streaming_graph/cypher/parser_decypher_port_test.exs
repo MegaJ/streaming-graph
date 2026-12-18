@@ -66,11 +66,11 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
              )
   end
 
-  test "parse/2 falls back to one-shot when configured server is unavailable" do
-    assert {:ok, parsed} =
+  test "parse/2 returns a port error when configured server is unavailable" do
+    assert {:error, %Error{kind: :port, message: "cypher_ast_port server is not running"} = error} =
              DecypherPort.parse("MATCH (n) RETURN n", server: :missing_decypher_port_server)
 
-    assert [%{"body" => _body}] = parsed.ast["statements"]
+    assert error.details.server == ":missing_decypher_port_server"
   end
 
   test "parse/2 can bypass server mode explicitly" do
