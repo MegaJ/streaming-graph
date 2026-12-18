@@ -81,4 +81,41 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
   test "default_server/0 returns module name" do
     assert DecypherPort.default_server() == DecypherPort
   end
+
+  describe "error paths" do
+    test "parse/2 reports cargo build failures" do
+      assert {:error, %Error{kind: :port, message: "cargo build failed for cypher_ast_port"}} =
+               DecypherPort.parse("RETURN 1", manifest_path: "/nope/Cargo.toml")
+    end
+
+    test "analyze/3 reports cargo build failures" do
+      assert {:error, %Error{kind: :port}} =
+               DecypherPort.analyze("RETURN 1", %{}, manifest_path: "/nope/Cargo.toml")
+    end
+
+    test "returns port error when executable is missing" do
+      assert {:error, %Error{kind: :port}} =
+               DecypherPort.parse("MATCH (n) RETURN n", executable_path: "/nope/cypher_ast_port")
+    end
+
+    test "analyze/3 returns port error when executable is missing" do
+      assert {:error, %Error{kind: :port}} =
+               DecypherPort.analyze("RETURN 1", %{}, executable_path: "/nope/cypher_ast_port")
+    end
+
+    test "returns timeout error when port does not respond", %{tmp_dir: tmp_dir} do
+      script = Path.join(tmp_dir, "sleepy.sh")
+
+      File.write!(script, """
+      #!/usr/bin/env sh
+      sleep 5
+      """)
+
+      File.chmod!(script, 0o755)
+
+      assert {:error,
+              %Error{kind: :port, message: "timed out waiting for cypher_ast_port response"}} =
+               DecypherPort.parse("MATCH (n) RETURN n", executable_path: script, timeout: 50)
+    end
+  end
 end
