@@ -1,6 +1,7 @@
 defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   @moduledoc """
-  Normalizes decypher AST into the minimal tier-0 standing-query form.
+  Lowers decypher AST directly into `StreamingGraph.StandingQuery` for tier-0
+  standing queries.
 
   This module understands only the small decypher AST shape used by tier-0
   standing queries. The AST is string-keyed (as decoded from the decypher
@@ -14,7 +15,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
       WHERE friend.name = "Alice"
       RETURN DISTINCT id(person) AS person_id
 
-  the decypher AST fragments this normalizer reads look like:
+  the decypher AST fragments this module reads look like:
 
       # MATCH path part (single hop)
       %{
@@ -59,31 +60,19 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
           }
         }
       }
-
-  Normalized output shape (conceptually):
-
-      %NormalizedStandingQuery{
-        root_subpattern_id: "person",
-        result_name: "person_id",
-        result_variable: "person",
-        subpatterns: [
-          %{id: "person", local_predicates: [], child_requirements: [
-            %{direction: :outgoing, edge_type: "KNOWS", child: "friend"}
-          ]},
-          %{id: "friend", local_predicates: [{:property_equals, "name", "Alice"}], child_requirements: []}
-        ]
-      }
   """
 
   alias StreamingGraph.Cypher.Error
-  alias StreamingGraph.Cypher.NormalizedStandingQuery
   alias StreamingGraph.Cypher.Parsed
+  alias StreamingGraph.StandingQuery
+  alias StreamingGraph.StandingQuery.ChildSubpatternRequirement
+  alias StreamingGraph.StandingQuery.Subpattern
 
   @doc """
-  Converts a parsed decypher standing query into normalized form.
+  Converts a parsed decypher standing query directly into `StreamingGraph.StandingQuery`.
   """
   @spec normalize_standing_query(Parsed.t(), keyword()) ::
-          {:ok, NormalizedStandingQuery.t()} | {:error, Error.t()}
+          {:ok, StandingQuery.t()} | {:error, Error.t()}
   def normalize_standing_query(%Parsed{ast: ast}, options \\ []) when is_map(ast) do
     with {:ok, single_part} <- single_part(ast),
          {:ok, match_clause} <- match_clause(single_part),
@@ -94,26 +83,51 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
          {:ok, result_name, result_variable} <- extract_return(return_clause),
          {:ok, root_subpattern_id} <- infer_root(edges, result_variable) do
       oriented = orient_edges(edges, root_subpattern_id)
+      name = Keyword.get(options, :name, "tier0-standing-query")
+      standing_query_id = Keyword.get(options, :standing_query_id, name)
 
-      subpatterns =
-        variables
-        |> Enum.sort()
-        |> Enum.map(fn variable ->
-          %{
-            id: variable,
-            local_predicates: Map.get(predicates, variable, []),
-            child_requirements: Map.get(oriented, variable, [])
+      subpatterns = build_subpatterns(variables, predicates, oriented)
+      parent_subpattern_ids = build_parent_subpattern_ids(oriented)
+
+      {:ok,
+       %StandingQuery{
+         standing_query_id: standing_query_id,
+         name: name,
+         root_subpattern_id: root_subpattern_id,
+         result_name: result_name,
+         subpatterns: subpatterns,
+         parent_subpattern_ids: parent_subpattern_ids
+       }}
+    end
+  end
+
+  defp build_subpatterns(variables, predicates, oriented) do
+    Map.new(variables, fn variable ->
+      child_requirements =
+        oriented
+        |> Map.get(variable, [])
+        |> Enum.map(fn %{direction: direction, edge_type: edge_type, child: child} ->
+          %ChildSubpatternRequirement{
+            direction: direction,
+            edge_type: edge_type,
+            child_subpattern_id: child
           }
         end)
 
-      {:ok,
-       %NormalizedStandingQuery{
-         name: Keyword.get(options, :name, "tier0-standing-query"),
-         root_subpattern_id: root_subpattern_id,
-         result_name: result_name,
-         result_variable: result_variable,
-         subpatterns: subpatterns
+      {variable,
+       %Subpattern{
+         subpattern_id: variable,
+         local_predicates: Map.get(predicates, variable, []),
+         child_requirements: child_requirements
        }}
+    end)
+  end
+
+  defp build_parent_subpattern_ids(oriented) do
+    for {parent_id, requirements} <- oriented,
+        %{child: child_id} <- requirements,
+        into: %{} do
+      {child_id, parent_id}
     end
   end
 

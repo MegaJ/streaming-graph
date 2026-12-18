@@ -12,8 +12,7 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherErrorTest do
     """
 
     assert {:ok, parsed} = DecypherPort.parse(query)
-    assert {:ok, normalized} = Decypher.normalize_standing_query(parsed)
-    assert normalized.root_subpattern_id == "m"
-    assert normalized.result_variable == "m"
+    assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
+    assert sq.root_subpattern_id == "m"
   end
 end

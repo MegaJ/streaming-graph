@@ -18,9 +18,9 @@ defmodule StreamingGraph.Cypher.CoverageExtraTest do
     """
 
     assert {:ok, parsed} = DecypherPort.parse(query)
-    assert {:ok, normalized} = Decypher.normalize_standing_query(parsed)
+    assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
 
-    assert [%{id: "n", local_predicates: [p1, p2]}] = normalized.subpatterns
+    assert [p1, p2] = sq.subpatterns["n"].local_predicates
     assert p1 == {:property_equals, "a", "x"}
     assert p2 == {:property_equals, "b", "y"}
   end

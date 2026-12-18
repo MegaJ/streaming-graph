@@ -4,6 +4,7 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Normalizer.Decypher
   alias StreamingGraph.Cypher.Parser.DecypherPort
+  alias StreamingGraph.StandingQuery.ChildSubpatternRequirement
 
   @tier0_standing_query """
   MATCH (write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event),
@@ -13,18 +14,18 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
   RETURN DISTINCT id(file) AS fileId
   """
 
-  test "normalizes the tier-0 standing query AST into parser-agnostic form" do
+  test "lowers the tier-0 standing query AST directly into StandingQuery" do
     assert {:ok, parsed} = DecypherPort.parse(@tier0_standing_query)
-    assert {:ok, normalized} = Decypher.normalize_standing_query(parsed, name: "exfiltration")
+    assert {:ok, sq} = Decypher.normalize_standing_query(parsed, name: "exfiltration")
 
-    assert normalized.root_subpattern_id == "file"
-    assert normalized.result_name == "fileId"
-    assert normalized.result_variable == "file"
+    assert sq.root_subpattern_id == "file"
+    assert sq.result_name == "fileId"
 
-    assert Enum.any?(normalized.subpatterns, fn subpattern ->
-             subpattern.id == "file" and
-               %{direction: :incoming, edge_type: "EVENT", child: "write_event"} in subpattern.child_requirements
-           end)
+    assert %ChildSubpatternRequirement{
+             direction: :incoming,
+             edge_type: "EVENT",
+             child_subpattern_id: "write_event"
+           } in sq.subpatterns["file"].child_requirements
   end
 
   test "returns unsupported error for non-standing-query shape" do
@@ -54,10 +55,9 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
     """
 
     assert {:ok, parsed} = DecypherPort.parse(query)
-    assert {:ok, normalized} = Decypher.normalize_standing_query(parsed)
+    assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
 
-    assert [%{id: "n", local_predicates: predicates}] = normalized.subpatterns
-    assert {:property_equals, "type", "X"} in predicates
+    assert {:property_equals, "type", "X"} in sq.subpatterns["n"].local_predicates
     # TODO(#78): also assert label predicate once labels are represented.
   end
 
@@ -69,10 +69,9 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
     """
 
     assert {:ok, parsed} = DecypherPort.parse(query)
-    assert {:ok, normalized} = Decypher.normalize_standing_query(parsed)
+    assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
 
-    assert [%{id: "n", local_predicates: predicates}] = normalized.subpatterns
-    assert {:property_equals, "type", "X"} in predicates
+    assert {:property_equals, "type", "X"} in sq.subpatterns["n"].local_predicates
   end
 
   @tag skip: "https://github.com/MegaJ/streaming-graph/issues/78"

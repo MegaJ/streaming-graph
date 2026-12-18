@@ -9,7 +9,6 @@ defmodule StreamingGraph.Cypher do
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Normalizer.Decypher, as: DecypherNormalizer
   alias StreamingGraph.Cypher.Parser.DecypherPort
-  alias StreamingGraph.Cypher.StandingQueryLowering
   alias StreamingGraph.StandingQuery
 
   @default_parser DecypherPort
@@ -56,9 +55,8 @@ defmodule StreamingGraph.Cypher do
     parser = parser(options)
 
     with {:ok, parsed} <- parser.parse(query_text, options),
-         :ok <- parser.analyze(query_text, catalog(options), options),
-         {:ok, normalized} <- normalizer(options).normalize_standing_query(parsed, options) do
-      StandingQueryLowering.lower(normalized, options)
+         :ok <- parser.analyze(query_text, catalog(options), options) do
+      normalizer(options).normalize_standing_query(parsed, options)
     end
   end
 

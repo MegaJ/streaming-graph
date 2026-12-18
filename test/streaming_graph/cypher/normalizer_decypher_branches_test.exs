@@ -13,10 +13,15 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherBranchesTest do
     """
 
     assert {:ok, parsed} = DecypherPort.parse(query)
-    assert {:ok, normalized} = Decypher.normalize_standing_query(parsed)
+    assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
 
-    a = Enum.find(normalized.subpatterns, &(&1.id == "a"))
-    assert Enum.any?(a.child_requirements, &(&1.direction == :incoming and &1.child == "b"))
+    a = sq.subpatterns["a"]
+
+    assert Enum.any?(
+             a.child_requirements,
+             &(&1.direction == :incoming and &1.child_subpattern_id == "b")
+           )
+
     assert {:property_equals, "type", "A"} in a.local_predicates
     assert {:property_equals, "name", "x"} in a.local_predicates
   end
@@ -29,10 +34,14 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherBranchesTest do
     """
 
     assert {:ok, parsed} = DecypherPort.parse(query)
-    assert {:ok, normalized} = Decypher.normalize_standing_query(parsed)
+    assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
 
-    a = Enum.find(normalized.subpatterns, &(&1.id == "a"))
-    assert Enum.any?(a.child_requirements, &(&1.direction == :outgoing and &1.child == "b"))
+    a = sq.subpatterns["a"]
+
+    assert Enum.any?(
+             a.child_requirements,
+             &(&1.direction == :outgoing and &1.child_subpattern_id == "b")
+           )
   end
 
   test "lowering propagates normalizer errors through API" do
