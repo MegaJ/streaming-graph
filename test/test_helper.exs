@@ -2,14 +2,14 @@ defmodule StreamingGraph.TestSupport.CypherPort do
   @moduledoc false
 
   @manifest "tools/cypher_ast_port/Cargo.toml"
-  @exe "tools/cypher_ast_port/target/debug/cypher_ast_port"
+  @executable "tools/cypher_ast_port/target/debug/cypher_ast_port"
 
   def ensure_built! do
     manifest = Path.expand(@manifest)
     project_dir = Path.dirname(manifest)
-    exe = Path.expand(@exe)
+    executable = Path.expand(@executable)
 
-    if !File.exists?(exe) do
+    if !File.exists?(executable) do
       {output, status} =
         System.cmd("cargo", ["build", "--manifest-path", manifest],
           cd: project_dir,
@@ -21,14 +21,14 @@ defmodule StreamingGraph.TestSupport.CypherPort do
       end
     end
 
-    exe
+    executable
   end
 end
 
-exe = StreamingGraph.TestSupport.CypherPort.ensure_built!()
+executable = StreamingGraph.TestSupport.CypherPort.ensure_built!()
 
 Application.put_env(:streaming_graph, StreamingGraph.Cypher.Parser.DecypherPort,
-  executable_path: exe,
+  executable_path: executable,
   server: StreamingGraph.Cypher.Parser.DecypherPort
 )
 
