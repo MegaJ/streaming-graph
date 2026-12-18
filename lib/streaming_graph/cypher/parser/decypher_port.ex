@@ -7,62 +7,94 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
 
   ## Example AST shape
 
-  For `MATCH (n) RETURN n`, the port returns a string-keyed decypher AST like:
+  For `MATCH (n) RETURN n`, `parsed.ast` is the full string-keyed decypher JSON AST:
 
       %{
+        "span" => %{"end" => 18, "start" => 0},
         "statements" => [
           %{
             "body" => %{
               "SingleQuery" => %{
                 "kind" => %{
                   "SinglePart" => %{
+                    "body" => %{
+                      "Return" => %{
+                        "distinct" => false,
+                        "group_by" => nil,
+                        "items" => [
+                          %{
+                            "alias" => nil,
+                            "expression" => %{
+                              "Variable" => %{
+                                "name" => %{
+                                  "name" => "n",
+                                  "span" => %{"end" => 18, "start" => 17}
+                                }
+                              }
+                            },
+                            "expression_span" => %{"end" => 18, "start" => 17},
+                            "expression_text" => "n"
+                          }
+                        ],
+                        "limit" => nil,
+                        "order" => nil,
+                        "skip" => nil,
+                        "span" => %{"end" => 18, "start" => 10},
+                        "star" => false
+                      }
+                    },
                     "clauses" => [
                       %{
                         "Reading" => %{
                           "Match" => %{
+                            "hints" => [],
+                            "mode" => nil,
+                            "optional" => false,
                             "pattern" => %{
                               "parts" => [
                                 %{
                                   "anonymous" => %{
                                     "element" => %{
                                       "Path" => %{
+                                        "chains" => [],
                                         "start" => %{
-                                          "variable" => %{"name" => %{"name" => "n"}},
                                           "labels" => [],
-                                          "properties" => nil
-                                        },
-                                        "chains" => []
+                                          "properties" => nil,
+                                          "span" => %{"end" => 9, "start" => 6},
+                                          "variable" => %{
+                                            "name" => %{
+                                              "name" => "n",
+                                              "span" => %{"end" => 8, "start" => 7}
+                                            }
+                                          },
+                                          "where_clause" => nil
+                                        }
                                       }
                                     }
-                                  }
+                                  },
+                                  "selector" => nil,
+                                  "span" => %{"end" => 9, "start" => 6},
+                                  "variable" => nil
                                 }
-                              ]
+                              ],
+                              "span" => %{"end" => 9, "start" => 6}
                             },
+                            "search" => nil,
+                            "span" => %{"end" => 9, "start" => 0},
                             "where_clause" => nil
                           }
                         }
                       }
-                    ],
-                    "body" => %{
-                      "Return" => %{
-                        "distinct" => false,
-                        "items" => [
-                          %{
-                            "alias" => nil,
-                            "expression" => %{"Variable" => %{"name" => %{"name" => "n"}}}
-                          }
-                        ]
-                      }
-                    }
+                    ]
                   }
-                }
+                },
+                "use_clause" => nil
               }
-            }
+            },
+            "options" => []
           }
         ]
       }
-
-  (Spans and other metadata omitted above; the real AST includes them.)
   """
 
   @behaviour StreamingGraph.Cypher.Parser
