@@ -13,6 +13,7 @@ defmodule StreamingGraph.ApplicationTest do
 
     # Supervisor.which_children/1 reports children in reverse start order.
     assert child_names == [
+             StreamingGraph.Cypher.Parser.DecypherPort,
              StreamingGraph.StandingQuery.Manager,
              StreamingGraph.StandingQuery.Registry,
              InFlightCounter,
