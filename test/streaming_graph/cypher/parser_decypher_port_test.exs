@@ -68,6 +68,25 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
              )
 
     assert :sys.get_state(pid).port == port_before
+    assert :ok = DecypherPort.stop(pid)
+    refute Process.alive?(pid)
+  end
+
+  test "parse/2 reopens the port after an unexpected OS process exit" do
+    name = :"decypher_port_reopen_#{System.unique_integer([:positive])}"
+    pid = start_supervised!({DecypherPort, name: name})
+    port_before = :sys.get_state(pid).port
+    {:os_pid, os_pid} = Port.info(port_before, :os_pid)
+
+    System.cmd("kill", ["-9", Integer.to_string(os_pid)])
+
+    # Wait briefly for the port exit_status message to clear state.port.
+    Process.sleep(50)
+    assert :sys.get_state(pid).port == nil
+
+    assert {:ok, parsed} = DecypherPort.parse("MATCH (n) RETURN n", server: name)
+    assert [%{"body" => _body}] = parsed.ast["statements"]
+    assert is_port(:sys.get_state(pid).port)
   end
 
   test "parse/2 returns a port error when configured server is unavailable" do
@@ -78,6 +97,9 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
 
     assert {:error, %Error{kind: :port, message: "cypher_ast_port server is not running"}} =
              DecypherPort.parse("MATCH (n) RETURN n", server: nil)
+
+    assert {:error, %Error{kind: :port, message: "cypher_ast_port server is not running"}} =
+             DecypherPort.parse("MATCH (n) RETURN n", server: "invalid_server")
   end
 
   test "default_server/0 returns module name" do
