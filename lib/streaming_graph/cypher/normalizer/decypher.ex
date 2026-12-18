@@ -1,6 +1,78 @@
 defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   @moduledoc """
   Normalizes decypher AST into the minimal tier-0 standing-query form.
+
+  This module understands only the small decypher AST shape used by tier-0
+  standing queries. The AST is string-keyed (as decoded from the decypher
+  port JSON), not Elixir structs.
+
+  ## Expected shape (minimal)
+
+  For a query like:
+
+      MATCH (person:Person)-[:KNOWS]->(friend:Person)
+      WHERE friend.name = "Alice"
+      RETURN DISTINCT id(person) AS person_id
+
+  the decypher AST fragments this normalizer reads look like:
+
+      # MATCH path part (single hop)
+      %{
+        "anonymous" => %{
+          "element" => %{
+            "Path" => %{
+              "start" => %{"variable" => %{"name" => %{"name" => "person"}}},
+              "chains" => [
+                %{
+                  "relationship" => %{
+                    "direction" => "Right",
+                    "detail" => %{"types" => %{"Static" => %{"name" => "KNOWS"}}}
+                  },
+                  "node" => %{"variable" => %{"name" => %{"name" => "friend"}}}
+                }
+              ]
+            }
+          }
+        }
+      }
+
+      # WHERE predicate (property string equality)
+      %{
+        "Comparison" => %{
+          "lhs" => %{
+            "PropertyLookup" => %{
+              "base" => %{"Variable" => %{"name" => %{"name" => "friend"}}},
+              "property" => %{"name" => %{"name" => "name"}}
+            }
+          },
+          "operators" => [["Eq", %{"Literal" => %{"String" => %{"value" => "Alice"}}}]]
+        }
+      }
+
+      # RETURN item
+      %{
+        "alias" => %{"name" => %{"name" => "person_id"}},
+        "expression" => %{
+          "FunctionCall" => %{
+            "name" => [%{"name" => "id"}],
+            "arguments" => [%{"Variable" => %{"name" => %{"name" => "person"}}}]
+          }
+        }
+      }
+
+  Normalized output shape (conceptually):
+
+      %NormalizedStandingQuery{
+        root_subpattern_id: "person",
+        result_name: "person_id",
+        result_variable: "person",
+        subpatterns: [
+          %{id: "person", local_predicates: [], child_requirements: [
+            %{direction: :outgoing, edge_type: "KNOWS", child: "friend"}
+          ]},
+          %{id: "friend", local_predicates: [{:property_equals, "name", "Alice"}], child_requirements: []}
+        ]
+      }
   """
 
   alias StreamingGraph.Cypher.Error
@@ -92,6 +164,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   end
 
   # Adds one path part's edges/variables into the accumulator.
+  # Input:  a MATCH `parts` entry (a path pattern AST fragment)
+  # Output: {:cont, {:ok, edges, variables_set}} | {:halt, {:error, %Error{}}}
   defp accumulate_path(part, {:ok, edges, variables}) do
     case extract_path(part) do
       {:ok, path_edges, path_variables} ->
@@ -102,6 +176,18 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     end
   end
 
+  # Extracts a simple path into edges and the variables it mentions.
+  #
+  # Input (AST fragment):
+  #   %{"anonymous" => %{"element" => %{"Path" => %{
+  #     "start" => <node "person">,
+  #     "chains" => [<relationship :KNOWS, Right, node "friend">]
+  #   }}}}
+  #
+  # Output:
+  #   {:ok,
+  #    [%{left: "person", right: "friend", direction_from_left: :outgoing, edge_type: "KNOWS"}],
+  #    #MapSet<["friend", "person"]>}
   defp extract_path(%{
          "anonymous" => %{"element" => %{"Path" => %{"start" => start, "chains" => chains}}}
        }) do
@@ -119,6 +205,10 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     do: {:error, Error.new(:unsupported, "expected simple path pattern", nil, %{value: other})}
 
   # Extends a path with one relationship chain element.
+  #
+  # Input:  chain like %{ "relationship" => <Right :KNOWS>, "node" => <"friend"> }
+  #         state %{current: "person", edges: [], variables: #MapSet<["person"]>}
+  # Output: {:cont, {:ok, %{current: "friend", edges: [edge], variables: #MapSet<["friend","person"]>}}}
   defp accumulate_chain(chain, {:ok, state}) do
     with {:ok, edge_type, direction} <- relationship(chain),
          {:ok, next_name} <- node_variable(Map.get(chain, "node")) do
@@ -141,12 +231,25 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     end
   end
 
+  # Reads a node variable name from a MATCH node AST fragment.
+  #
+  # Input:  %{"variable" => %{"name" => %{"name" => "person"}}, ...}
+  # Output: {:ok, "person"} | {:error, %Error{}}
   defp node_variable(%{"variable" => %{"name" => %{"name" => name}}}) when is_binary(name),
     do: {:ok, name}
 
   defp node_variable(other),
     do: {:error, Error.new(:unsupported, "expected named node variable", nil, %{value: other})}
 
+  # Reads a typed relationship's edge type and direction from a chain AST fragment.
+  #
+  # Input:
+  #   %{"relationship" => %{"direction" => "Right",
+  #     "detail" => %{"types" => %{"Static" => %{"name" => "KNOWS"}}}}}
+  #
+  # Output:
+  #   {:ok, "KNOWS", :outgoing}   # Right means left -> right
+  #   {:ok, "KNOWS", :incoming}   # Left  means left <- right
   defp relationship(%{
          "relationship" => %{
            "direction" => direction,
@@ -172,6 +275,10 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   defp relationship(other),
     do: {:error, Error.new(:unsupported, "expected typed relationship", nil, %{value: other})}
 
+  # Flattens a WHERE expression into per-variable local predicates.
+  #
+  # Input:  a decypher WHERE AST expression (possibly nested BinaryOp/And)
+  # Output: {:ok, %{"friend" => [{:property_equals, "name", "Alice"}]}} | {:error, %Error{}}
   defp extract_predicates(expression) do
     expression
     |> flatten_and()
@@ -186,6 +293,14 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     end)
   end
 
+  # Orients path edges away from the root so each node knows its child requirements.
+  #
+  # Input:
+  #   edges = [%{left: "person", right: "friend", direction_from_left: :outgoing, edge_type: "KNOWS"}]
+  #   root  = "person"
+  #
+  # Output:
+  #   %{"person" => [%{direction: :outgoing, edge_type: "KNOWS", child: "friend"}]}
   defp orient_edges(edges, root) do
     adjacency =
       Enum.reduce(edges, %{}, fn edge, acc ->
@@ -198,6 +313,13 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   end
 
   # Breadth-first walk from root, orienting edges away from the root.
+  #
+  # Input edges (undirected as stored):
+  #   [%{left: "person", right: "friend", direction_from_left: :outgoing, edge_type: "KNOWS"}]
+  # Root: "person"
+  #
+  # Output:
+  #   %{"person" => [%{direction: :outgoing, edge_type: "KNOWS", child: "friend"}]}
   defp walk_edges(%{frontier: []} = state), do: state.oriented
 
   defp walk_edges(%{frontier: [current | rest]} = state) do
@@ -233,6 +355,10 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   end
 
   # Returns edge direction as seen from `current` toward the other endpoint.
+  #
+  # Example: edge left="person", right="friend", direction_from_left=:outgoing
+  #   edge_direction(edge, "person") => :outgoing  (person -[:KNOWS]-> friend)
+  #   edge_direction(edge, "friend") => :incoming  (friend <-[:KNOWS]- person)
   defp edge_direction(edge, current) do
     case {edge.left == current, edge.direction_from_left} do
       {true, :outgoing} -> :outgoing
@@ -242,11 +368,26 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     end
   end
 
+  # Flattens nested AND nodes into a list of conjuncts.
+  #
+  # Input:  %{"BinaryOp" => %{"op" => "And", "lhs" => <cmp1>, "rhs" => <cmp2>}}
+  # Output: [<cmp1>, <cmp2>]
   defp flatten_and(%{"BinaryOp" => %{"op" => "And", "lhs" => lhs, "rhs" => rhs}}),
     do: flatten_and(lhs) ++ flatten_and(rhs)
 
   defp flatten_and(other), do: [other]
 
+  # Converts one supported WHERE comparison into a local predicate tuple.
+  #
+  # Input (AST fragment):
+  #   friend.name = "Alice"
+  #   => %{"Comparison" => %{
+  #        "lhs" => %{"PropertyLookup" => %{
+  #          "base" => %{"Variable" => %{"name" => %{"name" => "friend"}}},
+  #          "property" => %{"name" => %{"name" => "name"}}}},
+  #        "operators" => [["Eq", %{"Literal" => %{"String" => %{"value" => "Alice"}}}]]}}
+  #
+  # Output: {:ok, "friend", {:property_equals, "name", "Alice"}}
   defp predicate(%{
          "Comparison" => %{
            "lhs" => %{
@@ -272,6 +413,16 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
      )}
   end
 
+  # Extracts the tier-0 RETURN shape: DISTINCT id(var) AS alias.
+  #
+  # Input (AST fragment):
+  #   %{"distinct" => true, "items" => [
+  #     %{"alias" => %{"name" => %{"name" => "person_id"}},
+  #       "expression" => %{"FunctionCall" => %{"name" => [%{"name" => "id"}],
+  #         "arguments" => [%{"Variable" => %{"name" => %{"name" => "person"}}}]}}}
+  #   ]}
+  #
+  # Output: {:ok, "person_id", "person"}
   defp extract_return(%{"distinct" => true, "items" => [item]}) do
     with {:ok, alias_name} <- return_alias(item),
          {:ok, variable} <- return_variable(item) do
@@ -286,12 +437,14 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
          value: other
        })}
 
+  # Input: return item map. Output: {:ok, alias_name}
   defp return_alias(%{"alias" => %{"name" => %{"name" => name}}}) when is_binary(name),
     do: {:ok, name}
 
   defp return_alias(_),
     do: {:error, Error.new(:unsupported, "RETURN item must have alias", nil, %{})}
 
+  # Input: return item map containing id(variable). Output: {:ok, variable_name}
   defp return_variable(%{
          "expression" => %{
            "FunctionCall" => %{
