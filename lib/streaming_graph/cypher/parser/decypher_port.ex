@@ -158,10 +158,13 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   @spec stop(GenServer.server()) :: :ok
   def stop(server), do: GenServer.stop(server)
 
+  # Fail fast: resolve the executable and open the port during init so a bad
+  # config/binary breaks application startup instead of failing later at query time.
   @impl GenServer
   def init(options) do
-    with {:ok, executable_path} <- executable_path(options) do
-      {:ok, %{executable_path: executable_path, port: nil, options: options}}
+    with {:ok, executable_path} <- executable_path(options),
+         {:ok, port} <- open_port_safe(executable_path) do
+      {:ok, %{executable_path: executable_path, port: port, options: options}}
     end
   end
 
@@ -197,31 +200,37 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
 
   def terminate(_reason, _state), do: :ok
 
+  # Precedence: executable_path option > manifest_path option > configured
+  # executable_path > configured manifest_path/default build. Explicit options win
+  # so tests/diagnostics can target a specific binary or manifest.
   @spec executable_path(options()) :: {:ok, String.t()} | {:error, Error.t()}
   defp executable_path(options) do
+    executable_path = Keyword.get(options, :executable_path)
+    manifest_path = Keyword.get(options, :manifest_path)
+
     cond do
-      is_binary(Keyword.get(options, :executable_path)) ->
-        {:ok, Keyword.get(options, :executable_path)}
+      is_binary(executable_path) ->
+        {:ok, executable_path}
 
-      is_binary(Keyword.get(options, :manifest_path)) ->
+      is_binary(manifest_path) ->
         build_executable(options)
-
-      is_binary(config(:executable_path)) ->
-        {:ok, config(:executable_path)}
-
-      is_binary(config(:manifest_path)) ->
-        build_executable(Keyword.put_new(options, :manifest_path, config(:manifest_path)))
 
       true ->
-        build_executable(options)
+        configured_executable_path_or_build(options)
+    end
+  end
+
+  defp configured_executable_path_or_build(options) do
+    case config(:executable_path) do
+      path when is_binary(path) -> {:ok, path}
+      _ -> build_executable(options)
     end
   end
 
   @spec build_executable(options()) :: {:ok, String.t()} | {:error, Error.t()}
   defp build_executable(options) do
     manifest_path =
-      options
-      |> Keyword.get(:manifest_path, @default_manifest)
+      (Keyword.get(options, :manifest_path) || config(:manifest_path) || @default_manifest)
       |> Path.expand()
 
     project_directory = Path.dirname(manifest_path)
@@ -246,28 +255,31 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
     end
   end
 
+  # Requests go through the long-lived named server by default so the decypher
+  # OS process stays warm across query registrations. `server: nil` or an explicit
+  # executable/manifest override forces a one-shot port (tests/diagnostics only).
   @spec request(map(), options()) :: {:ok, map()} | {:error, Error.t()}
   defp request(payload, options) do
-    if explicit_executable?(options) do
-      request_once_from_options(payload, options)
-    else
-      request_via_server_or_once(payload, options)
-    end
-  end
-
-  defp explicit_executable?(options) do
-    Keyword.has_key?(options, :executable_path) or Keyword.has_key?(options, :manifest_path)
-  end
-
-  defp request_via_server_or_once(payload, options) do
     server = server_option(options)
     timeout = Keyword.get(options, :timeout, @default_timeout)
 
-    if server && server_available?(server) do
-      GenServer.call(server, {:request, payload, options}, timeout + 100)
-    else
-      request_once_from_options(payload, options)
+    cond do
+      is_nil(server) or explicit_executable?(options) ->
+        request_once_from_options(payload, options)
+
+      server_available?(server) ->
+        GenServer.call(server, {:request, payload, options}, timeout + 100)
+
+      true ->
+        {:error,
+         Error.new(:port, "cypher_ast_port server is not running", nil, %{server: inspect(server)})}
     end
+  end
+
+  # Explicit executable/manifest options are a one-shot escape hatch. They bypass
+  # the shared long-lived server so callers can target a custom/broken binary.
+  defp explicit_executable?(options) do
+    Keyword.has_key?(options, :executable_path) or Keyword.has_key?(options, :manifest_path)
   end
 
   defp request_once_from_options(payload, options) do
@@ -283,23 +295,27 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
     end
   end
 
+  # The server is started by the application/supervisor and addressed by pid or
+  # registered name. A missing server is an error (fail fast) rather than a silent
+  # fallback to per-request port spawning.
   defp server_available?(server) when is_pid(server), do: Process.alive?(server)
   defp server_available?(server) when is_atom(server), do: not is_nil(Process.whereis(server))
-
-  defp server_available?({name, node}) when is_atom(name) and is_atom(node),
-    do: node == Node.self() and not is_nil(Process.whereis(name))
-
-  defp server_available?({:global, _name}), do: true
-  defp server_available?({:via, _mod, _name}), do: true
   defp server_available?(_server), do: false
 
+  # One-shot request path (server bypass / explicit executable). Opens a fresh OS
+  # process, performs one request, then always closes the port.
   @spec request_once(String.t(), map(), options()) :: {:ok, map()} | {:error, Error.t()}
   defp request_once(executable_path, payload, options) do
     timeout = Keyword.get(options, :timeout, @default_timeout)
 
     try do
       port = open_port(executable_path)
-      request_with_port(port, payload, timeout)
+
+      try do
+        request_with_port(port, payload, timeout)
+      after
+        safe_close_port(port)
+      end
     rescue
       error in ErlangError ->
         {:error,
@@ -310,6 +326,9 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
     end
   end
 
+  # Sends one framed request and waits for one framed response on an already-open
+  # port. It does not own the port lifecycle; callers decide whether to keep or
+  # close the port (long-lived server keeps it, one-shot closes it).
   defp request_with_port(port, payload, timeout) do
     true = Port.command(port, Jason.encode!(payload))
 
@@ -326,21 +345,16 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
            timeout: timeout
          })}
     end
-  after
-    safe_close_port(port)
   end
 
+  # The long-lived server keeps one OS process. If it exits, we reopen on the next
+  # request (the server itself stays alive so callers keep a stable address).
   defp ensure_port(%{port: port} = state) when is_port(port), do: {:ok, state}
 
   defp ensure_port(state) do
-    {:ok, %{state | port: open_port(state.executable_path)}}
-  rescue
-    error in ErlangError ->
-      {:error,
-       Error.new(:port, "failed to open cypher_ast_port", nil, %{
-         reason: Exception.message(error),
-         executable_path: state.executable_path
-       })}
+    with {:ok, port} <- open_port_safe(state.executable_path) do
+      {:ok, %{state | port: port}}
+    end
   end
 
   defp request_on_port(state, payload, timeout) do
@@ -386,6 +400,17 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
       {:packet, 4},
       :exit_status
     ])
+  end
+
+  defp open_port_safe(executable_path) do
+    {:ok, open_port(executable_path)}
+  rescue
+    error in ErlangError ->
+      {:error,
+       Error.new(:port, "failed to open cypher_ast_port", nil, %{
+         reason: Exception.message(error),
+         executable_path: executable_path
+       })}
   end
 
   @spec safe_close_port(port()) :: :ok
