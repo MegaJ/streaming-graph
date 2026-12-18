@@ -2,10 +2,8 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   @moduledoc """
   Cypher parser adapter backed by the local decypher Rust port.
 
-  The port communicates over stdin/stdout using 4-byte big-endian packet framing.
-
-  The adapter can either run one request per OS process (default) or reuse a
-  long-lived port process owned by this module when `:server` is provided.
+  The port communicates over stdin/stdout using 4-byte big-endian packet framing
+  and runs as a long-lived `GenServer` owning a persistent OS process.
 
   ## Example AST shape
 
@@ -255,36 +253,18 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
     end
   end
 
-  # Requests go through the long-lived named server by default so the decypher
-  # OS process stays warm across query registrations. `server: nil` or an explicit
-  # executable/manifest override forces a one-shot port (tests/diagnostics only).
+  # Requests always go through a long-lived DecypherPort GenServer so the decypher
+  # OS process stays warm across queries.
   @spec request(map(), options()) :: {:ok, map()} | {:error, Error.t()}
   defp request(payload, options) do
     server = server_option(options)
     timeout = Keyword.get(options, :timeout, @default_timeout)
 
-    cond do
-      is_nil(server) or explicit_executable?(options) ->
-        request_once_from_options(payload, options)
-
-      server_available?(server) ->
-        GenServer.call(server, {:request, payload, options}, timeout + 100)
-
-      true ->
-        {:error,
-         Error.new(:port, "cypher_ast_port server is not running", nil, %{server: inspect(server)})}
-    end
-  end
-
-  # Explicit executable/manifest options are a one-shot escape hatch. They bypass
-  # the shared long-lived server so callers can target a custom/broken binary.
-  defp explicit_executable?(options) do
-    Keyword.has_key?(options, :executable_path) or Keyword.has_key?(options, :manifest_path)
-  end
-
-  defp request_once_from_options(payload, options) do
-    with {:ok, executable_path} <- executable_path(options) do
-      request_once(executable_path, payload, options)
+    if server_available?(server) do
+      GenServer.call(server, {:request, payload, options}, timeout + 100)
+    else
+      {:error,
+       Error.new(:port, "cypher_ast_port server is not running", nil, %{server: inspect(server)})}
     end
   end
 
@@ -299,53 +279,11 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   # registered name. A missing server is an error (fail fast) rather than a silent
   # fallback to per-request port spawning.
   defp server_available?(server) when is_pid(server), do: Process.alive?(server)
-  defp server_available?(server) when is_atom(server), do: not is_nil(Process.whereis(server))
+
+  defp server_available?(server) when is_atom(server) and not is_nil(server),
+    do: not is_nil(Process.whereis(server))
+
   defp server_available?(_server), do: false
-
-  # One-shot request path (server bypass / explicit executable). Opens a fresh OS
-  # process, performs one request, then always closes the port.
-  @spec request_once(String.t(), map(), options()) :: {:ok, map()} | {:error, Error.t()}
-  defp request_once(executable_path, payload, options) do
-    timeout = Keyword.get(options, :timeout, @default_timeout)
-
-    try do
-      port = open_port(executable_path)
-
-      try do
-        request_with_port(port, payload, timeout)
-      after
-        safe_close_port(port)
-      end
-    rescue
-      error in ErlangError ->
-        {:error,
-         Error.new(:port, "failed to open cypher_ast_port", nil, %{
-           reason: Exception.message(error),
-           executable_path: executable_path
-         })}
-    end
-  end
-
-  # Sends one framed request and waits for one framed response on an already-open
-  # port. It does not own the port lifecycle; callers decide whether to keep or
-  # close the port (long-lived server keeps it, one-shot closes it).
-  defp request_with_port(port, payload, timeout) do
-    true = Port.command(port, Jason.encode!(payload))
-
-    receive do
-      {^port, {:data, response_payload}} ->
-        decode_response(response_payload)
-
-      {^port, {:exit_status, status}} ->
-        {:error, Error.new(:port, "cypher port exited before responding", nil, %{status: status})}
-    after
-      timeout ->
-        {:error,
-         Error.new(:port, "timed out waiting for cypher_ast_port response", nil, %{
-           timeout: timeout
-         })}
-    end
-  end
 
   # The long-lived server keeps one OS process. If it exits, we reopen on the next
   # request (the server itself stays alive so callers keep a stable address).

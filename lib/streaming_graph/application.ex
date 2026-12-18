@@ -28,8 +28,11 @@ defmodule StreamingGraph.Application do
   defp decypher_parser_children do
     config = Application.get_env(:streaming_graph, StreamingGraph.Cypher.Parser.DecypherPort, [])
 
-    case Keyword.get(config, :server, false) do
+    case Keyword.get(config, :server, true) do
       false ->
+        []
+
+      nil ->
         []
 
       true ->
