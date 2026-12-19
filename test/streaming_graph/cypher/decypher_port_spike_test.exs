@@ -64,14 +64,20 @@ defmodule StreamingGraph.Cypher.DecypherPortSpikeTest do
     executable = build_port_executable!()
 
     for {name, query} <- Map.merge(@tier0_queries, @construct_queries) do
-      response = parse_with_port!(executable, query)
+      response_payload = parse_with_port!(executable, query)
       golden_path = Path.join(@fixtures_dir, "#{name}.json")
 
+      if System.get_env("UPDATE_GOLDEN") == "1" do
+        File.write!(golden_path, Jason.Formatter.pretty_print(response_payload) <> "\n")
+      end
+
       assert File.exists?(golden_path),
-             "missing golden fixture #{golden_path}; run the spike generator"
+             "missing golden fixture #{golden_path}; run with UPDATE_GOLDEN=1 to generate it"
 
       expected = golden_path |> File.read!() |> Jason.decode!()
-      assert response == expected, "golden fixture drifted for #{name}"
+
+      assert Jason.decode!(response_payload) == expected,
+             "golden fixture drifted for #{name}; run with UPDATE_GOLDEN=1 to regenerate"
     end
   end
 
@@ -93,7 +99,7 @@ defmodule StreamingGraph.Cypher.DecypherPortSpikeTest do
     Path.join([project_directory, "target", "debug", "cypher_ast_port"])
   end
 
-  # Sends one query to the port using 4-byte big-endian packet framing and returns the decoded JSON response.
+  # Sends one query to the port using 4-byte big-endian packet framing and returns the raw JSON response payload.
   defp parse_with_port!(executable_path, query_text) do
     port =
       Port.open({:spawn_executable, String.to_charlist(executable_path)}, [
@@ -106,7 +112,7 @@ defmodule StreamingGraph.Cypher.DecypherPortSpikeTest do
 
     response =
       receive do
-        {^port, {:data, payload}} -> Jason.decode!(payload)
+        {^port, {:data, payload}} -> payload
       after
         15_000 -> flunk("timed out waiting for cypher_ast_port response")
       end
