@@ -5,7 +5,6 @@
 use decypher::sema::{Catalog, Signature};
 use decypher::{parse, sema};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::io::{self, Read, Write};
 
 #[derive(Deserialize)]
@@ -137,23 +136,7 @@ fn main() -> io::Result<()> {
 }
 
 fn parse_request(payload_text: &str) -> Result<Request, String> {
-    // Backward-compatible: raw query string payload => parse op.
-    if !payload_text.trim_start().starts_with('{') {
-        return Ok(Request {
-            op: "parse".to_string(),
-            query: payload_text.to_string(),
-            catalog: None,
-        });
-    }
-
-    let value: Value = serde_json::from_str(payload_text).map_err(|e| e.to_string())?;
-    if value.get("op").is_none() && value.get("query").is_none() {
-        // Not our request object; treat as raw query only if it's a plain string-like case.
-        // But JSON object without op/query is invalid.
-        return Err("request object must include query".to_string());
-    }
-
-    serde_json::from_value(value).map_err(|e| e.to_string())
+    serde_json::from_str(payload_text).map_err(|error| error.to_string())
 }
 
 fn handle_parse(stdout: &mut impl Write, query_text: &str) -> io::Result<()> {

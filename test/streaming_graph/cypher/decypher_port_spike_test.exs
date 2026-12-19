@@ -81,6 +81,15 @@ defmodule StreamingGraph.Cypher.DecypherPortSpikeTest do
     end
   end
 
+  test "the port rejects a raw non-JSON payload with an error response" do
+    executable = build_port_executable!()
+
+    response = executable |> request_with_port!("MATCH (n) RETURN n") |> Jason.decode!()
+
+    assert %{"ok" => false, "error" => %{"kind" => "internal", "message" => message}} = response
+    assert message =~ "expected value"
+  end
+
   # Builds the spike port binary and returns its executable path.
   defp build_port_executable! do
     manifest_path = Path.expand(@port_manifest)
@@ -101,6 +110,11 @@ defmodule StreamingGraph.Cypher.DecypherPortSpikeTest do
 
   # Sends one query to the port using 4-byte big-endian packet framing and returns the raw JSON response payload.
   defp parse_with_port!(executable_path, query_text) do
+    request_with_port!(executable_path, Jason.encode!(%{op: "parse", query: query_text}))
+  end
+
+  # Sends one raw request payload (4-byte length framing) and returns the raw response payload.
+  defp request_with_port!(executable_path, request_payload) do
     port =
       Port.open({:spawn_executable, String.to_charlist(executable_path)}, [
         :binary,
@@ -108,7 +122,7 @@ defmodule StreamingGraph.Cypher.DecypherPortSpikeTest do
         :exit_status
       ])
 
-    true = Port.command(port, query_text)
+    true = Port.command(port, request_payload)
 
     response =
       receive do
