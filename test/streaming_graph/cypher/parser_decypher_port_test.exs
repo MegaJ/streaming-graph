@@ -72,6 +72,20 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
     refute Process.alive?(pid)
   end
 
+  defp wait_until(condition, remaining_attempts \\ 200) do
+    cond do
+      condition.() ->
+        :ok
+
+      remaining_attempts == 0 ->
+        flunk("condition was not met in time")
+
+      true ->
+        Process.sleep(10)
+        wait_until(condition, remaining_attempts - 1)
+    end
+  end
+
   test "parse/2 reopens the port after an unexpected OS process exit" do
     name = :"decypher_port_reopen_#{System.unique_integer([:positive])}"
     pid = start_supervised!({DecypherPort, name: name})
@@ -80,9 +94,8 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
 
     System.cmd("kill", ["-9", Integer.to_string(os_pid)])
 
-    # Wait briefly for the port exit_status message to clear state.port.
-    Process.sleep(50)
-    assert :sys.get_state(pid).port == nil
+    # The server clears state.port once it handles the port's exit_status message.
+    wait_until(fn -> :sys.get_state(pid).port == nil end)
 
     assert {:ok, parsed} = DecypherPort.parse("MATCH (n) RETURN n", server: name)
     assert [%{"body" => _body}] = parsed.ast["statements"]
@@ -155,20 +168,6 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
       )
 
       name
-    end
-
-    defp wait_until(condition, remaining_attempts \\ 200) do
-      cond do
-        condition.() ->
-          :ok
-
-        remaining_attempts == 0 ->
-          flunk("condition was not met in time")
-
-        true ->
-          Process.sleep(10)
-          wait_until(condition, remaining_attempts - 1)
-      end
     end
 
     # Fake decypher port scripts (POSIX sh). They consume one {packet,4} request and
