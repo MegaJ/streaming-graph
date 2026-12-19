@@ -193,7 +193,10 @@ fn handle_analyze(
         }
     };
 
-    let catalog = build_catalog(catalog_spec);
+    let catalog = match build_catalog(catalog_spec) {
+        Ok(catalog) => catalog,
+        Err(message) => return write_error(stdout, "unsupported", message, None, None),
+    };
 
     match sema::analyze_with(&query, &catalog) {
         Ok(()) => write_frame(stdout, &AnalyzeSuccessResponse { ok: true }),
@@ -227,7 +230,7 @@ fn handle_analyze(
     }
 }
 
-fn build_catalog(spec: CatalogSpec) -> Catalog {
+fn build_catalog(spec: CatalogSpec) -> Result<Catalog, String> {
     let mut catalog = if spec.strict {
         Catalog::empty()
     } else {
@@ -235,36 +238,46 @@ fn build_catalog(spec: CatalogSpec) -> Catalog {
     };
     catalog.set_strict(spec.strict);
 
-    for function in spec.functions {
-        let mut signature = if function.aggregate {
-            Signature::any().aggregate()
-        } else {
-            // Use ANY params with required count as a narrow arity contract.
-            let param_count = function.max_args.unwrap_or(function.min_args);
-            let params = vec![decypher::ValueTypes::ANY; param_count];
-            Signature::new(&params)
-        };
-
-        if let Some(max_args) = function.max_args {
-            if max_args > function.min_args {
-                signature = signature.optional(max_args - function.min_args);
-            }
-        } else if function.aggregate {
-            // keep variadic any
-        }
-
-        // For variadic unknown upper bound (not used now), keep as any().
-        if function.max_args.is_none() && !function.aggregate {
-            signature = Signature::any();
-            if function.min_args > 0 {
-                // no direct min-only builder; keep permissive any()
-            }
-        }
-
-        catalog.register_function(&function.name, signature);
+    for function in &spec.functions {
+        catalog.register_function(&function.name, build_signature(function)?);
     }
 
-    catalog
+    Ok(catalog)
+}
+
+// Builds the arity contract for one catalog function. Parameters are typed ANY,
+// so only the argument count is enforced.
+fn build_signature(function: &FunctionSpec) -> Result<Signature, String> {
+    if function.aggregate {
+        return Ok(with_optional_arguments(
+            Signature::any().aggregate(),
+            function,
+        ));
+    }
+
+    match function.max_args {
+        Some(max_args) => {
+            let params = vec![decypher::ValueTypes::ANY; max_args];
+            Ok(with_optional_arguments(Signature::new(&params), function))
+        }
+        // No bounds at all: explicitly variadic.
+        None if function.min_args == 0 => Ok(Signature::any()),
+        // decypher has no "at least N" signature, so reject instead of silently
+        // skipping the arity check.
+        None => Err(format!(
+            "catalog function {} sets min_args without max_args; max_args is required to enforce arity",
+            function.name
+        )),
+    }
+}
+
+fn with_optional_arguments(signature: Signature, function: &FunctionSpec) -> Signature {
+    match function.max_args {
+        Some(max_args) if max_args > function.min_args => {
+            signature.optional(max_args - function.min_args)
+        }
+        _ => signature,
+    }
 }
 
 fn classify_error_kind(error: &decypher::error::CypherError) -> &'static str {

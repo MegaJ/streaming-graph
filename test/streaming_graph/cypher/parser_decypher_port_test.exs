@@ -102,6 +102,27 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
     assert is_port(:sys.get_state(pid).port)
   end
 
+  test "analyze/3 rejects a catalog function with min_args but no max_args" do
+    catalog = %{strict: true, functions: [%{name: "pairwise", min_args: 2}]}
+
+    assert {:error, %Error{kind: :unsupported, message: message}} =
+             DecypherPort.analyze("RETURN pairwise(1, 2)", catalog)
+
+    assert message =~ "pairwise"
+    assert message =~ "max_args"
+  end
+
+  test "analyze/3 enforces min_args and max_args from the catalog" do
+    catalog = %{strict: true, functions: [%{name: "between", min_args: 1, max_args: 2}]}
+
+    assert :ok = DecypherPort.analyze("RETURN between(1)", catalog)
+    assert :ok = DecypherPort.analyze("RETURN between(1, 2)", catalog)
+    assert {:error, %Error{kind: :semantic}} = DecypherPort.analyze("RETURN between()", catalog)
+
+    assert {:error, %Error{kind: :semantic}} =
+             DecypherPort.analyze("RETURN between(1, 2, 3)", catalog)
+  end
+
   test "parse/2 returns a port error when configured server is unavailable" do
     assert {:error, %Error{kind: :port, message: "cypher_ast_port server is not running"} = error} =
              DecypherPort.parse("MATCH (n) RETURN n", server: :missing_decypher_port_server)
