@@ -335,8 +335,24 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
 
   defp request_on_port(state, payload, timeout) do
     port = state.port
-    true = Port.command(port, Jason.encode!(payload))
 
+    if port_command(port, Jason.encode!(payload)) do
+      await_port_response(state, port, timeout)
+    else
+      {{:error, Error.new(:port, "cypher port exited before responding")}, %{state | port: nil}}
+    end
+  end
+
+  # Port.command/2 raises ArgumentError when the OS process already exited and the
+  # port closed, which can happen before this server handles the :exit_status
+  # message. Report that as a normal port failure instead of crashing the server.
+  defp port_command(port, data) do
+    Port.command(port, data)
+  rescue
+    ArgumentError -> false
+  end
+
+  defp await_port_response(state, port, timeout) do
     receive do
       {^port, {:data, response_payload}} ->
         {decode_response(response_payload), state}

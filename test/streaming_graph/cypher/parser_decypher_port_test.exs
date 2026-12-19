@@ -157,6 +157,20 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
       name
     end
 
+    defp wait_until(condition, remaining_attempts \\ 200) do
+      cond do
+        condition.() ->
+          :ok
+
+        remaining_attempts == 0 ->
+          flunk("condition was not met in time")
+
+        true ->
+          Process.sleep(10)
+          wait_until(condition, remaining_attempts - 1)
+      end
+    end
+
     # Fake decypher port scripts (POSIX sh). They consume one {packet,4} request and
     # emit one {packet,4} JSON response. No python dependency.
     defp write_script!(tmp_dir, name, body) do
@@ -223,6 +237,37 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
 
       assert {:error, %Error{kind: :port, message: "unexpected decypher port response"}} =
                DecypherPort.analyze("RETURN 1", %{}, server: server, timeout: 1000)
+    end
+
+    test "reports a port error when the OS process died before the request was handled", %{
+      tmp_dir: tmp_dir
+    } do
+      script = write_script!(tmp_dir, "idle.sh", "#!/usr/bin/env sh\nexec sleep 30\n")
+      server = start_fake_server!(script)
+      server_pid = Process.whereis(server)
+      port = :sys.get_state(server_pid).port
+      {:os_pid, os_pid} = Port.info(port, :os_pid)
+
+      # Queue the request behind a suspended server, then kill the OS process so
+      # the port closes before the server reads its mailbox. The request is
+      # handled first and the :exit_status message only afterwards.
+      :ok = :sys.suspend(server_pid)
+
+      request =
+        Task.async(fn ->
+          DecypherPort.parse("MATCH (n) RETURN n", server: server, timeout: 1000)
+        end)
+
+      wait_until(fn -> Process.info(server_pid, :message_queue_len) == {:message_queue_len, 1} end)
+
+      System.cmd("kill", ["-9", Integer.to_string(os_pid)])
+      wait_until(fn -> Port.info(port) == nil end)
+      :ok = :sys.resume(server_pid)
+
+      assert {:error, %Error{kind: :port, message: "cypher port exited before responding"}} =
+               Task.await(request)
+
+      assert Process.alive?(server_pid)
     end
 
     test "maps early exit", %{tmp_dir: tmp_dir} do
