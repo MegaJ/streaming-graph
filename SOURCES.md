@@ -27,7 +27,7 @@ Every public source used for a design decision is recorded here.
 
 | Source | Used for |
 | --- | --- |
-| https://github.com/sunsided/decypher (decypher 0.6.1, MIT/EUPL-1.2/Apache-2.0; pinned in `tools/cypher_ast_port/Cargo.toml`) | Rust Cypher parser used by the spike port; AST serialized with `serde` feature |
+| https://github.com/sunsided/decypher (decypher 0.6.1, licensed `EUPL-1.2 OR MIT OR Apache-2.0`; this repo uses it under the MIT option; pinned in `tools/cypher_ast_port/Cargo.toml`) | Rust Cypher parser used by the spike port; AST serialized with `serde` feature |
 | https://crates.io/crates/decypher/0.6.1 | Version/feature/rust-version confirmation (edition 2024, rustc 1.94) |
 | `docs/ARCHITECTURE.md` section 10.2 / 15 (M5a) | Tier-0 query fixtures and construct checklist |
 

@@ -41,7 +41,7 @@ Use a **hybrid "prebuilt download, build-from-source fallback"** model, modeled 
 4. **Pin version/checksum metadata** in the Elixir module/config (like esbuild's version) so the expected binary is explicit.
 5. **Release assets**: GitHub Actions builds target matrix on tag/release, uploads binaries + SHA256 sums; naming includes app version + target triple (e.g. `cypher_ast_port-v0.1.0-x86_64-unknown-linux-gnu`).
 6. **Dev/test default**: allow local build path for contributors (`CYPHER_AST_PORT_BUILD=1` or `mix cypher_ast_port.build`) so tests do not depend on release assets. Keep the current test behavior as a dev-only fallback until the install task exists.
-7. **Licensing/SBOM note**: prebuilt distribution must carry/retain required Rust dependency notices (decypher is MIT/EUPL-1.2/Apache-2.0; verify transitive licenses before publishing binaries).
+7. **Licensing/SBOM note**: prebuilt distribution must carry/retain required Rust dependency notices (decypher is `EUPL-1.2 OR MIT OR Apache-2.0` and this repo uses the MIT option; verify transitive licenses before publishing binaries).
 
 ## Why not NIF/precompiled-NIF
 
