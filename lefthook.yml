@@ -7,3 +7,8 @@ pre-push:
       run: mix credo --strict
     test:
       run: mix test
+
+post-checkout:
+  commands:
+    setup-worktree:
+      run: scripts/setup-worktree
