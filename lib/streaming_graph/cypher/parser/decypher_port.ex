@@ -197,6 +197,8 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
     with {:ok, executable_path} <- executable_path(options),
          {:ok, port} <- open_port_safe(executable_path) do
       {:ok, %{executable_path: executable_path, port: port, options: options}}
+    else
+      {:error, %Error{} = error} -> {:stop, error}
     end
   end
 

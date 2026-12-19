@@ -107,14 +107,26 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
   end
 
   describe "error paths" do
-    test "init/1 reports cargo build failures" do
-      assert {:error, %Error{kind: :port, message: "cargo build failed for cypher_ast_port"}} =
+    test "init/1 stops with the cargo build failure" do
+      assert {:stop, %Error{kind: :port, message: "cargo build failed for cypher_ast_port"}} =
                DecypherPort.init(manifest_path: "/nope/Cargo.toml")
     end
 
-    test "init/1 returns port error when executable is missing" do
-      assert {:error, %Error{kind: :port, message: "failed to open cypher_ast_port"}} =
+    test "init/1 stops with a port error when the executable is missing" do
+      assert {:stop, %Error{kind: :port, message: "failed to open cypher_ast_port"}} =
                DecypherPort.init(executable_path: "/nope/cypher_ast_port")
+    end
+
+    test "start_link/1 returns the normalized error instead of a bad_return_value crash" do
+      Process.flag(:trap_exit, true)
+
+      assert {:error, %Error{kind: :port, message: "failed to open cypher_ast_port"}} =
+               DecypherPort.start_link(
+                 name: :decypher_port_missing_executable,
+                 executable_path: "/nope/cypher_ast_port"
+               )
+
+      assert_receive {:EXIT, _pid, %Error{kind: :port}}
     end
 
     test "returns timeout error when port does not respond", %{tmp_dir: tmp_dir} do
