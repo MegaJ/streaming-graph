@@ -23,7 +23,7 @@ defmodule StreamingGraph.CypherTest do
     def parse("ok", _opts),
       do: {:ok, %Parsed{text: "ok", ast: %{"fake" => true}, parser: __MODULE__}}
 
-    def parse(_q, _opts), do: {:error, Error.new(:syntax, "bad", %{start: 0, end: 1})}
+    def parse(_q, _opts), do: {:error, Error.new(:syntax, "bad", span: %{start: 0, end: 1})}
 
     @impl true
     def analyze("ok", _catalog, _opts), do: :ok

@@ -142,7 +142,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     else
       _ ->
         {:error,
-         Error.new(:unsupported, "expected a single-part standing query", nil, %{ast: ast})}
+         Error.new(:unsupported, "expected a single-part standing query", details: %{ast: ast})}
     end
   end
 
@@ -153,14 +153,14 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
 
       _ ->
         {:error,
-         Error.new(:unsupported, "expected MATCH as first clause", nil, %{clauses: clauses})}
+         Error.new(:unsupported, "expected MATCH as first clause", details: %{clauses: clauses})}
     end
   end
 
   defp return_clause(%{"body" => %{"Return" => return_clause}}), do: {:ok, return_clause}
 
   defp return_clause(other),
-    do: {:error, Error.new(:unsupported, "expected RETURN clause", nil, %{value: other})}
+    do: {:error, Error.new(:unsupported, "expected RETURN clause", details: %{value: other})}
 
   defp extract_edges_and_variables(match_clause) do
     with {:ok, pattern} <- fetch_required(match_clause, "pattern", :unsupported),
@@ -213,7 +213,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   end
 
   defp extract_path(other),
-    do: {:error, Error.new(:unsupported, "expected simple path pattern", nil, %{value: other})}
+    do:
+      {:error, Error.new(:unsupported, "expected simple path pattern", details: %{value: other})}
 
   # Extends a path with one relationship chain element.
   #
@@ -250,7 +251,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     do: {:ok, name}
 
   defp node_variable(other),
-    do: {:error, Error.new(:unsupported, "expected named node variable", nil, %{value: other})}
+    do:
+      {:error, Error.new(:unsupported, "expected named node variable", details: %{value: other})}
 
   # Reads a typed relationship's edge type and direction from a chain AST fragment.
   #
@@ -277,14 +279,16 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
 
       _ ->
         {:error,
-         Error.new(:unsupported, "unsupported relationship direction", nil, %{
-           direction: direction
-         })}
+         Error.new(:unsupported, "unsupported relationship direction",
+           details: %{
+             direction: direction
+           }
+         )}
     end
   end
 
   defp relationship(other),
-    do: {:error, Error.new(:unsupported, "expected typed relationship", nil, %{value: other})}
+    do: {:error, Error.new(:unsupported, "expected typed relationship", details: %{value: other})}
 
   # Flattens a WHERE expression into per-variable local predicates.
   #
@@ -419,8 +423,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
      Error.new(
        :unsupported,
        "only AND of property string equality predicates are supported",
-       nil,
-       %{expression: other}
+       details: %{expression: other}
      )}
   end
 
@@ -444,16 +447,18 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   defp extract_return(other),
     do:
       {:error,
-       Error.new(:unsupported, "expected RETURN DISTINCT id(variable) AS alias", nil, %{
-         value: other
-       })}
+       Error.new(:unsupported, "expected RETURN DISTINCT id(variable) AS alias",
+         details: %{
+           value: other
+         }
+       )}
 
   # Input: return item map. Output: {:ok, alias_name}
   defp return_alias(%{"alias" => %{"name" => %{"name" => name}}}) when is_binary(name),
     do: {:ok, name}
 
   defp return_alias(_),
-    do: {:error, Error.new(:unsupported, "RETURN item must have alias", nil, %{})}
+    do: {:error, Error.new(:unsupported, "RETURN item must have alias")}
 
   # Input: return item map containing id(variable). Output: {:ok, variable_name}
   defp return_variable(%{
@@ -464,17 +469,18 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
            }
          }
        })
-       when is_binary(variable), do: {:ok, variable}
+       when is_binary(variable),
+       do: {:ok, variable}
 
   defp return_variable(_),
-    do: {:error, Error.new(:unsupported, "RETURN expression must be id(variable)", nil, %{})}
+    do: {:error, Error.new(:unsupported, "RETURN expression must be id(variable)")}
 
   defp infer_root(_edges, result_variable), do: {:ok, result_variable}
 
   defp fetch_required(map, key, kind) when is_map(map) do
     case Map.fetch(map, key) do
       {:ok, value} -> {:ok, value}
-      :error -> {:error, Error.new(kind, "missing #{key} in decypher AST", nil, %{key: key})}
+      :error -> {:error, Error.new(kind, "missing #{key} in decypher AST", details: %{key: key})}
     end
   end
 end

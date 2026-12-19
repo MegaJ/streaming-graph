@@ -135,7 +135,8 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
           {:error, error_from_port(error)}
 
         other ->
-          {:error, Error.new(:port, "unexpected decypher port response", nil, %{response: other})}
+          {:error,
+           Error.new(:port, "unexpected decypher port response", details: %{response: other})}
       end
     end
   end
@@ -164,7 +165,8 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
           {:error, error_from_port(error)}
 
         other ->
-          {:error, Error.new(:port, "unexpected decypher port response", nil, %{response: other})}
+          {:error,
+           Error.new(:port, "unexpected decypher port response", details: %{response: other})}
       end
     end
   end
@@ -281,7 +283,7 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
       {output, status} ->
         message = "cargo build failed for #{@executable_name}"
 
-        {:error, Error.new(:port, message, nil, %{status: status, output: output})}
+        {:error, Error.new(:port, message, details: %{status: status, output: output})}
     end
   end
 
@@ -296,7 +298,9 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
       GenServer.call(server, {:request, payload, options}, timeout + 100)
     else
       {:error,
-       Error.new(:port, "cypher_ast_port server is not running", nil, %{server: inspect(server)})}
+       Error.new(:port, "cypher_ast_port server is not running",
+         details: %{server: inspect(server)}
+       )}
     end
   end
 
@@ -337,16 +341,18 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
 
       {^port, {:exit_status, status}} ->
         {{:error,
-          Error.new(:port, "cypher port exited before responding", nil, %{status: status})},
+          Error.new(:port, "cypher port exited before responding", details: %{status: status})},
          %{state | port: nil}}
     after
       timeout ->
         safe_close_port(port)
 
         {{:error,
-          Error.new(:port, "timed out waiting for cypher_ast_port response", nil, %{
-            timeout: timeout
-          })}, %{state | port: nil}}
+          Error.new(:port, "timed out waiting for cypher_ast_port response",
+            details: %{
+              timeout: timeout
+            }
+          )}, %{state | port: nil}}
     end
   end
 
@@ -356,11 +362,12 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
         {:ok, response}
 
       {:ok, other} ->
-        {:error, Error.new(:port, "port response was not a JSON object", nil, %{response: other})}
+        {:error,
+         Error.new(:port, "port response was not a JSON object", details: %{response: other})}
 
       {:error, reason} ->
         {:error,
-         Error.new(:port, "invalid JSON from cypher port", nil, %{reason: inspect(reason)})}
+         Error.new(:port, "invalid JSON from cypher port", details: %{reason: inspect(reason)})}
     end
   end
 
@@ -377,10 +384,12 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   rescue
     error in ErlangError ->
       {:error,
-       Error.new(:port, "failed to open cypher_ast_port", nil, %{
-         reason: Exception.message(error),
-         executable_path: executable_path
-       })}
+       Error.new(:port, "failed to open cypher_ast_port",
+         details: %{
+           reason: Exception.message(error),
+           executable_path: executable_path
+         }
+       )}
   end
 
   @spec safe_close_port(port()) :: :ok
@@ -400,7 +409,11 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   defp error_from_port(error) when is_map(error) do
     kind = port_error_kind(Map.get(error, "kind"))
     span = port_error_span(Map.get(error, "span"))
-    Error.new(kind, Map.get(error, "message", "cypher port error"), span, %{raw: error})
+
+    Error.new(kind, Map.get(error, "message", "cypher port error"),
+      span: span,
+      details: %{raw: error}
+    )
   end
 
   # Maps string error kinds from the port into normalized atoms.
