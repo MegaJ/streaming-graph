@@ -1,88 +1,88 @@
 {
+  "ok": true,
   "ast": {
-    "span": {
-      "end": 39,
-      "start": 0
-    },
     "statements": [
       {
+        "options": [],
         "body": {
           "SingleQuery": {
+            "use_clause": null,
             "kind": {
               "SinglePart": {
+                "clauses": [],
                 "body": {
                   "Return": {
-                    "distinct": false,
                     "group_by": null,
+                    "distinct": false,
+                    "star": false,
                     "items": [
                       {
-                        "alias": {
-                          "name": {
-                            "name": "encoded",
-                            "span": {
-                              "end": 39,
-                              "start": 32
-                            }
-                          }
-                        },
                         "expression": {
                           "FunctionCall": {
-                            "arguments": [
-                              {
-                                "Literal": {
-                                  "String": {
-                                    "raw": "\"x\"",
-                                    "span": {
-                                      "end": 27,
-                                      "start": 24
-                                    },
-                                    "value": "x"
-                                  }
-                                }
-                              }
-                            ],
-                            "distinct": false,
                             "name": [
                               {
                                 "name": "text.urlencode",
                                 "span": {
-                                  "end": 23,
-                                  "start": 7
+                                  "start": 7,
+                                  "end": 23
+                                }
+                              }
+                            ],
+                            "distinct": false,
+                            "arguments": [
+                              {
+                                "Literal": {
+                                  "String": {
+                                    "value": "x",
+                                    "span": {
+                                      "start": 24,
+                                      "end": 27
+                                    },
+                                    "raw": "\"x\""
+                                  }
                                 }
                               }
                             ],
                             "span": {
-                              "end": 28,
-                              "start": 7
+                              "start": 7,
+                              "end": 28
                             }
                           }
                         },
-                        "expression_span": {
-                          "end": 28,
-                          "start": 7
+                        "alias": {
+                          "name": {
+                            "name": "encoded",
+                            "span": {
+                              "start": 32,
+                              "end": 39
+                            }
+                          }
                         },
-                        "expression_text": "`text.urlencode`(\"x\")"
+                        "expression_text": "`text.urlencode`(\"x\")",
+                        "expression_span": {
+                          "start": 7,
+                          "end": 28
+                        }
                       }
                     ],
-                    "limit": null,
                     "order": null,
                     "skip": null,
+                    "limit": null,
                     "span": {
-                      "end": 39,
-                      "start": 0
-                    },
-                    "star": false
+                      "start": 0,
+                      "end": 39
+                    }
                   }
-                },
-                "clauses": []
+                }
               }
-            },
-            "use_clause": null
+            }
           }
-        },
-        "options": []
+        }
       }
-    ]
-  },
-  "ok": true
+    ],
+    "span": {
+      "start": 0,
+      "end": 39
+    }
+  }
 }
