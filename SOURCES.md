@@ -61,7 +61,7 @@ Golden JSON: `test/fixtures/cypher_ast_port/*.json` (generated via the port; tes
 ### M5a decision (backtick form)
 
 - For the decypher parse path, accept backticked namespaced calls now: `` `text.urlencode`(...) `` is used in the tier-0 enrichment query and in the `construct_dotted_function_name` fixture/query.
-- Unquoted dotted `text.urlencode(...)` is **not** parsed by decypher 0.6.1; this is tracked in [#75](https://github.com/jwow1000/stream-graph/issues/75). No pre-parse shim was added in this spike.
+- Unquoted dotted `text.urlencode(...)` is **not** parsed by decypher 0.6.1; this is tracked in [#75](https://github.com/MegaJ/streaming-graph/issues/75). No pre-parse shim was added in this spike.
 - **Validation candidate (not adopted in spike):** decypher `sema::analyze_with` / catalog-based semantic validation is the intended direction for later work; this spike only validates parse + golden AST shape via the port.
 
 ### Fallback decision (historical note)
