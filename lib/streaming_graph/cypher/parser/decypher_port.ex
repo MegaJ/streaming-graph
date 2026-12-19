@@ -309,7 +309,7 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   defp server_option(options) do
     case Keyword.fetch(options, :server) do
       {:ok, server} -> server
-      :error -> config(:server, @default_server)
+      :error -> config(:name, @default_server)
     end
   end
 

@@ -26,30 +26,29 @@ defmodule StreamingGraph.Application do
   end
 
   defp decypher_parser_children do
-    config = Application.get_env(:streaming_graph, StreamingGraph.Cypher.Parser.DecypherPort, [])
+    :streaming_graph
+    |> Application.get_env(StreamingGraph.Cypher.Parser.DecypherPort, [])
+    |> decypher_parser_child_specs()
+  end
 
-    case Keyword.get(config, :server, true) do
-      false ->
-        []
-
-      nil ->
-        []
-
-      true ->
-        [
-          {StreamingGraph.Cypher.Parser.DecypherPort,
-           Keyword.put_new(
-             config,
-             :name,
-             StreamingGraph.Cypher.Parser.DecypherPort.default_server()
-           )}
+  @doc false
+  # `:enabled` (default true) decides whether the long-lived Cypher parser port
+  # starts under the application supervisor. `:name` (default: the module name)
+  # is the registered name callers address; every other key is passed through to
+  # `DecypherPort.start_link/1`.
+  @spec decypher_parser_child_specs(keyword()) :: [
+          Supervisor.child_spec() | {module(), keyword()}
         ]
+  def decypher_parser_child_specs(config) when is_list(config) do
+    if Keyword.get(config, :enabled, true) do
+      port_options =
+        config
+        |> Keyword.delete(:enabled)
+        |> Keyword.put_new(:name, StreamingGraph.Cypher.Parser.DecypherPort.default_server())
 
-      name when is_atom(name) or is_pid(name) or is_tuple(name) ->
-        [{StreamingGraph.Cypher.Parser.DecypherPort, Keyword.put(config, :name, name)}]
-
-      _other ->
-        []
+      [{StreamingGraph.Cypher.Parser.DecypherPort, port_options}]
+    else
+      []
     end
   end
 end
