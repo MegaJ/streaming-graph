@@ -20,14 +20,15 @@ defmodule StreamingGraph.CypherTest do
     @behaviour StreamingGraph.Cypher.Parser
 
     @impl true
-    def parse("ok", _opts),
+    def parse("ok", _options),
       do: {:ok, %Parsed{text: "ok", ast: %{"fake" => true}, parser: __MODULE__}}
 
-    def parse(_q, _opts), do: {:error, Error.new(:syntax, "bad", span: %{start: 0, end: 1})}
+    def parse(_query, _options),
+      do: {:error, Error.new(:syntax, "bad", span: %{start: 0, end: 1})}
 
     @impl true
-    def analyze("ok", _catalog, _opts), do: :ok
-    def analyze(_q, _catalog, _opts), do: {:error, Error.new(:semantic, "nope")}
+    def analyze("ok", _catalog, _options), do: :ok
+    def analyze(_query, _catalog, _options), do: {:error, Error.new(:semantic, "nope")}
   end
 
   defmodule FakeNormalizer do
