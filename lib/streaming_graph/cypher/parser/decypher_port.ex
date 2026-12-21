@@ -339,6 +339,11 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
     if port_command(port, Jason.encode!(payload)) do
       await_port_response(state, port, timeout)
     else
+      Logger.warning(
+        "cypher_ast_port command failed because the port is closed; will reopen on next request " <>
+          "(executable_path=#{inspect(state.executable_path)})"
+      )
+
       {{:error, Error.new(:port, "cypher port exited before responding")}, %{state | port: nil}}
     end
   end
@@ -358,6 +363,11 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
         {decode_response(response_payload), state}
 
       {^port, {:exit_status, status}} ->
+        Logger.warning(
+          "cypher_ast_port exited before responding status=#{status}; will reopen on next request " <>
+            "(executable_path=#{inspect(state.executable_path)})"
+        )
+
         {{:error,
           Error.new(:port, "cypher port exited before responding", details: %{status: status})},
          %{state | port: nil}}
