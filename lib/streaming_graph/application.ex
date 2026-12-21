@@ -21,8 +21,8 @@ defmodule StreamingGraph.Application do
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
-    opts = [strategy: :one_for_one, name: StreamingGraph.Supervisor]
-    Supervisor.start_link(children, opts)
+    supervisor_options = [strategy: :one_for_one, name: StreamingGraph.Supervisor]
+    Supervisor.start_link(children, supervisor_options)
   end
 
   defp decypher_parser_children do

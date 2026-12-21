@@ -307,10 +307,11 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   defp extract_predicates(expression) do
     expression
     |> flatten_and()
-    |> Enum.reduce_while({:ok, %{}}, fn expr, {:ok, acc} ->
-      case predicate(expr) do
+    |> Enum.reduce_while({:ok, %{}}, fn expression, {:ok, accumulated_predicates} ->
+      case predicate(expression) do
         {:ok, %{variable: variable, predicate: predicate}} ->
-          {:cont, {:ok, Map.update(acc, variable, [predicate], &(&1 ++ [predicate]))}}
+          {:cont,
+           {:ok, Map.update(accumulated_predicates, variable, [predicate], &(&1 ++ [predicate]))}}
 
         {:error, _} = error ->
           {:halt, error}
@@ -328,8 +329,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   #   %{"person" => [%{direction: :outgoing, edge_type: "KNOWS", child: "friend"}]}
   defp orient_edges(edges, root) do
     adjacency =
-      Enum.reduce(edges, %{}, fn edge, acc ->
-        acc
+      Enum.reduce(edges, %{}, fn edge, adjacency_so_far ->
+        adjacency_so_far
         |> Map.update(edge.left, [edge], &(&1 ++ [edge]))
         |> Map.update(edge.right, [edge], &(&1 ++ [edge]))
       end)

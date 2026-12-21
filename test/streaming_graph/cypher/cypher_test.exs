@@ -32,10 +32,10 @@ defmodule StreamingGraph.CypherTest do
   end
 
   defmodule FakeNormalizer do
-    def normalize_standing_query(%Parsed{ast: %{"fake" => true}}, opts) do
+    def normalize_standing_query(%Parsed{ast: %{"fake" => true}}, options) do
       {:ok,
        %StandingQuery{
-         standing_query_id: Keyword.get(opts, :standing_query_id, "n"),
+         standing_query_id: Keyword.get(options, :standing_query_id, "n"),
          name: "n",
          root_subpattern_id: "a",
          result_name: "aId",
@@ -108,14 +108,14 @@ defmodule StreamingGraph.CypherTest do
     end
 
     test "parse_and_lower_standing_query/2 uses injected normalizer" do
-      assert {:ok, sq} =
+      assert {:ok, standing_query} =
                Cypher.parse_and_lower_standing_query("ok",
                  parser: FakeParser,
                  normalizer: FakeNormalizer,
                  standing_query_id: "x"
                )
 
-      assert sq.root_subpattern_id == "a"
+      assert standing_query.root_subpattern_id == "a"
     end
   end
 end

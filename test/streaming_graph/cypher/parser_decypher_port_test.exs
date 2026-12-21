@@ -278,7 +278,9 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
           DecypherPort.parse("MATCH (n) RETURN n", server: server, timeout: 1000)
         end)
 
-      wait_until(fn -> Process.info(server_pid, :message_queue_len) == {:message_queue_len, 1} end)
+      wait_until(fn ->
+        Process.info(server_pid, :message_queue_len) == {:message_queue_len, 1}
+      end)
 
       System.cmd("kill", ["-9", Integer.to_string(os_pid)])
       wait_until(fn -> Port.info(port) == nil end)
@@ -304,49 +306,49 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
     end
 
     test "maps error kinds and missing span/default message", %{tmp_dir: tmp_dir} do
-      s1 =
+      unsupported_error_server =
         write_script!(
           tmp_dir,
-          "u.sh",
+          "unsupported_error.sh",
           framed_response_script(~s({"ok":false,"error":{"kind":"unsupported","message":"u"}}))
         )
         |> start_fake_server!()
 
-      s2 =
+      invalid_utf8_error_server =
         write_script!(
           tmp_dir,
-          "i.sh",
+          "invalid_utf8_error.sh",
           framed_response_script(~s({"ok":false,"error":{"kind":"invalid_utf8","message":"i"}}))
         )
         |> start_fake_server!()
 
-      s3 =
+      internal_error_server =
         write_script!(
           tmp_dir,
-          "x.sh",
+          "internal_error.sh",
           framed_response_script(~s({"ok":false,"error":{"kind":"internal","message":"x"}}))
         )
         |> start_fake_server!()
 
-      s4 =
+      missing_message_server =
         write_script!(
           tmp_dir,
-          "w.sh",
+          "missing_message_error.sh",
           framed_response_script(~s({"ok":false,"error":{"kind":"weird"}}))
         )
         |> start_fake_server!()
 
       assert {:error, %Error{kind: :unsupported, message: "u"}} =
-               DecypherPort.parse("RETURN 1", server: s1, timeout: 1000)
+               DecypherPort.parse("RETURN 1", server: unsupported_error_server, timeout: 1000)
 
       assert {:error, %Error{kind: :invalid_utf8, message: "i"}} =
-               DecypherPort.parse("RETURN 1", server: s2, timeout: 1000)
+               DecypherPort.parse("RETURN 1", server: invalid_utf8_error_server, timeout: 1000)
 
       assert {:error, %Error{kind: :internal, message: "x"}} =
-               DecypherPort.parse("RETURN 1", server: s3, timeout: 1000)
+               DecypherPort.parse("RETURN 1", server: internal_error_server, timeout: 1000)
 
       assert {:error, %Error{kind: :port, message: "cypher port error", span: nil}} =
-               DecypherPort.parse("RETURN 1", server: s4, timeout: 1000)
+               DecypherPort.parse("RETURN 1", server: missing_message_server, timeout: 1000)
     end
 
     test "maps non-object json response", %{tmp_dir: tmp_dir} do

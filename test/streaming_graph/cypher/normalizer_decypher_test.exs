@@ -17,16 +17,18 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
   describe "tier-0 standing query lowering" do
     test "lowers the tier-0 standing query AST directly into StandingQuery" do
       assert {:ok, parsed} = DecypherPort.parse(@tier0_standing_query)
-      assert {:ok, sq} = Decypher.normalize_standing_query(parsed, name: "exfiltration")
 
-      assert sq.root_subpattern_id == "file"
-      assert sq.result_name == "fileId"
+      assert {:ok, standing_query} =
+               Decypher.normalize_standing_query(parsed, name: "exfiltration")
+
+      assert standing_query.root_subpattern_id == "file"
+      assert standing_query.result_name == "fileId"
 
       assert %ChildSubpatternRequirement{
                direction: :incoming,
                edge_type: "EVENT",
                child_subpattern_id: "write_event"
-             } in sq.subpatterns["file"].child_requirements
+             } in standing_query.subpatterns["file"].child_requirements
     end
 
     test "normalizes left-direction relationship and preserves multiple predicates" do
@@ -37,9 +39,9 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
       """
 
       assert {:ok, parsed} = DecypherPort.parse(query)
-      assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
+      assert {:ok, standing_query} = Decypher.normalize_standing_query(parsed)
 
-      a = sq.subpatterns["a"]
+      a = standing_query.subpatterns["a"]
 
       assert Enum.any?(
                a.child_requirements,
@@ -58,9 +60,9 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
       """
 
       assert {:ok, parsed} = DecypherPort.parse(query)
-      assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
+      assert {:ok, standing_query} = Decypher.normalize_standing_query(parsed)
 
-      b = sq.subpatterns["b"]
+      b = standing_query.subpatterns["b"]
 
       assert Enum.any?(
                b.child_requirements,
@@ -76,9 +78,9 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
       """
 
       assert {:ok, parsed} = DecypherPort.parse(query)
-      assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
+      assert {:ok, standing_query} = Decypher.normalize_standing_query(parsed)
 
-      a = sq.subpatterns["a"]
+      a = standing_query.subpatterns["a"]
 
       assert Enum.any?(
                a.child_requirements,
@@ -94,8 +96,8 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
       """
 
       assert {:ok, parsed} = DecypherPort.parse(query)
-      assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
-      assert sq.root_subpattern_id == "m"
+      assert {:ok, standing_query} = Decypher.normalize_standing_query(parsed)
+      assert standing_query.root_subpattern_id == "m"
     end
 
     test "handles multiple predicates on same variable" do
@@ -106,11 +108,13 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
       """
 
       assert {:ok, parsed} = DecypherPort.parse(query)
-      assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
+      assert {:ok, standing_query} = Decypher.normalize_standing_query(parsed)
 
-      assert [p1, p2] = sq.subpatterns["n"].local_predicates
-      assert p1 == {:property_equals, "a", "x"}
-      assert p2 == {:property_equals, "b", "y"}
+      assert [first_predicate, second_predicate] =
+               standing_query.subpatterns["n"].local_predicates
+
+      assert first_predicate == {:property_equals, "a", "x"}
+      assert second_predicate == {:property_equals, "b", "y"}
     end
   end
 
@@ -159,57 +163,58 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
     end
 
     test "rejects unnamed start or target node" do
-      assert {:ok, p1} =
+      assert {:ok, first_parsed} =
                DecypherPort.parse(
                  "MATCH ()-[:R]->(m) WHERE m.type = 'X' RETURN DISTINCT id(m) AS id"
                )
 
       assert {:error, %Error{kind: :unsupported, message: "expected named node variable"}} =
-               Decypher.normalize_standing_query(p1)
+               Decypher.normalize_standing_query(first_parsed)
 
-      assert {:ok, p2} =
+      assert {:ok, second_parsed} =
                DecypherPort.parse(
                  "MATCH (n)-[:R]->() WHERE n.type = 'X' RETURN DISTINCT id(n) AS id"
                )
 
       assert {:error, %Error{kind: :unsupported, message: "expected named node variable"}} =
-               Decypher.normalize_standing_query(p2)
+               Decypher.normalize_standing_query(second_parsed)
     end
 
     test "rejects undirected and untyped relationships" do
-      assert {:ok, p1} =
+      assert {:ok, first_parsed} =
                DecypherPort.parse(
                  "MATCH (n)-[:R]-(m) WHERE n.type = 'X' RETURN DISTINCT id(n) AS id"
                )
 
       assert {:error, %Error{kind: :unsupported, message: "unsupported relationship direction"}} =
-               Decypher.normalize_standing_query(p1)
+               Decypher.normalize_standing_query(first_parsed)
 
-      assert {:ok, p2} =
+      assert {:ok, second_parsed} =
                DecypherPort.parse(
                  "MATCH (n)-->(m) WHERE n.type = 'X' RETURN DISTINCT id(n) AS id"
                )
 
       assert {:error, %Error{kind: :unsupported, message: "expected typed relationship"}} =
-               Decypher.normalize_standing_query(p2)
+               Decypher.normalize_standing_query(second_parsed)
     end
 
     test "rejects non-DISTINCT RETURN and non-id RETURN expression" do
-      assert {:ok, p1} = DecypherPort.parse("MATCH (n) WHERE n.type = 'X' RETURN id(n) AS id")
+      assert {:ok, first_parsed} =
+               DecypherPort.parse("MATCH (n) WHERE n.type = 'X' RETURN id(n) AS id")
 
       assert {:error,
               %Error{
                 kind: :unsupported,
                 message: "expected RETURN DISTINCT id(variable) AS alias"
               }} =
-               Decypher.normalize_standing_query(p1)
+               Decypher.normalize_standing_query(first_parsed)
 
-      assert {:ok, p2} =
+      assert {:ok, second_parsed} =
                DecypherPort.parse("MATCH (n) WHERE n.type = 'X' RETURN DISTINCT n AS id")
 
       assert {:error,
               %Error{kind: :unsupported, message: "RETURN expression must be id(variable)"}} =
-               Decypher.normalize_standing_query(p2)
+               Decypher.normalize_standing_query(second_parsed)
     end
   end
 
@@ -223,9 +228,9 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
       """
 
       assert {:ok, parsed} = DecypherPort.parse(query)
-      assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
+      assert {:ok, standing_query} = Decypher.normalize_standing_query(parsed)
 
-      assert {:property_equals, "type", "X"} in sq.subpatterns["n"].local_predicates
+      assert {:property_equals, "type", "X"} in standing_query.subpatterns["n"].local_predicates
       # TODO(#78): also assert label predicate once labels are represented.
     end
 
@@ -237,9 +242,9 @@ defmodule StreamingGraph.Cypher.Normalizer.DecypherTest do
       """
 
       assert {:ok, parsed} = DecypherPort.parse(query)
-      assert {:ok, sq} = Decypher.normalize_standing_query(parsed)
+      assert {:ok, standing_query} = Decypher.normalize_standing_query(parsed)
 
-      assert [%{id: "n", local_predicates: predicates}] = sq.subpatterns
+      assert [%{id: "n", local_predicates: predicates}] = standing_query.subpatterns
       assert {:property_equals, "type", "X"} in predicates
     end
 
