@@ -78,9 +78,11 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
          {:ok, match_clause} <- match_clause(single_part),
          {:ok, where_expression} <- fetch_required(match_clause, "where_clause", :unsupported),
          {:ok, return_clause} <- return_clause(single_part),
-         {:ok, edges, variables} <- extract_edges_and_variables(match_clause),
+         {:ok, %{edges: edges, variables: variables}} <-
+           extract_edges_and_variables(match_clause),
          {:ok, predicates} <- extract_predicates(where_expression),
-         {:ok, result_name, result_variable} <- extract_return(return_clause),
+         {:ok, %{result_name: result_name, result_variable: result_variable}} <-
+           extract_return(return_clause),
          {:ok, root_subpattern_id} <- infer_root(edges, result_variable) do
       oriented = orient_edges(edges, root_subpattern_id)
       name = Keyword.get(options, :name, "tier0-standing-query")
@@ -166,21 +168,29 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     with {:ok, pattern} <- fetch_required(match_clause, "pattern", :unsupported),
          {:ok, parts} <- fetch_required(pattern, "parts", :unsupported) do
       parts
-      |> Enum.reduce_while({:ok, [], MapSet.new()}, &accumulate_path/2)
+      |> Enum.reduce_while({:ok, %{edges: [], variables: MapSet.new()}}, &accumulate_path/2)
       |> case do
-        {:ok, edges, variables} -> {:ok, edges, MapSet.to_list(variables)}
-        error -> error
+        {:ok, %{edges: edges, variables: variables}} ->
+          {:ok, %{edges: edges, variables: MapSet.to_list(variables)}}
+
+        error ->
+          error
       end
     end
   end
 
   # Adds one path part's edges/variables into the accumulator.
   # Input:  a MATCH `parts` entry (a path pattern AST fragment)
-  # Output: {:cont, {:ok, edges, variables_set}} | {:halt, {:error, %Error{}}}
-  defp accumulate_path(part, {:ok, edges, variables}) do
+  # Output: {:cont, {:ok, %{edges: edges, variables: variables_set}}} | {:halt, {:error, %Error{}}}
+  defp accumulate_path(part, {:ok, accumulated}) do
     case extract_path(part) do
-      {:ok, path_edges, path_variables} ->
-        {:cont, {:ok, edges ++ path_edges, MapSet.union(variables, path_variables)}}
+      {:ok, path} ->
+        {:cont,
+         {:ok,
+          %{
+            edges: accumulated.edges ++ path.edges,
+            variables: MapSet.union(accumulated.variables, path.variables)
+          }}}
 
       {:error, _} = error ->
         {:halt, error}
@@ -197,8 +207,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   #
   # Output:
   #   {:ok,
-  #    [%{left: "person", right: "friend", direction_from_left: :outgoing, edge_type: "KNOWS"}],
-  #    #MapSet<["friend", "person"]>}
+  #    %{edges: [%{left: "person", right: "friend", direction_from_left: :outgoing, edge_type: "KNOWS"}],
+  #      variables: #MapSet<["friend", "person"]>}}
   defp extract_path(%{
          "anonymous" => %{"element" => %{"Path" => %{"start" => start, "chains" => chains}}}
        }) do
@@ -206,7 +216,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
       initial = %{current: start_name, edges: [], variables: MapSet.new([start_name])}
 
       case Enum.reduce_while(chains, {:ok, initial}, &accumulate_chain/2) do
-        {:ok, %{edges: edges, variables: vars}} -> {:ok, edges, vars}
+        {:ok, state} -> {:ok, %{edges: state.edges, variables: state.variables}}
         error -> error
       end
     end
@@ -299,7 +309,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     |> flatten_and()
     |> Enum.reduce_while({:ok, %{}}, fn expr, {:ok, acc} ->
       case predicate(expr) do
-        {:ok, variable, predicate} ->
+        {:ok, %{variable: variable, predicate: predicate}} ->
           {:cont, {:ok, Map.update(acc, variable, [predicate], &(&1 ++ [predicate]))}}
 
         {:error, _} = error ->
@@ -338,22 +348,28 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   defp walk_edges(%{frontier: []} = state), do: state.oriented
 
   defp walk_edges(%{frontier: [current | rest]} = state) do
-    {next, seen, oriented} =
+    visited =
       state.adjacency
       |> Map.get(current, [])
-      |> Enum.reduce({[], state.seen, state.oriented}, fn edge, acc ->
-        visit_edge(edge, current, acc)
-      end)
+      |> Enum.reduce(
+        %{newly_seen: [], seen: state.seen, oriented: state.oriented},
+        fn edge, accumulator -> visit_edge(edge, current, accumulator) end
+      )
 
-    walk_edges(%{state | frontier: rest ++ Enum.reverse(next), seen: seen, oriented: oriented})
+    walk_edges(%{
+      state
+      | frontier: rest ++ Enum.reverse(visited.newly_seen),
+        seen: visited.seen,
+        oriented: visited.oriented
+    })
   end
 
   # Adds one unseen neighbor to the frontier and records its oriented requirement.
-  defp visit_edge(edge, current, {next_acc, seen_acc, oriented_acc}) do
+  defp visit_edge(edge, current, accumulator) do
     other = if edge.left == current, do: edge.right, else: edge.left
 
-    if MapSet.member?(seen_acc, other) do
-      {next_acc, seen_acc, oriented_acc}
+    if MapSet.member?(accumulator.seen, other) do
+      accumulator
     else
       requirement = %{
         direction: edge_direction(edge, current),
@@ -361,10 +377,10 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
         child: other
       }
 
-      {
-        [other | next_acc],
-        MapSet.put(seen_acc, other),
-        Map.update(oriented_acc, current, [requirement], &(&1 ++ [requirement]))
+      %{
+        newly_seen: [other | accumulator.newly_seen],
+        seen: MapSet.put(accumulator.seen, other),
+        oriented: Map.update(accumulator.oriented, current, [requirement], &(&1 ++ [requirement]))
       }
     end
   end
@@ -402,7 +418,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   #          "property" => %{"name" => %{"name" => "name"}}}},
   #        "operators" => [["Eq", %{"Literal" => %{"String" => %{"value" => "Alice"}}}]]}}
   #
-  # Output: {:ok, "friend", {:property_equals, "name", "Alice"}}
+  # Output: {:ok, %{variable: "friend", predicate: {:property_equals, "name", "Alice"}}}
   defp predicate(%{
          "Comparison" => %{
            "lhs" => %{
@@ -415,7 +431,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
          }
        })
        when is_binary(variable) and is_binary(property) and is_binary(value) do
-    {:ok, variable, {:property_equals, property, value}}
+    {:ok, %{variable: variable, predicate: {:property_equals, property, value}}}
   end
 
   defp predicate(other) do
@@ -436,11 +452,11 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   #         "arguments" => [%{"Variable" => %{"name" => %{"name" => "person"}}}]}}}
   #   ]}
   #
-  # Output: {:ok, "person_id", "person"}
+  # Output: {:ok, %{result_name: "person_id", result_variable: "person"}}
   defp extract_return(%{"distinct" => true, "items" => [item]}) do
     with {:ok, alias_name} <- return_alias(item),
          {:ok, variable} <- return_variable(item) do
-      {:ok, alias_name, variable}
+      {:ok, %{result_name: alias_name, result_variable: variable}}
     end
   end
 
@@ -448,17 +464,14 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     do:
       {:error,
        Error.new(:unsupported, "expected RETURN DISTINCT id(variable) AS alias",
-         details: %{
-           value: other
-         }
+         details: %{value: other}
        )}
 
   # Input: return item map. Output: {:ok, alias_name}
   defp return_alias(%{"alias" => %{"name" => %{"name" => name}}}) when is_binary(name),
     do: {:ok, name}
 
-  defp return_alias(_),
-    do: {:error, Error.new(:unsupported, "RETURN item must have alias")}
+  defp return_alias(_), do: {:error, Error.new(:unsupported, "RETURN item must have alias")}
 
   # Input: return item map containing id(variable). Output: {:ok, variable_name}
   defp return_variable(%{
@@ -469,8 +482,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
            }
          }
        })
-       when is_binary(variable),
-       do: {:ok, variable}
+       when is_binary(variable), do: {:ok, variable}
 
   defp return_variable(_),
     do: {:error, Error.new(:unsupported, "RETURN expression must be id(variable)")}
