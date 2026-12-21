@@ -62,6 +62,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
       }
   """
 
+  @behaviour StreamingGraph.Cypher.Normalizer.StandingQuery
+
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Parsed
   alias StreamingGraph.StandingQuery
@@ -71,6 +73,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   @doc """
   Converts a parsed decypher standing query directly into `StreamingGraph.StandingQuery`.
   """
+  @impl StreamingGraph.Cypher.Normalizer.StandingQuery
   @spec normalize_standing_query(Parsed.t(), keyword()) ::
           {:ok, StandingQuery.t()} | {:error, Error.t()}
   def normalize_standing_query(%Parsed{ast: ast}, options \\ []) when is_map(ast) do

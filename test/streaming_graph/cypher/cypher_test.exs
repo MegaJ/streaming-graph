@@ -32,6 +32,9 @@ defmodule StreamingGraph.CypherTest do
   end
 
   defmodule FakeNormalizer do
+    @behaviour StreamingGraph.Cypher.Normalizer.StandingQuery
+
+    @impl true
     def normalize_standing_query(%Parsed{ast: %{"fake" => true}}, options) do
       {:ok,
        %StandingQuery{
