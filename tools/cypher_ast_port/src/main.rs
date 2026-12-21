@@ -55,7 +55,10 @@ fn main() -> io::Result<()> {
 
         match parse(&query_text) {
             Ok(query) => {
-                let response = SuccessResponse { ok: true, ast: &query };
+                let response = SuccessResponse {
+                    ok: true,
+                    ast: &query,
+                };
                 write_frame(&mut stdout, &response)?;
             }
             Err(error) => {
@@ -82,7 +85,11 @@ fn write_error(
 ) -> io::Result<()> {
     let response = ErrorResponse {
         ok: false,
-        error: ErrorDetail { message, kind, span },
+        error: ErrorDetail {
+            message,
+            kind,
+            span,
+        },
     };
     write_frame(stdout, &response)
 }
