@@ -160,7 +160,9 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
                  executable_path: "/nope/cypher_ast_port"
                )
 
-      assert_receive {:EXIT, _pid, %Error{kind: :port}}
+      # A failed start_link/1 reports through its return value only: OTP removes the
+      # linked process's :EXIT message from the caller's mailbox before returning.
+      assert Process.whereis(:decypher_port_missing_executable) == nil
     end
 
     test "returns timeout error when port does not respond", %{tmp_dir: tmp_dir} do
