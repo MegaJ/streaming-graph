@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-22T07:27:21Z",
   "created": "2026-12-22T07:13:37Z",
   "description": "Removes the unused nimble_parsec dep (mix.exs). The fallback-parser role was ruled out in MegaJ/streaming-graph#88; decypher Port is the chosen parser. Cleans up nimble_parsec references in docs/ARCHITECTURE.md and SOURCES.md. Refs https://github.com/MegaJ/streaming-graph/issues/88",
   "id": "sg-cpm",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Remove nimble_parsec dependency",
   "type": "task",
-  "updated_at": "2026-12-22T07:13:42Z"
+  "updated_at": "2026-12-22T07:27:21Z"
 }
