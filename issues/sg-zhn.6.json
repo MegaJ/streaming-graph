@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T06:03:46Z",
+  "description": "Extend the one-shot lowering with write clauses and multi-part queries. Spec: docs/ARCHITECTURE.md section 10.5 rules 1, 2, 7, and 8; SET and CREATE semantics in 9.4.\n\nScope (lib/streaming_graph/cypher/normalizer/decypher/one_shot.ex)\n- `SET`: `SET v:Label` becomes `{:set_label, v, label}`; `SET v.key = expr` becomes `{:set_property, v, key, expr}`; any other form is `:unsupported`.\n- `CREATE`: every node must be a bound variable; each relationship becomes `{:create_edge, source, type, target}` in path order; a created node carrying labels or a property map is `:unsupported`.\n- `WITH`: a projection step (the alias, or else the variable name, is the column); `WITH ... WHERE` becomes a filter after the projection.\n- Multi-part queries: parts in order, then the final `RETURN`.\n\nAcceptance\n- Both ingest queries and the enrichment query (section 10.2) lower to the exact plans written as test fixtures (steps and columns), using the expression structs from M6.2.\n- Each unsupported form has a test: `SET` with a map, `SET +=`, `CREATE` of an unbound node, `MERGE`, `DELETE`, `ORDER BY`, `LIMIT`.\n- `mix ci` green.",
+  "id": "sg-zhn.6",
+  "labels": [],
+  "parent": "sg-zhn",
+  "priority": 2,
+  "status": "open",
+  "title": "M6.6: Lower write clauses and multi-part queries",
+  "type": "task",
+  "updated_at": "2026-12-22T06:03:46Z"
+}
