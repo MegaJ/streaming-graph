@@ -63,7 +63,7 @@ Errors are returned as structured JSON (not crashes), for example:
 }
 ```
 
-`kind` is one of: `syntax`, `semantic`, `invalid_utf8`, `internal` (plus the
+`kind` is one of: `syntax`, `unsupported`, `semantic`, `invalid_utf8`, `internal` (plus the
 Elixir side may classify transport failures as `port`).
 
 ## Build
