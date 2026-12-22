@@ -32,7 +32,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 ### 1.3 Toolchain
 
 - Elixir >= 1.20.5, OTP >= 29.
-- Dependencies: `jason` (JSON), `stream_data` (property tests, test only), plus the existing Elixir Vibe quality stack (`mix ci`; Dialyzer excluded). `nimble_parsec` is already a dependency and is the fallback parser. A Rust toolchain is needed to build the preferred parser Port (section 10, M5a); do not add new parser dependencies before that spike.
+- Dependencies: `jason` (JSON), `stream_data` (property tests, test only), plus the existing Elixir Vibe quality stack (`mix ci`; Dialyzer excluded). A Rust toolchain is needed to build the parser Port (section 10).
 - No persistence in the MVP. Everything is in memory.
 
 ---
@@ -43,7 +43,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 
 - Nodes as processes with properties, labels, and directed typed edges, all in memory.
 - Deterministic node identity via an `idFrom` function.
-- A Cypher subset (grown in tiers, section 10), parsed by `decypher` run as a Port (`nimble_parsec` as fallback).
+- A Cypher subset (grown in tiers, section 10), parsed by `decypher` run as a Port.
 - **One-shot queries**, including ingest queries and result-enrichment queries.
 - **Standing queries** in `DISTINCT_ID` mode over tree-shaped patterns.
 - Ingest of newline-delimited JSON files, driven by an ingest query.
@@ -458,12 +458,7 @@ Goal: be compatible with the dialect Quine documents (openCypher v9 plus its doc
 
 Checked against Quine's public Cypher pages (differences, enhancements, functions, procedures) and release notes: every Quine extension is a function, a procedure, a data-type or storage difference (maps and lists as property values), or a semantic rule. We found **no new grammar**. The one syntax-adjacent item is access to duration units (`duration.unit` and `duration["unit"]`), which uses ordinary property and subscript syntax. Bare relationship patterns used as booleans are, as far as we know, already part of openCypher's expression grammar; Quine's pages describe them as semantic support.
 
-So we prefer an **existing parser** to produce the AST, and we write only the lowering from its output into our own AST structs. Keep `Cypher.Parser` a behaviour so implementations are swappable. Decision: use **`decypher`** (github.com/sunsided/decypher): a Rust parser with a typed AST, source spans for errors, optional `serde` support, and an explicit "unsupported production" error instead of a panic. It is triple-licensed (EUPL-1.2, MIT, Apache-2.0); we use it under MIT. It is young and its AST is documented as unstable, so pin an exact version and keep golden-file tests. Run it as a Port that prints the AST as JSON. Fallbacks, only if the M5a spike fails: `open_cypher`, `libcypher-parser` (C, Apache-2.0, beta), or a parser we write with `nimble_parsec`. Avoid NIFs for parsing: a crash would take down the VM. Parsing is cheap and happens once per query, so Port overhead does not matter.
-
-> **Decision to revisit:** M5a commits to the external `decypher` parser via a
-> Port; `nimble_parsec` is only a fallback if the spike fails. Do not add new
-> parser dependencies until the spike is resolved. If a pure-Elixir parser is
-> preferred from the start, revisit this decision before M5b.
+So we prefer an **existing parser** to produce the AST, and we write only the lowering from its output into our own AST structs. Keep `Cypher.Parser` a behaviour so implementations are swappable. Decision (M5a spike, landed): use **`decypher`** (github.com/sunsided/decypher): a Rust parser with a typed AST, source spans for errors, optional `serde` support, and an explicit "unsupported production" error instead of a panic. It is triple-licensed (EUPL-1.2, MIT, Apache-2.0); we use it under MIT. It is young and its AST is documented as unstable, so pin an exact version and keep golden-file tests. Run it as a Port that prints the AST as JSON. If `decypher` ever becomes unworkable, fallback candidates: `open_cypher` or `libcypher-parser` (C, Apache-2.0, beta). Avoid NIFs for parsing: a crash would take down the VM. Parsing is cheap and happens once per query, so Port overhead does not matter.
 
 ### 10.1 Pipeline
 
@@ -549,31 +544,7 @@ Construct checklist for tier 0:
 
 Quine-specific features are almost entirely **function and procedure names** (`idFrom`, `strId`, `text.urlencode`, `recentNodes`, ...), which parse as ordinary calls. The dialect differences live in the planner and executors, not in the grammar.
 
-### 10.4 `nimble_parsec` notes (only if the fallback is used)
-
-- Organize as modules: lexical helpers (whitespace, comments, identifiers, literals, a case-insensitive `keyword/1`), patterns, expressions, clauses, and a top-level statement parser. Use `defcombinatorp` and `parsec/1` for recursion; split across modules if compile times grow.
-- No built-in left recursion: write the expression grammar as precedence levels (`OR` > `XOR` > `AND` > `NOT` > comparison > additive > multiplicative > power > unary > postfix > atom). If this becomes painful, keep `nimble_parsec` for lexing and clauses and write the expression part as a hand-written precedence-climbing parser.
-- Case-insensitive keyword helper sketch (verify before relying on it):
-
-```elixir
-def keyword(word) do
-  word
-  |> String.to_charlist()
-  |> Enum.map(fn character ->
-    lowercase = character |> List.wrap() |> List.to_string() |> String.downcase() |> String.to_charlist() |> hd()
-    uppercase = character |> List.wrap() |> List.to_string() |> String.upcase() |> String.to_charlist() |> hd()
-    ascii_char([lowercase, uppercase])
-  end)
-  |> Enum.reduce(empty(), fn character_combinator, accumulated -> concat(accumulated, character_combinator) end)
-  |> lookahead_not(ascii_char([?a..?z, ?A..?Z, ?0..?9, ?_]))
-  |> ignore()
-end
-```
-
-- Reserved words versus identifiers, backtick-quoted identifiers, and parenthesized expressions versus node patterns (`(a)` can be either) are the usual traps. `choice/1` backtracks, which helps.
-- Error messages from `nimble_parsec` are minimal: add labels and a post-processing step that converts the failure position to line and column.
-
-### 10.5 Planner rules (dialect behavior to implement)
+### 10.4 Planner rules (dialect behavior to implement)
 
 - `WHERE` conjuncts that reference one variable become **local predicates** on that vertex. Conjuncts referencing several variables stay as `Filter` expressions (one-shot only; rejected in standing queries).
 - A comma-separated `MATCH` forms one pattern graph with possibly several connected components.
@@ -644,8 +615,7 @@ lib/streaming_graph/standing_query/compiler.ex
 lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, build_notification_messages/3
 lib/streaming_graph/standing_query/manager.ex
 lib/streaming_graph/standing_query/registry.ex
-lib/streaming_graph/cypher/lexical.ex          shared combinators (fallback parser only)
-lib/streaming_graph/cypher/parser.ex           Cypher.Parser behaviour; implementation chosen in M5a (decypher Port preferred, nimble_parsec fallback)
+lib/streaming_graph/cypher/parser.ex           Cypher.Parser behaviour; decypher Port implementation
 lib/streaming_graph/cypher/ast.ex
 lib/streaming_graph/cypher/planner.ex          AST -> IR
 lib/streaming_graph/cypher/functions.ex        idFrom, id, strId, text.urlencode, ...
@@ -736,7 +706,6 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 7. **Relationship uniqueness.** Cypher forbids reusing one relationship twice within a match; existence-checking subscriptions are looser. Irrelevant for the exfiltration pattern, but write a test documenting the difference.
 8. **Self-loops.** Allowed. A node may hold a half-edge to itself, and a candidate neighbor may be the same node as the subscriber/parent when local half-edges make it one; the protocol does not special-case this (Quine allows self-loops). Keep it in mind for evaluation/witness tests.
 8. **Non-monotonic changes.** Property overwrites and (later) deletions can retract answers; retraction of emitted matches is unspecified.
-9. **Compile time.** A large `nimble_parsec` grammar in one module compiles slowly (fallback parser only). Split early.
 
 ---
 
@@ -747,6 +716,6 @@ Design from public documentation only. Record each use in `SOURCES.md`.
 - Quine documentation site (`quine.io`): the Cypher-vs-Neo4j differences, Cypher enhancements, functions, and procedures pages, standing queries, ingest streams, core concepts (architecture, indexing / id provider, delivery guarantees, data modeling), and the APT detection recipe page (for behavior and scenario only; do not copy its YAML).
 - Quine public REST API reference: https://quine.io/reference/rest-api/?av=v2#/ (API shape only; REST API is out of MVP scope).
 - The openCypher project: language specification, grammar (EBNF/XML), and TCK, under Apache-2.0.
-- `nimble_parsec`, `jason`, and `stream_data` documentation.
+- `jason` and `stream_data` documentation.
 
 Forbidden: any source code from `github.com/thatdot/quine`.
