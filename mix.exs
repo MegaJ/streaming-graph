@@ -98,7 +98,6 @@ defmodule StreamingGraph.MixProject do
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       # Engine dependencies (docs/ARCHITECTURE.md section 1.3).
       {:telemetry, "~> 1.0"},
-      {:nimble_parsec, "~> 1.4"},
       {:jason, "~> 1.4"},
       {:stream_data, "~> 1.0", only: :test},
       {:excoveralls, "~> 0.18", only: :test},
