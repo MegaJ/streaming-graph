@@ -5,13 +5,10 @@ defmodule StreamingGraph.Application do
 
   use Application
 
-  @impl true
+  @impl Application
   def start(_type, _args) do
     children =
       [
-        # PromEx starts first so it can capture Telemetry events from the rest
-        # of the supervision tree. Disabled in the test environment.
-        StreamingGraph.PromEx,
         StreamingGraph.NodeRegistry,
         StreamingGraph.NodeSupervisor,
         StreamingGraph.InFlightCounter,

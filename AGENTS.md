@@ -62,13 +62,12 @@ duplicate design detail here; follow the links.
 
 ## Observability (local, worktree-safe)
 
-- `scripts/observability up` starts Grafana + Prometheus + Loki + Tempo with
-  host ports chosen dynamically by Docker and a compose project scoped to the
-  current worktree. `scripts/observability urls` prints the real URLs;
+- `scripts/observability up` starts Grafana + Loki + Tempo with host ports
+  chosen dynamically by Docker and a compose project scoped to the current
+  worktree. `scripts/observability urls` prints the real URLs;
   `down` tears only this worktree's containers down.
-- PromEx exposes `/metrics` from the BEAM app on `PROMEX_PORT` (default 9568);
-  Prometheus is provisioned to scrape `host.docker.internal:${PROMEX_PORT}`.
-  See [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md).
+- The BEAM app is not wired into the stack; Prometheus/PromEx were removed as
+  unused (issue #88). See [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md).
 
 ## Skills
 

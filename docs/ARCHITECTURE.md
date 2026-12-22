@@ -23,7 +23,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 ### 1.2 Naming and style
 
 - **Spell out every name.** No abbreviations in variable, function, module, or message names. Write `standing_query`, `subpattern`, `neighbor_id`, `node_state`, never `sq`, `sub`, `nbr`, `ns`.
-- Every private function (`defp`) starts with a `#` comment that explains what it does and why, in the style of John Ousterhout's deep-module comments. `@doc` is not used on private functions, so the comment must carry the explanation.
+- Every function has a function comment. Public functions use `@doc` (examples are optional but helpful when they clarify behavior). Private functions (`defp`) start with a `#` comment that explains what it does and why, in the style of John Ousterhout's deep-module comments; `@doc` is not used on private functions, so the comment must carry the explanation.
 - Message tags are fully descriptive atoms, e.g. `:subpattern_answer_changed`.
 - Edge types, labels, and property keys are **strings**, never atoms, because they come from user input (atoms are never garbage collected).
 - Pure functions return `{new_state, outgoing_messages}`; processes do the sending. Keep logic out of `handle_*` callbacks.
@@ -500,11 +500,7 @@ Goal: be compatible with the dialect Quine documents (openCypher v9 plus its doc
 
 Checked against Quine's public Cypher pages (differences, enhancements, functions, procedures) and release notes: every Quine extension is a function, a procedure, a data-type or storage difference (maps and lists as property values), or a semantic rule. We found **no new grammar**. The one syntax-adjacent item is access to duration units (`duration.unit` and `duration["unit"]`), which uses ordinary property and subscript syntax. Bare relationship patterns used as booleans are, as far as we know, already part of openCypher's expression grammar; Quine's pages describe them as semantic support.
 
-So we prefer an **existing parser** to produce the AST, and we write only the lowering from its output into our own IR structs. Keep `Cypher.Parser` a behaviour so implementations are swappable. Decision: use **`decypher`** (github.com/sunsided/decypher): a Rust parser with a typed AST, source spans for errors, optional `serde` support, and an explicit "unsupported production" error instead of a panic. It is triple-licensed (EUPL-1.2, MIT, Apache-2.0); we use it under MIT. It is young and its AST is documented as unstable, so pin an exact version and keep golden-file tests. Run it as a Port that prints the AST as JSON. Avoid NIFs for parsing: a crash would take down the VM. Parsing is cheap and happens once per query, so Port overhead does not matter.
-
-> **Decision:** `decypher` is the parser, run as a Port. The `Cypher.Parser`
-> behaviour is the seam for replacing it later (section 10.4); no fallback
-> parser is maintained (GitHub #88).
+So we prefer an **existing parser** to produce the AST, and we write only the lowering from its output into our own AST structs. Keep `Cypher.Parser` a behaviour so implementations are swappable. Decision (M5a spike, landed): use **`decypher`** (github.com/sunsided/decypher): a Rust parser with a typed AST, source spans for errors, optional `serde` support, and an explicit "unsupported production" error instead of a panic. It is triple-licensed (EUPL-1.2, MIT, Apache-2.0); we use it under MIT. It is young and its AST is documented as unstable, so pin an exact version and keep golden-file tests. Run it as a Port that prints the AST as JSON. If `decypher` ever becomes unworkable, fallback candidates: `open_cypher` or `libcypher-parser` (C, Apache-2.0, beta). Avoid NIFs for parsing: a crash would take down the VM. Parsing is cheap and happens once per query, so Port overhead does not matter.
 
 ### 10.1 Pipeline
 
@@ -597,9 +593,12 @@ Two notes on the checklist. First, decypher 0.6.1 parses a dotted function name 
 
 Quine-specific features are almost entirely **function and procedure names** (`idFrom`, `strId`, `text.urlencode`, `recentNodes`, ...), which parse as ordinary calls. The dialect differences live in the planner and executors, not in the grammar.
 
-### 10.4 Replacing the parser
+### 10.4 Planner rules (dialect behavior to implement)
 
-`decypher` is the only parser. To replace it later, implement the `Cypher.Parser` behaviour (`parse/2` and `analyze/3`) so that it returns a `%Cypher.Parsed{}` carrying the new parser's AST, and add lowering modules for that AST shape behind the `Normalizer.StandingQuery` and `Normalizer.OneShot` behaviours. Callers select implementations through the `:parser` and `:normalizer` options (section 12). No fallback parser is maintained (GitHub #88).
+- `WHERE` conjuncts that reference one variable become **local predicates** on that vertex. Conjuncts referencing several variables stay as `Filter` expressions (one-shot only; rejected in standing queries).
+- A comma-separated `MATCH` forms one pattern graph with possibly several connected components.
+- `SET x:Label` and `SET x.key = value` become write operations.
+- Parameters `$name` are resolved from the `parameters` map passed to the executor.
 
 ### 10.5 Lowering rules for one-shot queries
 

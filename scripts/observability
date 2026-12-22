@@ -11,7 +11,7 @@ usage() {
 Usage: scripts/observability <command>
 
 Commands:
-  up     Start Grafana, Prometheus, Loki, and Tempo with dynamic host ports
+  up     Start Grafana, Loki, and Tempo with dynamic host ports
   down   Stop only this worktree's observability containers
   urls   Print the real localhost URLs for the running stack
   env    Print shell exports for this worktree
@@ -19,7 +19,6 @@ Commands:
 
 Environment overrides:
   OBSERVABILITY_WORKTREE_ROOT   Root used for the project name hash
-  OBSERVABILITY_PROMEX_PORT     Host port for the BEAM /metrics endpoint
   OBSERVABILITY_STATE_DIR       Where rendered config files are written
 USAGE
 }
@@ -33,7 +32,7 @@ worktree_root() {
 }
 
 derive_env() {
-  local root digest suffix
+  local root digest
 
   root="$(worktree_root)"
 
@@ -47,20 +46,7 @@ derive_env() {
   fi
 
   COMPOSE_PROJECT_NAME="sg-obs-${digest}"
-
-  if [[ -n "${OBSERVABILITY_PROMEX_PORT:-}" ]]; then
-    PROMEX_PORT="$OBSERVABILITY_PROMEX_PORT"
-  else
-    suffix=$((16#${digest:0:4} % 20000))
-    PROMEX_PORT=$((25000 + suffix))
-  fi
-
-  if [[ ! "$PROMEX_PORT" =~ ^[0-9]+$ ]]; then
-    echo "error: OBSERVABILITY_PROMEX_PORT must be numeric" >&2
-    exit 1
-  fi
-
-  export COMPOSE_PROJECT_NAME PROMEX_PORT
+  export COMPOSE_PROJECT_NAME
 }
 
 require_docker() {
@@ -81,41 +67,10 @@ compose() {
     "$@"
 }
 
-check_promex_port() {
-  if command -v ss >/dev/null 2>&1 &&
-     ss -ltn 2>/dev/null | grep -q ":${PROMEX_PORT} "; then
-    echo "warning: port ${PROMEX_PORT} is already listening; set OBSERVABILITY_PROMEX_PORT to another value" >&2
-  fi
-}
-
-render_configs() {
-  local rendered_dir rendered_prometheus
-  rendered_dir="$state_dir/$COMPOSE_PROJECT_NAME"
-  rendered_prometheus="$rendered_dir/prometheus.yml"
-  mkdir -p "$rendered_dir"
-
-  OBSERVABILITY_TEMPLATE="$repo_root/observability/prometheus.yml" \
-  OBSERVABILITY_RENDERED_CONFIG="$rendered_prometheus" \
-  mix run --no-start --eval '
-    template = File.read!(System.fetch_env!("OBSERVABILITY_TEMPLATE"))
-    output = System.fetch_env!("OBSERVABILITY_RENDERED_CONFIG")
-    values = %{
-      project_name: System.fetch_env!("COMPOSE_PROJECT_NAME"),
-      metrics_port: String.to_integer(System.fetch_env!("PROMEX_PORT"))
-    }
-
-    File.write!(output, StreamingGraph.Observability.render_prometheus_config(template, values))
-  ' >/dev/null
-
-  RENDERED_PROMETHEUS_CONFIG="$rendered_prometheus"
-  export RENDERED_PROMETHEUS_CONFIG
-}
-
 print_urls() {
   local entries entry label service container_port scheme endpoint mapped_port
   entries=(
     "Grafana|grafana|3000|http"
-    "Prometheus|prometheus|9090|http"
     "Loki|loki|3100|http"
     "Tempo|tempo|3200|http"
     "Tempo OTLP|tempo|4317|grpc"
@@ -132,15 +87,11 @@ print_urls() {
       printf '%s: not running\n' "$label"
     fi
   done
-
-  printf 'PromEx metrics: http://localhost:%s/metrics\n' "$PROMEX_PORT"
 }
 
 up() {
   derive_env
   require_docker
-  check_promex_port
-  render_configs
   compose up --detach --remove-orphans
   printf 'compose project: %s\n' "$COMPOSE_PROJECT_NAME"
   print_urls
@@ -162,7 +113,6 @@ urls() {
 env_exports() {
   derive_env
   printf 'export COMPOSE_PROJECT_NAME=%s\n' "$COMPOSE_PROJECT_NAME"
-  printf 'export PROMEX_PORT=%s\n' "$PROMEX_PORT"
 }
 
 case "${1:-help}" in
