@@ -32,7 +32,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 ### 1.3 Toolchain
 
 - Elixir >= 1.20.5, OTP >= 29.
-- Dependencies: `jason` (JSON), `stream_data` (property tests, test only), plus the existing Elixir Vibe quality stack (`mix ci`; Dialyzer excluded). `nimble_parsec` is already a dependency and is the fallback parser. A Rust toolchain is needed to build the preferred parser Port (section 10, M5a); do not add new parser dependencies before that spike.
+- Dependencies: `jason` (JSON), `stream_data` (property tests, test only), plus the existing Elixir Vibe quality stack (`mix ci`; Dialyzer excluded). A Rust toolchain is needed to build the `decypher` parser Port (section 10). `decypher` is the only parser; the `Cypher.Parser` behaviour is the seam for replacing it, and no fallback parser is maintained (GitHub #88).
 - No persistence in the MVP. Everything is in memory.
 
 ---
@@ -43,7 +43,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 
 - Nodes as processes with properties, labels, and directed typed edges, all in memory.
 - Deterministic node identity via an `idFrom` function.
-- A Cypher subset (grown in tiers, section 10), parsed by `decypher` run as a Port (`nimble_parsec` as fallback).
+- A Cypher subset (grown in tiers, section 10), parsed by `decypher` run as a Port.
 - **One-shot queries**, including ingest queries and result-enrichment queries.
 - **Standing queries** in `DISTINCT_ID` mode over tree-shaped patterns.
 - Ingest of newline-delimited JSON files, driven by an ingest query.
@@ -72,10 +72,11 @@ A default-suite test ingests synthetic endpoint and network events (section 14.3
 | child requirement | "Be connected by an edge of this direction and type to a node that satisfies this child subpattern." |
 | root subpattern | The subpattern at the top of the tree. Its answer is the standing query's answer. |
 | subscription | A node asking a neighbor to keep it informed of that neighbor's answer to a subpattern. |
-| one-shot query | An ad hoc query that runs once and returns rows. |
+| one-shot query | Any query that runs once and is then discarded. Ad hoc queries are one use; ingest queries (run once per record) and enrichment queries (run once per match) are the others. |
 | plan | The lowered form of a one-shot query: an ordered list of steps that transform rows (section 9.3). |
 | row | One binding of query variables to node ids, or, after a projection, of column names to values. |
 | anchor | The node id a variable is bound to before any expansion, from an `id(v) = ...` conjunct, or every live node (a scan). |
+| conjunct | One of the `AND`-joined conditions of a `WHERE` clause. `WHERE a = 1 AND b = 2` has two conjuncts. |
 | IR | Intermediate representation: normalized data between the parsed AST and the executors. |
 | quiescence | No protocol message is in flight or being handled anywhere. Used by tests. |
 
@@ -477,6 +478,8 @@ end
 
 `columns` lists the output column names in order: the alias when present, otherwise the variable name, otherwise the expression's source text.
 
+The plan is plain data derived only from the query text, so printing it shows exactly what a query will do, the way `EXPLAIN` does in SQL: which variables are anchored, where a scan would happen, the order of expansion, where each filter sits, and what is written.
+
 ### 9.4 Semantics
 
 - Reads see the state a node had when it was first read in the query (the snapshot cache). Writes issued by the same query are not visible to its later reads. (The public docs describe the same rule; see section 16.)
@@ -487,7 +490,7 @@ end
 
 ### 9.5 Writes during a query
 
-Each `set_property` or `set_label` step first evaluates its expression for every row (reads), then groups the resulting operations by node id **in row order**, and sends one direct write batch per node with `NodeRouter.apply_write_operations/2`. The executor continues once every batch is applied. The ack confirms that any standing-query cascades the writes triggered have been dispatched. Cascades are casts and continue asynchronously; they are never part of the executor's call tree. `create_edge` steps call `NodeRouter.apply_edge/3` once per row, which is also synchronous.
+Each `set_property` or `set_label` step first evaluates its expression for every row (reads). Consecutive `set_property` and `set_label` steps are then merged, so one `SET` clause costs one batch per node instead of one per item. The executor groups the resulting operations by node id **in row order** and sends one direct write batch per node with `NodeRouter.apply_write_operations/2`. The executor continues once every batch is applied. The ack confirms that any standing-query cascades the writes triggered have been dispatched. Cascades are casts and continue asynchronously; they are never part of the executor's call tree. `create_edge` steps call `NodeRouter.apply_edge/3` once per row, which is also synchronous.
 
 ---
 
@@ -497,12 +500,11 @@ Goal: be compatible with the dialect Quine documents (openCypher v9 plus its doc
 
 Checked against Quine's public Cypher pages (differences, enhancements, functions, procedures) and release notes: every Quine extension is a function, a procedure, a data-type or storage difference (maps and lists as property values), or a semantic rule. We found **no new grammar**. The one syntax-adjacent item is access to duration units (`duration.unit` and `duration["unit"]`), which uses ordinary property and subscript syntax. Bare relationship patterns used as booleans are, as far as we know, already part of openCypher's expression grammar; Quine's pages describe them as semantic support.
 
-So we prefer an **existing parser** to produce the AST, and we write only the lowering from its output into our own IR structs. Keep `Cypher.Parser` a behaviour so implementations are swappable. Decision: use **`decypher`** (github.com/sunsided/decypher): a Rust parser with a typed AST, source spans for errors, optional `serde` support, and an explicit "unsupported production" error instead of a panic. It is triple-licensed (EUPL-1.2, MIT, Apache-2.0); we use it under MIT. It is young and its AST is documented as unstable, so pin an exact version and keep golden-file tests. Run it as a Port that prints the AST as JSON. Fallbacks, only if the M5a spike fails: `open_cypher`, `libcypher-parser` (C, Apache-2.0, beta), or a parser we write with `nimble_parsec`. Avoid NIFs for parsing: a crash would take down the VM. Parsing is cheap and happens once per query, so Port overhead does not matter.
+So we prefer an **existing parser** to produce the AST, and we write only the lowering from its output into our own IR structs. Keep `Cypher.Parser` a behaviour so implementations are swappable. Decision: use **`decypher`** (github.com/sunsided/decypher): a Rust parser with a typed AST, source spans for errors, optional `serde` support, and an explicit "unsupported production" error instead of a panic. It is triple-licensed (EUPL-1.2, MIT, Apache-2.0); we use it under MIT. It is young and its AST is documented as unstable, so pin an exact version and keep golden-file tests. Run it as a Port that prints the AST as JSON. Avoid NIFs for parsing: a crash would take down the VM. Parsing is cheap and happens once per query, so Port overhead does not matter.
 
-> **Decision to revisit:** M5a commits to the external `decypher` parser via a
-> Port; `nimble_parsec` is only a fallback if the spike fails. Do not add new
-> parser dependencies until the spike is resolved. If a pure-Elixir parser is
-> preferred from the start, revisit this decision before M5b.
+> **Decision:** `decypher` is the parser, run as a Port. The `Cypher.Parser`
+> behaviour is the seam for replacing it later (section 10.4); no fallback
+> parser is maintained (GitHub #88).
 
 ### 10.1 Pipeline
 
@@ -595,29 +597,9 @@ Two notes on the checklist. First, decypher 0.6.1 parses a dotted function name 
 
 Quine-specific features are almost entirely **function and procedure names** (`idFrom`, `strId`, `text.urlencode`, `recentNodes`, ...), which parse as ordinary calls. The dialect differences live in the planner and executors, not in the grammar.
 
-### 10.4 `nimble_parsec` notes (only if the fallback is used)
+### 10.4 Replacing the parser
 
-- Organize as modules: lexical helpers (whitespace, comments, identifiers, literals, a case-insensitive `keyword/1`), patterns, expressions, clauses, and a top-level statement parser. Use `defcombinatorp` and `parsec/1` for recursion; split across modules if compile times grow.
-- No built-in left recursion: write the expression grammar as precedence levels (`OR` > `XOR` > `AND` > `NOT` > comparison > additive > multiplicative > power > unary > postfix > atom). If this becomes painful, keep `nimble_parsec` for lexing and clauses and write the expression part as a hand-written precedence-climbing parser.
-- Case-insensitive keyword helper sketch (verify before relying on it):
-
-```elixir
-def keyword(word) do
-  word
-  |> String.to_charlist()
-  |> Enum.map(fn character ->
-    lowercase = character |> List.wrap() |> List.to_string() |> String.downcase() |> String.to_charlist() |> hd()
-    uppercase = character |> List.wrap() |> List.to_string() |> String.upcase() |> String.to_charlist() |> hd()
-    ascii_char([lowercase, uppercase])
-  end)
-  |> Enum.reduce(empty(), fn character_combinator, accumulated -> concat(accumulated, character_combinator) end)
-  |> lookahead_not(ascii_char([?a..?z, ?A..?Z, ?0..?9, ?_]))
-  |> ignore()
-end
-```
-
-- Reserved words versus identifiers, backtick-quoted identifiers, and parenthesized expressions versus node patterns (`(a)` can be either) are the usual traps. `choice/1` backtracks, which helps.
-- Error messages from `nimble_parsec` are minimal: add labels and a post-processing step that converts the failure position to line and column.
+`decypher` is the only parser. To replace it later, implement the `Cypher.Parser` behaviour (`parse/2` and `analyze/3`) so that it returns a `%Cypher.Parsed{}` carrying the new parser's AST, and add lowering modules for that AST shape behind the `Normalizer.StandingQuery` and `Normalizer.OneShot` behaviours. Callers select implementations through the `:parser` and `:normalizer` options (section 12). No fallback parser is maintained (GitHub #88).
 
 ### 10.5 Lowering rules for one-shot queries
 
@@ -682,6 +664,7 @@ StreamingGraph.ingest_ndjson_file(path, ingest_query_text, options \\ []) ::
 - The ingest query is lowered **once** per call into an `OneShot.Plan` (section 10.1). Each line is decoded with `Jason` and run with `%{parameter_name => decoded_record}` as the parameters; `parameter_name` defaults to `"that"`. Returned rows are discarded.
 - Lines are processed with `Task.async_stream/3` (`ordered: false`; `:max_concurrency` defaults to `System.schedulers_online/0`). Correctness must not depend on record order: write operations are set-like (section 6), so any order and any number of duplicates converge to the same state.
 - Options: `:max_concurrency`, `:parameter_name`, and the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
+- **Many streams at once.** The library keeps no per-stream state. Every call is an independent caller that lowers its own query and sends write batches to the shared graph, so concurrent calls with different files or different queries interleave safely. A stream is anything that produces records and runs a lowered plan once per record; a Kafka consumer, a webhook handler, and a file follower all reduce to that, and this function adds only file reading, decoding, concurrency, and the summary. Standing queries are global to the graph, so one match may be completed by records from several streams.
 - The call returns only after every record's writes have been applied, because the executor's writes are synchronous (section 9.5). Standing-query cascades may still be running; `Testing.wait_for_quiescence/1` waits for them.
 - Blank lines are skipped. Malformed JSON lines are counted and logged with their line number; they are not fatal. A record whose plan fails (a missing parameter, for example) is logged with its line number and counted as failed; it does not abort the ingest.
 - The summary is `%{records: n, applied: n, malformed_lines: n, failed: n}`: `records` counts decoded lines, `applied` the records whose plan ran without error.
@@ -777,8 +760,6 @@ test/support/synthetic_apt_records.ex          NDJSON record generator (M6, sect
 SOURCES.md
 LICENSE                                        MIT
 ```
-
-The `nimble_parsec` fallback parser, if it is ever needed, would live in `lib/streaming_graph/cypher/lexical.ex` and `lib/streaming_graph/cypher/parser/nimble_parsec.ex`.
 
 ---
 
@@ -892,8 +873,8 @@ graph LR
 7. **Relationship uniqueness.** Cypher forbids reusing one relationship twice within a match; neither the one-shot executor nor existence-checking subscriptions enforce it. Irrelevant for tree-shaped patterns, but write a test documenting the difference.
 8. **Self-loops.** Allowed. A node may hold a half-edge to itself, and a candidate neighbor may be the same node as the subscriber/parent when local half-edges make it one; the protocol does not special-case this (Quine allows self-loops). Keep it in mind for evaluation/witness tests.
 9. **Non-monotonic changes.** Property overwrites and (later) deletions can retract answers; retraction of emitted matches is unspecified.
-10. **Compile time.** A large `nimble_parsec` grammar in one module compiles slowly (fallback parser only). Split early.
-11. **Scans are expensive.** An unanchored variable reads every live node and starts a node process for each (GitHub #69). Ingest queries anchor every variable; ad hoc queries should too.
+10. **Scans are expensive.** A scan visits every live node on each execution, so an unanchored variable costs work proportional to the graph. Ingest queries anchor every variable; ad hoc queries should too.
+11. **Reads can create empty nodes.** Reading a node that was never written starts an empty node process for it, the same effect as the snapshot loop in GitHub #69. A query does this whenever it reads an anchored node that does not exist yet, for example `MATCH (n) WHERE id(n) = idFrom("process", 1) RETURN n.pid`. A scan does not, because it visits only live nodes. Empty node processes hold no data but stay registered until they exit.
 12. **Ingest completion.** `ingest_ndjson_file/3` returns when the records' writes are applied, but standing-query cascades are only observable through the global in-flight counter. Batch-scoped completion (sg-3gj) replaces that counter later; the ingest API shape does not depend on it.
 
 ---
@@ -905,6 +886,6 @@ Design from public documentation only. Record each use in `SOURCES.md`.
 - Quine documentation site (`quine.io`): the Cypher-vs-Neo4j differences, Cypher enhancements, functions, and procedures pages, standing queries, ingest streams, core concepts (architecture, indexing / id provider, delivery guarantees, data modeling), and the APT detection recipe page (for behavior and scenario only; do not copy its YAML).
 - Quine public REST API reference: https://quine.io/reference/rest-api/?av=v2#/ (API shape only; REST API is out of MVP scope).
 - The openCypher project: language specification, grammar (EBNF/XML), and TCK, under Apache-2.0.
-- `nimble_parsec`, `jason`, and `stream_data` documentation.
+- `jason` and `stream_data` documentation.
 
 Forbidden: any source code from `github.com/thatdot/quine`.
