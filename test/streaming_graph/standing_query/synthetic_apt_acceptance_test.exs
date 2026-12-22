@@ -13,10 +13,12 @@ defmodule StreamingGraph.StandingQuery.SyntheticAptAcceptanceTest do
   setup do
     Registry.clear()
     Manager.clear()
+    assert :ok = Testing.clear_live_nodes()
 
     on_exit(fn ->
       Registry.clear()
       Manager.clear()
+      assert :ok = Testing.clear_live_nodes()
     end)
 
     :ok
