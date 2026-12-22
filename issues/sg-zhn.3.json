@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T06:03:46Z",
+  "description": "Implement value semantics and expression evaluation. Spec: docs/ARCHITECTURE.md section 7 (values), 10.6 (expression IR), 9.1 (snapshot reads).\n\nScope\n- lib/streaming_graph/cypher/values.ex: the six comparisons, `+`, three-valued `AND`/`OR`/`XOR`/`NOT`, and node-id equality between the 16-byte and string forms. Pure functions with typespecs.\n- lib/streaming_graph/cypher/functions.ex: `id`, `strId`, `idFrom` (1 to 16 arguments via `NodeId.from_values/1`), `text.urlencode` (`URI.encode_www_form/1`). An unknown function returns `{:error, {:unknown_function, name}}`.\n- lib/streaming_graph/one_shot/expression.ex: `evaluate(expression, context)` where the context carries the row bindings, the parameters map, and a node-snapshot lookup function (`node_id -\u003e NodeState.t()`). A missing parameter returns `{:error, {:missing_parameter, name}}`; evaluation errors are returned, never raised.\n- `StreamingGraph.Cypher.default_catalog/0`: `idFrom` arity `min_args: 1, max_args: 16`.\n\nAcceptance\n- StreamData property tests: `null` propagation for every operator; numeric ordering; string ordering; mixed-type comparison is `nil`; the three-valued truth table.\n- The enrichment query's `url` expression (section 10.2) evaluates, against a hand-built binding and snapshot lookup, to a string starting with `http://localhost/#` that contains the encoded string-form node id.\n- `mix ci` green.",
+  "id": "sg-zhn.3",
+  "labels": [],
+  "parent": "sg-zhn",
+  "priority": 2,
+  "status": "open",
+  "title": "M6.3: Cypher values, functions, and expression evaluator",
+  "type": "task",
+  "updated_at": "2026-12-22T06:03:46Z"
+}
