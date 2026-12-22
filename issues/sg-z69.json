@@ -6,6 +6,12 @@
   "description": "HANDOFF (from PR #93 review, https://github.com/MegaJ/streaming-graph/pull/93#pullrequestreview-6458828936): activate Credo.Check.Readability.ImplTrue.\n\nThe check already exists in Credo core (deps/credo/lib/credo/check/readability/impl_true.ex) — it flags bare `@impl true` in favor of naming the behaviour (e.g. `@impl GenServer`). It is simply not enabled in .credo.exs.\n\nSteps for the picking agent:\n1. Work in a fresh worktree off latest main (rebase consideration: PR #90 deletes lib/streaming_graph/prom_ex.ex; if #90 is merged, skip that file entirely).\n2. RED first: add {Credo.Check.Readability.ImplTrue, []} to the checks list in .credo.exs and run mix credo --strict — expect failures at every `@impl true` site.\n3. Convert each site to the explicit behaviour module: application.ex -\u003e @impl Application, in_flight_counter.ex -\u003e @impl GenServer, node_supervisor.ex -\u003e @impl DynamicSupervisor (prom_ex.ex -\u003e skip if #90 merged). Sweep lib/ AND test/support for stragglers (grep -rn '@impl true' lib test). Repo precedent for the style: manager.ex/registry.ex already use @impl GenServer.\n4. GREEN: mix ci must pass (compile --warnings-as-errors, format, usage-rules sync, deps.audit, coveralls, credo --strict, sobelow, ex_dna, reach).\n5. One small PR, one concern; include a Mermaid diagram in the PR description. Ticket sg-z69, branch prefix sg-z69/.\n\nAlso record in the PR: the decision that @spec stays as API documentation/future set-theoretic typing rather than Dialyzer input (carried over from PR #8 review).\n\nOriginal ticket context: follow up on PR #8 review — replace bare @impl true with the specific behaviour module in StreamGraph modules, and enable/verify the check that enforces it.",
   "id": "sg-z69",
   "labels": [],
+  "comments": [
+    {
+      "text": "Handoff attached (from the PR #93 review): enable Credo.Check.Readability.ImplTrue in .credo.exs (the check ships with Credo core, it is only unenabled), convert the remaining @impl true sites (application.ex, in_flight_counter.ex, node_supervisor.ex; prom_ex.ex is deleted by #90), RED via mix credo --strict then GREEN via mix ci. See ticket description for the full step list.",
+      "timestamp": "2026-12-22T11:38:08Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Use explicit @impl behaviour names",
