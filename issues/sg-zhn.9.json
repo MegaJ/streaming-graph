@@ -7,7 +7,7 @@
     "sg-zhn.10"
   ],
   "created": "2026-12-22T06:03:46Z",
-  "description": "Add `StreamingGraph.ingest_ndjson_file/3`. Spec: docs/ARCHITECTURE.md section 11.1.\n\nScope\n- lib/streaming_graph/ingest.ex: lower the query once (`Cypher.parse_and_lower_one_shot_query/2`); stream the file; skip blank lines; decode each line with `Jason`; run the plan with `%{parameter_name =\u003e record}`; `Task.async_stream/3` with `ordered: false` and `:max_concurrency` (default `System.schedulers_online/0`); discard returned rows.\n- Summary `%{records: n, applied: n, malformed_lines: n, failed: n}`. Malformed JSON and failing records are logged with their line numbers and never abort the ingest.\n- lib/streaming_graph/ex: expose `ingest_ndjson_file/3` in the public API.\n- `Task.async_stream` needs no supervisor, so the application tree gains nothing in this slice; `StreamingGraph.TaskSupervisor` arrives with M6.10.\n\nAcceptance\n- Shuffled and duplicated lines produce the same node snapshots as ordered lines (properties and half-edges), for both ingest queries.\n- A file with blank lines, malformed JSON, and a record missing a required field yields the right summary counts and still ingests the valid records.\n- The query is lowered once per call (inject a counting normalizer through the options).\n- `mix ci` green.",
+  "description": "Add `StreamingGraph.ingest_ndjson_file/3`. Spec: docs/ARCHITECTURE.md section 11.1.\n\nScope\n- lib/streaming_graph/ingest.ex: lower the query once (`Cypher.parse_and_lower_one_shot_query/2`); stream the file; skip blank lines; decode each line with `Jason`; run the plan with `%{parameter_name =\u003e record}`; `Task.async_stream/3` with `ordered: false` and `:max_concurrency` (default `System.schedulers_online/0`); discard returned rows.\n- lib/streaming_graph/ingest.ex: summary `%{records: n, applied: n, malformed_lines: n, failed: n}`. Malformed JSON and failing records are logged with their line numbers and never abort the ingest.\n- lib/streaming_graph.ex: expose `ingest_ndjson_file/3` in the public API.\n- `Task.async_stream` needs no supervisor, so the application tree gains nothing in this slice; `StreamingGraph.TaskSupervisor` arrives with M6.10.\n\nAcceptance\n- Shuffled and duplicated lines produce the same node snapshots as ordered lines (properties and half-edges), for both ingest queries.\n- A file with blank lines, malformed JSON, and a record missing a required field yields the right summary counts and still ingests the valid records.\n- The query is lowered once per call (inject a counting normalizer through the options).\n- `mix ci` green.",
   "id": "sg-zhn.9",
   "labels": [],
   "parent": "sg-zhn",
@@ -15,5 +15,5 @@
   "status": "open",
   "title": "M6.9: NDJSON ingest (ingest_ndjson_file/3)",
   "type": "task",
-  "updated_at": "2026-12-22T06:03:57Z"
+  "updated_at": "2026-12-22T06:04:05Z"
 }
