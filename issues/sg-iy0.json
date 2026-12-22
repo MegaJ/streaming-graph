@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T12:08:52Z",
+  "description": "StreamingGraph.StandingQuery.RegistryTest registers Patterns.exfiltration() via Registry.put/1 but clears the registry only in setup, with no on_exit. After the suite finishes the leaked \"exfiltration\" entry stays in the shared ETS table. Any later suite that clears live nodes and restarts a node (e.g. TestingTest \"a node restarted after the clear starts with pristine state\") seeds the node from Registry.all() in Node.init/1, so the node boots with a \"file\" root subpattern state and the pristine-state assertion fails. ExUnit seed/order dependent: reproduces locally with seed 35356 (full suite), and the same class of cross-suite pollution flaked CI twice on 2026-12-22 (runs 51001712420, 51001245935). Fix: add on_exit Registry.clear() to registry_test.exs, matching the convention used by every other registry-using suite. RED-\u003eGREEN: reproduce by running registry_test.exs + testing_test.exs together with an ordering seed where registry_test runs first; verify GREEN with the same seed after the fix.",
+  "id": "sg-iy0",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Fix StandingQuery registry leak from RegistryTest polluting later suites",
+  "type": "bug",
+  "updated_at": "2026-12-22T12:08:52Z"
+}
