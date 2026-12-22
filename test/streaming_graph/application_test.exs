@@ -2,6 +2,7 @@ defmodule StreamingGraph.ApplicationTest do
   use ExUnit.Case, async: true
 
   alias StreamingGraph.Application
+  alias StreamingGraph.Cypher.Parser.DecypherPort
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
@@ -13,7 +14,7 @@ defmodule StreamingGraph.ApplicationTest do
 
     # Supervisor.which_children/1 reports children in reverse start order.
     assert child_names == [
-             StreamingGraph.Cypher.Parser.DecypherPort,
+             DecypherPort,
              StreamingGraph.StandingQuery.Manager,
              StreamingGraph.StandingQuery.Registry,
              InFlightCounter,
@@ -27,8 +28,6 @@ defmodule StreamingGraph.ApplicationTest do
   end
 
   describe "decypher_parser_child_specs/1" do
-    alias StreamingGraph.Cypher.Parser.DecypherPort
-
     test "starts the parser under its default name when enabled is omitted" do
       assert [{DecypherPort, port_options}] = Application.decypher_parser_child_specs([])
       assert port_options == [name: DecypherPort]
