@@ -4,7 +4,7 @@
 
 - `tools/cypher_ast_port/` is a standalone Rust binary (`cypher_ast_port`) that speaks a 4-byte big-endian framed JSON protocol over stdin/stdout (see `src/main.rs`).
 - Elixir uses it as a **Port executable** (spawned with `Port.open({:spawn_executable, ...}, packet: 4)`), not a NIF.
-- The spike test builds it on demand with `cargo build --manifest-path tools/cypher_ast_port/Cargo.toml` and runs `target/debug/cypher_ast_port` (`test/streaming_graph/cypher/decypher_port_spike_test.exs`).
+- The application starts a long-lived `StreamingGraph.Cypher.Parser.DecypherPort` that runs `target/debug/cypher_ast_port`; build it first with `cargo build --manifest-path tools/cypher_ast_port/Cargo.toml` (CI does this in an explicit step before `mix ci`). The M5a golden-fixture spike test (`test/streaming_graph/cypher/decypher_port_spike_test.exs`) builds its own copy on demand.
 - Toolchain is pinned by `tools/cypher_ast_port/rust-toolchain.toml` (`rustc 1.94.0`); parser dep is pinned (`decypher = "=0.6.1"`).
 
 This is fine for a spike, but not a user-facing packaging strategy.

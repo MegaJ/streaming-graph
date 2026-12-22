@@ -7,20 +7,48 @@ defmodule StreamingGraph.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [
-      # PromEx starts first so it can capture Telemetry events from the rest
-      # of the supervision tree. Disabled in the test environment.
-      StreamingGraph.PromEx,
-      StreamingGraph.NodeRegistry,
-      StreamingGraph.NodeSupervisor,
-      StreamingGraph.InFlightCounter,
-      StreamingGraph.StandingQuery.Registry,
-      StreamingGraph.StandingQuery.Manager
-    ]
+    children =
+      [
+        # PromEx starts first so it can capture Telemetry events from the rest
+        # of the supervision tree. Disabled in the test environment.
+        StreamingGraph.PromEx,
+        StreamingGraph.NodeRegistry,
+        StreamingGraph.NodeSupervisor,
+        StreamingGraph.InFlightCounter,
+        StreamingGraph.StandingQuery.Registry,
+        StreamingGraph.StandingQuery.Manager
+      ] ++ decypher_parser_children()
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
-    opts = [strategy: :one_for_one, name: StreamingGraph.Supervisor]
-    Supervisor.start_link(children, opts)
+    supervisor_options = [strategy: :one_for_one, name: StreamingGraph.Supervisor]
+    Supervisor.start_link(children, supervisor_options)
+  end
+
+  defp decypher_parser_children do
+    :streaming_graph
+    |> Application.get_env(StreamingGraph.Cypher.Parser.DecypherPort, [])
+    |> decypher_parser_child_specs()
+  end
+
+  @doc false
+  # `:enabled` (default true) decides whether the long-lived Cypher parser port
+  # starts under the application supervisor. `:name` (default: the module name)
+  # is the registered name callers address; every other key is passed through to
+  # `DecypherPort.start_link/1`.
+  @spec decypher_parser_child_specs(keyword()) :: [
+          Supervisor.child_spec() | {module(), keyword()}
+        ]
+  def decypher_parser_child_specs(config) when is_list(config) do
+    if Keyword.get(config, :enabled, true) do
+      port_options =
+        config
+        |> Keyword.delete(:enabled)
+        |> Keyword.put_new(:name, StreamingGraph.Cypher.Parser.DecypherPort.default_server())
+
+      [{StreamingGraph.Cypher.Parser.DecypherPort, port_options}]
+    else
+      []
+    end
   end
 end
