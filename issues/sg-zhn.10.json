@@ -3,7 +3,9 @@
   "blocked_by": [
     "sg-zhn.9"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-zhn.11"
+  ],
   "created": "2026-12-22T06:03:46Z",
   "description": "Add standing-query outputs with enrichment and the public registration API. Spec: docs/ARCHITECTURE.md sections 5 (`TaskSupervisor`) and 11.2.\n\nScope\n- `StreamingGraph.register_standing_query/1`: validate the definition (`mode: :distinct_id`, `name`, `query`, `outputs`), lower the standing query and every enrichment query once, and register through `StandingQuery.Manager.register/2` with an `on_match` callback built from the outputs.\n- lib/streaming_graph/standing_query/output.ex: for each match and output, start a task under `StreamingGraph.TaskSupervisor` (add it to the application tree) that increments `InFlightCounter`, runs the enrichment plan with the match bound to `parameter_name` (default `\"that\"`), calls the `{:callback, fun}` destination with each row, and decrements the counter in `after`. Without an enrichment query the match row is delivered as is. Errors in enrichment or in callbacks are logged and isolated.\n- The manager keeps recording matches; nothing runs in the manager process.\n\nAcceptance\n- With the exfiltration graph present (built with `run_query` or the M6.9 ingest), a registered query with the enrichment output delivers one row whose `url` starts with `http://localhost/#`, and the `NEXT` edges `write_event -\u003e read_event -\u003e send_event -\u003e delete_event` exist.\n- A destination callback that raises neither crashes the manager nor stops other outputs.\n- `Testing.wait_for_quiescence/1` returns only after delivery.\n- A planted sequence with inverted event times still matches the standing query but delivers no enrichment rows.\n- `mix ci` green.",
   "id": "sg-zhn.10",

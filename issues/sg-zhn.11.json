@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-zhn.10"
+  ],
   "blocks": [],
   "created": "2026-12-22T06:03:46Z",
   "description": "MVP acceptance from Cypher text. Spec: docs/ARCHITECTURE.md sections 2.3, 14.3, and 15 (M6 done).\n\nScope\n- test/support/synthetic_apt_records.ex: `StreamingGraph.Testing.SyntheticAptRecords` returns endpoint records `{pid, event_type, time, object}` and network records `{src_ip, src_port, dst_ip, dst_port, proto, time, detail}`: mostly benign noise and look-alikes (no delete, no send, a different sender, inverted times) plus one planted sequence (a write by one process, then a read, a delete, and a send by the reader) in deterministic shuffled positions; integer times; `planted_file/1` returns the planted object path; `to_ndjson/1` renders lines.\n- test/streaming_graph/m6_acceptance_test.exs: write both record sets to temporary files, ingest them with the two ingest queries from section 10.2, register the exfiltration standing query with the enrichment output and a callback destination, wait for quiescence, then assert exactly one match for the planted file node, the `NEXT` edges, and a URL-shaped string.\n\nAcceptance: the test passes in the default suite and `mix ci` is green. If the test exposes a gap in the spec, stop and ask before changing the design.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "M6.11: Synthetic NDJSON records and MVP acceptance from Cypher text",
   "type": "task",
-  "updated_at": "2026-12-22T06:03:46Z"
+  "updated_at": "2026-12-22T06:03:57Z"
 }
