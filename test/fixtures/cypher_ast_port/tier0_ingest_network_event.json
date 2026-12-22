@@ -1,0 +1,1276 @@
+{
+  "ok": true,
+  "ast": {
+    "statements": [
+      {
+        "options": [],
+        "body": {
+          "SingleQuery": {
+            "use_clause": null,
+            "kind": {
+              "SinglePart": {
+                "clauses": [
+                  {
+                    "Reading": {
+                      "Match": {
+                        "optional": false,
+                        "mode": null,
+                        "pattern": {
+                          "parts": [
+                            {
+                              "variable": null,
+                              "selector": null,
+                              "anonymous": {
+                                "element": {
+                                  "Path": {
+                                    "start": {
+                                      "variable": {
+                                        "name": {
+                                          "name": "source",
+                                          "span": {
+                                            "start": 7,
+                                            "end": 13
+                                          }
+                                        }
+                                      },
+                                      "labels": [],
+                                      "properties": null,
+                                      "where_clause": null,
+                                      "span": {
+                                        "start": 6,
+                                        "end": 14
+                                      }
+                                    },
+                                    "chains": []
+                                  }
+                                }
+                              },
+                              "span": {
+                                "start": 6,
+                                "end": 14
+                              }
+                            },
+                            {
+                              "variable": null,
+                              "selector": null,
+                              "anonymous": {
+                                "element": {
+                                  "Path": {
+                                    "start": {
+                                      "variable": {
+                                        "name": {
+                                          "name": "destination",
+                                          "span": {
+                                            "start": 17,
+                                            "end": 28
+                                          }
+                                        }
+                                      },
+                                      "labels": [],
+                                      "properties": null,
+                                      "where_clause": null,
+                                      "span": {
+                                        "start": 16,
+                                        "end": 29
+                                      }
+                                    },
+                                    "chains": []
+                                  }
+                                }
+                              },
+                              "span": {
+                                "start": 16,
+                                "end": 29
+                              }
+                            },
+                            {
+                              "variable": null,
+                              "selector": null,
+                              "anonymous": {
+                                "element": {
+                                  "Path": {
+                                    "start": {
+                                      "variable": {
+                                        "name": {
+                                          "name": "event",
+                                          "span": {
+                                            "start": 32,
+                                            "end": 37
+                                          }
+                                        }
+                                      },
+                                      "labels": [],
+                                      "properties": null,
+                                      "where_clause": null,
+                                      "span": {
+                                        "start": 31,
+                                        "end": 38
+                                      }
+                                    },
+                                    "chains": []
+                                  }
+                                }
+                              },
+                              "span": {
+                                "start": 31,
+                                "end": 38
+                              }
+                            }
+                          ],
+                          "span": {
+                            "start": 6,
+                            "end": 38
+                          }
+                        },
+                        "hints": [],
+                        "where_clause": {
+                          "BinaryOp": {
+                            "op": "And",
+                            "lhs": {
+                              "BinaryOp": {
+                                "op": "And",
+                                "lhs": {
+                                  "Comparison": {
+                                    "lhs": {
+                                      "FunctionCall": {
+                                        "name": [
+                                          {
+                                            "name": "id",
+                                            "span": {
+                                              "start": 45,
+                                              "end": 47
+                                            }
+                                          }
+                                        ],
+                                        "distinct": false,
+                                        "arguments": [
+                                          {
+                                            "Variable": {
+                                              "name": {
+                                                "name": "source",
+                                                "span": {
+                                                  "start": 48,
+                                                  "end": 54
+                                                }
+                                              }
+                                            }
+                                          }
+                                        ],
+                                        "span": {
+                                          "start": 45,
+                                          "end": 55
+                                        }
+                                      }
+                                    },
+                                    "operators": [
+                                      [
+                                        "Eq",
+                                        {
+                                          "FunctionCall": {
+                                            "name": [
+                                              {
+                                                "name": "idFrom",
+                                                "span": {
+                                                  "start": 58,
+                                                  "end": 64
+                                                }
+                                              }
+                                            ],
+                                            "distinct": false,
+                                            "arguments": [
+                                              {
+                                                "Literal": {
+                                                  "String": {
+                                                    "value": "endpoint",
+                                                    "span": {
+                                                      "start": 65,
+                                                      "end": 75
+                                                    },
+                                                    "raw": "\"endpoint\""
+                                                  }
+                                                }
+                                              },
+                                              {
+                                                "BinaryOp": {
+                                                  "op": "Add",
+                                                  "lhs": {
+                                                    "BinaryOp": {
+                                                      "op": "Add",
+                                                      "lhs": {
+                                                        "PropertyLookup": {
+                                                          "base": {
+                                                            "Parameter": {
+                                                              "name": {
+                                                                "name": "that",
+                                                                "span": {
+                                                                  "start": 78,
+                                                                  "end": 82
+                                                                }
+                                                              },
+                                                              "span": {
+                                                                "start": 77,
+                                                                "end": 82
+                                                              }
+                                                            }
+                                                          },
+                                                          "property": {
+                                                            "name": {
+                                                              "name": "src_ip",
+                                                              "span": {
+                                                                "start": 83,
+                                                                "end": 89
+                                                              }
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "start": 77,
+                                                            "end": 89
+                                                          }
+                                                        }
+                                                      },
+                                                      "rhs": {
+                                                        "Literal": {
+                                                          "String": {
+                                                            "value": ":",
+                                                            "span": {
+                                                              "start": 92,
+                                                              "end": 95
+                                                            },
+                                                            "raw": "\":\""
+                                                          }
+                                                        }
+                                                      },
+                                                      "span": {
+                                                        "start": 77,
+                                                        "end": 95
+                                                      }
+                                                    }
+                                                  },
+                                                  "rhs": {
+                                                    "PropertyLookup": {
+                                                      "base": {
+                                                        "Parameter": {
+                                                          "name": {
+                                                            "name": "that",
+                                                            "span": {
+                                                              "start": 99,
+                                                              "end": 103
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "start": 98,
+                                                            "end": 103
+                                                          }
+                                                        }
+                                                      },
+                                                      "property": {
+                                                        "name": {
+                                                          "name": "src_port",
+                                                          "span": {
+                                                            "start": 104,
+                                                            "end": 112
+                                                          }
+                                                        }
+                                                      },
+                                                      "span": {
+                                                        "start": 98,
+                                                        "end": 112
+                                                      }
+                                                    }
+                                                  },
+                                                  "span": {
+                                                    "start": 77,
+                                                    "end": 112
+                                                  }
+                                                }
+                                              }
+                                            ],
+                                            "span": {
+                                              "start": 58,
+                                              "end": 113
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    ],
+                                    "span": {
+                                      "start": 45,
+                                      "end": 113
+                                    }
+                                  }
+                                },
+                                "rhs": {
+                                  "Comparison": {
+                                    "lhs": {
+                                      "FunctionCall": {
+                                        "name": [
+                                          {
+                                            "name": "id",
+                                            "span": {
+                                              "start": 120,
+                                              "end": 122
+                                            }
+                                          }
+                                        ],
+                                        "distinct": false,
+                                        "arguments": [
+                                          {
+                                            "Variable": {
+                                              "name": {
+                                                "name": "destination",
+                                                "span": {
+                                                  "start": 123,
+                                                  "end": 134
+                                                }
+                                              }
+                                            }
+                                          }
+                                        ],
+                                        "span": {
+                                          "start": 120,
+                                          "end": 135
+                                        }
+                                      }
+                                    },
+                                    "operators": [
+                                      [
+                                        "Eq",
+                                        {
+                                          "FunctionCall": {
+                                            "name": [
+                                              {
+                                                "name": "idFrom",
+                                                "span": {
+                                                  "start": 138,
+                                                  "end": 144
+                                                }
+                                              }
+                                            ],
+                                            "distinct": false,
+                                            "arguments": [
+                                              {
+                                                "Literal": {
+                                                  "String": {
+                                                    "value": "endpoint",
+                                                    "span": {
+                                                      "start": 145,
+                                                      "end": 155
+                                                    },
+                                                    "raw": "\"endpoint\""
+                                                  }
+                                                }
+                                              },
+                                              {
+                                                "BinaryOp": {
+                                                  "op": "Add",
+                                                  "lhs": {
+                                                    "BinaryOp": {
+                                                      "op": "Add",
+                                                      "lhs": {
+                                                        "PropertyLookup": {
+                                                          "base": {
+                                                            "Parameter": {
+                                                              "name": {
+                                                                "name": "that",
+                                                                "span": {
+                                                                  "start": 158,
+                                                                  "end": 162
+                                                                }
+                                                              },
+                                                              "span": {
+                                                                "start": 157,
+                                                                "end": 162
+                                                              }
+                                                            }
+                                                          },
+                                                          "property": {
+                                                            "name": {
+                                                              "name": "dst_ip",
+                                                              "span": {
+                                                                "start": 163,
+                                                                "end": 169
+                                                              }
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "start": 157,
+                                                            "end": 169
+                                                          }
+                                                        }
+                                                      },
+                                                      "rhs": {
+                                                        "Literal": {
+                                                          "String": {
+                                                            "value": ":",
+                                                            "span": {
+                                                              "start": 172,
+                                                              "end": 175
+                                                            },
+                                                            "raw": "\":\""
+                                                          }
+                                                        }
+                                                      },
+                                                      "span": {
+                                                        "start": 157,
+                                                        "end": 175
+                                                      }
+                                                    }
+                                                  },
+                                                  "rhs": {
+                                                    "PropertyLookup": {
+                                                      "base": {
+                                                        "Parameter": {
+                                                          "name": {
+                                                            "name": "that",
+                                                            "span": {
+                                                              "start": 179,
+                                                              "end": 183
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "start": 178,
+                                                            "end": 183
+                                                          }
+                                                        }
+                                                      },
+                                                      "property": {
+                                                        "name": {
+                                                          "name": "dst_port",
+                                                          "span": {
+                                                            "start": 184,
+                                                            "end": 192
+                                                          }
+                                                        }
+                                                      },
+                                                      "span": {
+                                                        "start": 178,
+                                                        "end": 192
+                                                      }
+                                                    }
+                                                  },
+                                                  "span": {
+                                                    "start": 157,
+                                                    "end": 192
+                                                  }
+                                                }
+                                              }
+                                            ],
+                                            "span": {
+                                              "start": 138,
+                                              "end": 193
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    ],
+                                    "span": {
+                                      "start": 120,
+                                      "end": 193
+                                    }
+                                  }
+                                },
+                                "span": {
+                                  "start": 45,
+                                  "end": 193
+                                }
+                              }
+                            },
+                            "rhs": {
+                              "Comparison": {
+                                "lhs": {
+                                  "FunctionCall": {
+                                    "name": [
+                                      {
+                                        "name": "id",
+                                        "span": {
+                                          "start": 200,
+                                          "end": 202
+                                        }
+                                      }
+                                    ],
+                                    "distinct": false,
+                                    "arguments": [
+                                      {
+                                        "Variable": {
+                                          "name": {
+                                            "name": "event",
+                                            "span": {
+                                              "start": 203,
+                                              "end": 208
+                                            }
+                                          }
+                                        }
+                                      }
+                                    ],
+                                    "span": {
+                                      "start": 200,
+                                      "end": 209
+                                    }
+                                  }
+                                },
+                                "operators": [
+                                  [
+                                    "Eq",
+                                    {
+                                      "FunctionCall": {
+                                        "name": [
+                                          {
+                                            "name": "idFrom",
+                                            "span": {
+                                              "start": 212,
+                                              "end": 218
+                                            }
+                                          }
+                                        ],
+                                        "distinct": false,
+                                        "arguments": [
+                                          {
+                                            "Literal": {
+                                              "String": {
+                                                "value": "network_event",
+                                                "span": {
+                                                  "start": 219,
+                                                  "end": 234
+                                                },
+                                                "raw": "\"network_event\""
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "Parameter": {
+                                              "name": {
+                                                "name": "that",
+                                                "span": {
+                                                  "start": 237,
+                                                  "end": 241
+                                                }
+                                              },
+                                              "span": {
+                                                "start": 236,
+                                                "end": 241
+                                              }
+                                            }
+                                          }
+                                        ],
+                                        "span": {
+                                          "start": 212,
+                                          "end": 242
+                                        }
+                                      }
+                                    }
+                                  ]
+                                ],
+                                "span": {
+                                  "start": 200,
+                                  "end": 242
+                                }
+                              }
+                            },
+                            "span": {
+                              "start": 45,
+                              "end": 242
+                            }
+                          }
+                        },
+                        "search": null,
+                        "span": {
+                          "start": 0,
+                          "end": 242
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Updating": {
+                      "Set": {
+                        "items": [
+                          {
+                            "Property": {
+                              "property": {
+                                "PropertyLookup": {
+                                  "base": {
+                                    "Variable": {
+                                      "name": {
+                                        "name": "source",
+                                        "span": {
+                                          "start": 247,
+                                          "end": 253
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "property": {
+                                    "name": {
+                                      "name": "address",
+                                      "span": {
+                                        "start": 254,
+                                        "end": 261
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "start": 247,
+                                    "end": 261
+                                  }
+                                }
+                              },
+                              "value": {
+                                "BinaryOp": {
+                                  "op": "Add",
+                                  "lhs": {
+                                    "BinaryOp": {
+                                      "op": "Add",
+                                      "lhs": {
+                                        "PropertyLookup": {
+                                          "base": {
+                                            "Parameter": {
+                                              "name": {
+                                                "name": "that",
+                                                "span": {
+                                                  "start": 265,
+                                                  "end": 269
+                                                }
+                                              },
+                                              "span": {
+                                                "start": 264,
+                                                "end": 269
+                                              }
+                                            }
+                                          },
+                                          "property": {
+                                            "name": {
+                                              "name": "src_ip",
+                                              "span": {
+                                                "start": 270,
+                                                "end": 276
+                                              }
+                                            }
+                                          },
+                                          "span": {
+                                            "start": 264,
+                                            "end": 276
+                                          }
+                                        }
+                                      },
+                                      "rhs": {
+                                        "Literal": {
+                                          "String": {
+                                            "value": ":",
+                                            "span": {
+                                              "start": 279,
+                                              "end": 282
+                                            },
+                                            "raw": "\":\""
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "start": 264,
+                                        "end": 282
+                                      }
+                                    }
+                                  },
+                                  "rhs": {
+                                    "PropertyLookup": {
+                                      "base": {
+                                        "Parameter": {
+                                          "name": {
+                                            "name": "that",
+                                            "span": {
+                                              "start": 286,
+                                              "end": 290
+                                            }
+                                          },
+                                          "span": {
+                                            "start": 285,
+                                            "end": 290
+                                          }
+                                        }
+                                      },
+                                      "property": {
+                                        "name": {
+                                          "name": "src_port",
+                                          "span": {
+                                            "start": 291,
+                                            "end": 299
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "start": 285,
+                                        "end": 299
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "start": 264,
+                                    "end": 299
+                                  }
+                                }
+                              },
+                              "operator": "Assign"
+                            }
+                          },
+                          {
+                            "Labels": {
+                              "variable": {
+                                "name": {
+                                  "name": "source",
+                                  "span": {
+                                    "start": 301,
+                                    "end": 307
+                                  }
+                                }
+                              },
+                              "labels": [
+                                {
+                                  "Static": {
+                                    "name": "Endpoint",
+                                    "span": {
+                                      "start": 308,
+                                      "end": 316
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "Property": {
+                              "property": {
+                                "PropertyLookup": {
+                                  "base": {
+                                    "Variable": {
+                                      "name": {
+                                        "name": "destination",
+                                        "span": {
+                                          "start": 322,
+                                          "end": 333
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "property": {
+                                    "name": {
+                                      "name": "address",
+                                      "span": {
+                                        "start": 334,
+                                        "end": 341
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "start": 322,
+                                    "end": 341
+                                  }
+                                }
+                              },
+                              "value": {
+                                "BinaryOp": {
+                                  "op": "Add",
+                                  "lhs": {
+                                    "BinaryOp": {
+                                      "op": "Add",
+                                      "lhs": {
+                                        "PropertyLookup": {
+                                          "base": {
+                                            "Parameter": {
+                                              "name": {
+                                                "name": "that",
+                                                "span": {
+                                                  "start": 345,
+                                                  "end": 349
+                                                }
+                                              },
+                                              "span": {
+                                                "start": 344,
+                                                "end": 349
+                                              }
+                                            }
+                                          },
+                                          "property": {
+                                            "name": {
+                                              "name": "dst_ip",
+                                              "span": {
+                                                "start": 350,
+                                                "end": 356
+                                              }
+                                            }
+                                          },
+                                          "span": {
+                                            "start": 344,
+                                            "end": 356
+                                          }
+                                        }
+                                      },
+                                      "rhs": {
+                                        "Literal": {
+                                          "String": {
+                                            "value": ":",
+                                            "span": {
+                                              "start": 359,
+                                              "end": 362
+                                            },
+                                            "raw": "\":\""
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "start": 344,
+                                        "end": 362
+                                      }
+                                    }
+                                  },
+                                  "rhs": {
+                                    "PropertyLookup": {
+                                      "base": {
+                                        "Parameter": {
+                                          "name": {
+                                            "name": "that",
+                                            "span": {
+                                              "start": 366,
+                                              "end": 370
+                                            }
+                                          },
+                                          "span": {
+                                            "start": 365,
+                                            "end": 370
+                                          }
+                                        }
+                                      },
+                                      "property": {
+                                        "name": {
+                                          "name": "dst_port",
+                                          "span": {
+                                            "start": 371,
+                                            "end": 379
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "start": 365,
+                                        "end": 379
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "start": 344,
+                                    "end": 379
+                                  }
+                                }
+                              },
+                              "operator": "Assign"
+                            }
+                          },
+                          {
+                            "Labels": {
+                              "variable": {
+                                "name": {
+                                  "name": "destination",
+                                  "span": {
+                                    "start": 381,
+                                    "end": 392
+                                  }
+                                }
+                              },
+                              "labels": [
+                                {
+                                  "Static": {
+                                    "name": "Endpoint",
+                                    "span": {
+                                      "start": 393,
+                                      "end": 401
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "Property": {
+                              "property": {
+                                "PropertyLookup": {
+                                  "base": {
+                                    "Variable": {
+                                      "name": {
+                                        "name": "event",
+                                        "span": {
+                                          "start": 407,
+                                          "end": 412
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "property": {
+                                    "name": {
+                                      "name": "proto",
+                                      "span": {
+                                        "start": 413,
+                                        "end": 418
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "start": 407,
+                                    "end": 418
+                                  }
+                                }
+                              },
+                              "value": {
+                                "PropertyLookup": {
+                                  "base": {
+                                    "Parameter": {
+                                      "name": {
+                                        "name": "that",
+                                        "span": {
+                                          "start": 422,
+                                          "end": 426
+                                        }
+                                      },
+                                      "span": {
+                                        "start": 421,
+                                        "end": 426
+                                      }
+                                    }
+                                  },
+                                  "property": {
+                                    "name": {
+                                      "name": "proto",
+                                      "span": {
+                                        "start": 427,
+                                        "end": 432
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "start": 421,
+                                    "end": 432
+                                  }
+                                }
+                              },
+                              "operator": "Assign"
+                            }
+                          },
+                          {
+                            "Property": {
+                              "property": {
+                                "PropertyLookup": {
+                                  "base": {
+                                    "Variable": {
+                                      "name": {
+                                        "name": "event",
+                                        "span": {
+                                          "start": 434,
+                                          "end": 439
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "property": {
+                                    "name": {
+                                      "name": "time",
+                                      "span": {
+                                        "start": 440,
+                                        "end": 444
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "start": 434,
+                                    "end": 444
+                                  }
+                                }
+                              },
+                              "value": {
+                                "PropertyLookup": {
+                                  "base": {
+                                    "Parameter": {
+                                      "name": {
+                                        "name": "that",
+                                        "span": {
+                                          "start": 448,
+                                          "end": 452
+                                        }
+                                      },
+                                      "span": {
+                                        "start": 447,
+                                        "end": 452
+                                      }
+                                    }
+                                  },
+                                  "property": {
+                                    "name": {
+                                      "name": "time",
+                                      "span": {
+                                        "start": 453,
+                                        "end": 457
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "start": 447,
+                                    "end": 457
+                                  }
+                                }
+                              },
+                              "operator": "Assign"
+                            }
+                          },
+                          {
+                            "Property": {
+                              "property": {
+                                "PropertyLookup": {
+                                  "base": {
+                                    "Variable": {
+                                      "name": {
+                                        "name": "event",
+                                        "span": {
+                                          "start": 459,
+                                          "end": 464
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "property": {
+                                    "name": {
+                                      "name": "detail",
+                                      "span": {
+                                        "start": 465,
+                                        "end": 471
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "start": 459,
+                                    "end": 471
+                                  }
+                                }
+                              },
+                              "value": {
+                                "PropertyLookup": {
+                                  "base": {
+                                    "Parameter": {
+                                      "name": {
+                                        "name": "that",
+                                        "span": {
+                                          "start": 475,
+                                          "end": 479
+                                        }
+                                      },
+                                      "span": {
+                                        "start": 474,
+                                        "end": 479
+                                      }
+                                    }
+                                  },
+                                  "property": {
+                                    "name": {
+                                      "name": "detail",
+                                      "span": {
+                                        "start": 480,
+                                        "end": 486
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "start": 474,
+                                    "end": 486
+                                  }
+                                }
+                              },
+                              "operator": "Assign"
+                            }
+                          },
+                          {
+                            "Labels": {
+                              "variable": {
+                                "name": {
+                                  "name": "event",
+                                  "span": {
+                                    "start": 492,
+                                    "end": 497
+                                  }
+                                }
+                              },
+                              "labels": [
+                                {
+                                  "Static": {
+                                    "name": "NetworkTraffic",
+                                    "span": {
+                                      "start": 498,
+                                      "end": 512
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ],
+                        "span": {
+                          "start": 243,
+                          "end": 512
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Updating": {
+                      "Create": {
+                        "insert": false,
+                        "pattern": {
+                          "parts": [
+                            {
+                              "variable": null,
+                              "selector": null,
+                              "anonymous": {
+                                "element": {
+                                  "Path": {
+                                    "start": {
+                                      "variable": {
+                                        "name": {
+                                          "name": "source",
+                                          "span": {
+                                            "start": 521,
+                                            "end": 527
+                                          }
+                                        }
+                                      },
+                                      "labels": [],
+                                      "properties": null,
+                                      "where_clause": null,
+                                      "span": {
+                                        "start": 520,
+                                        "end": 528
+                                      }
+                                    },
+                                    "chains": [
+                                      {
+                                        "relationship": {
+                                          "direction": "Right",
+                                          "detail": {
+                                            "variable": null,
+                                            "types": {
+                                              "Static": {
+                                                "name": "NET_TRAFFIC",
+                                                "span": {
+                                                  "start": 531,
+                                                  "end": 542
+                                                }
+                                              }
+                                            },
+                                            "range": null,
+                                            "properties": null,
+                                            "where_clause": null,
+                                            "span": {
+                                              "start": 529,
+                                              "end": 543
+                                            }
+                                          },
+                                          "quantifier": null,
+                                          "span": {
+                                            "start": 528,
+                                            "end": 545
+                                          }
+                                        },
+                                        "node": {
+                                          "variable": {
+                                            "name": {
+                                              "name": "event",
+                                              "span": {
+                                                "start": 546,
+                                                "end": 551
+                                              }
+                                            }
+                                          },
+                                          "labels": [],
+                                          "properties": null,
+                                          "where_clause": null,
+                                          "span": {
+                                            "start": 545,
+                                            "end": 552
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "relationship": {
+                                          "direction": "Right",
+                                          "detail": {
+                                            "variable": null,
+                                            "types": {
+                                              "Static": {
+                                                "name": "NET_TRAFFIC",
+                                                "span": {
+                                                  "start": 555,
+                                                  "end": 566
+                                                }
+                                              }
+                                            },
+                                            "range": null,
+                                            "properties": null,
+                                            "where_clause": null,
+                                            "span": {
+                                              "start": 553,
+                                              "end": 567
+                                            }
+                                          },
+                                          "quantifier": null,
+                                          "span": {
+                                            "start": 552,
+                                            "end": 569
+                                          }
+                                        },
+                                        "node": {
+                                          "variable": {
+                                            "name": {
+                                              "name": "destination",
+                                              "span": {
+                                                "start": 570,
+                                                "end": 581
+                                              }
+                                            }
+                                          },
+                                          "labels": [],
+                                          "properties": null,
+                                          "where_clause": null,
+                                          "span": {
+                                            "start": 569,
+                                            "end": 582
+                                          }
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              "span": {
+                                "start": 520,
+                                "end": 582
+                              }
+                            }
+                          ],
+                          "span": {
+                            "start": 520,
+                            "end": 582
+                          }
+                        },
+                        "span": {
+                          "start": 513,
+                          "end": 582
+                        }
+                      }
+                    }
+                  }
+                ],
+                "body": "None"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "span": {
+      "start": 0,
+      "end": 582
+    }
+  }
+}

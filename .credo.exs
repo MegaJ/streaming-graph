@@ -7,6 +7,7 @@
         {Credo.Check.Design.AliasUsage, false},
         {Credo.Check.Design.TagTODO, false},
         {Credo.Check.Refactor.FunctionArity, max_arity: 3},
+        {Credo.Check.Readability.ImplTrue, []},
         {ExSlop.Check.Readability.NarratorDoc, false},
         {Jump.CredoChecks.AssertReceiveTimeout, min_assert_receive_timeout: 1_000},
         {Jump.CredoChecks.AvoidFunctionLevelElse, []},
@@ -22,7 +23,10 @@
         {Jump.CredoChecks.TooManyAssertions, [max_assertions: 20]},
         {Jump.CredoChecks.TopLevelAliasImportRequire, []},
         # Tooling tests intentionally inspect config files, not application code.
-        {Jump.CredoChecks.VacuousTest, files: %{excluded: ["test/hooks/lefthook_test.exs"]}},
+        {Jump.CredoChecks.VacuousTest,
+         files: %{
+           excluded: ["test/hooks/lefthook_test.exs", "test/scripts/observability_test.exs"]
+         }},
         {Jump.CredoChecks.WeakAssertion, []}
       ]
     }

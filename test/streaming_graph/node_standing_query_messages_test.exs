@@ -16,10 +16,12 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
   setup do
     StandingQueryRegistry.clear()
     StandingQueryManager.clear()
+    assert :ok = Testing.clear_live_nodes()
 
     on_exit(fn ->
       StandingQueryRegistry.clear()
       StandingQueryManager.clear()
+      assert :ok = Testing.clear_live_nodes()
     end)
 
     :ok

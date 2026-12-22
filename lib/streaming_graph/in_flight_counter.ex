@@ -34,25 +34,42 @@ defmodule StreamingGraph.InFlightCounter do
   @spec decrement() :: :ok
   def decrement, do: GenServer.call(__MODULE__, :decrement)
 
-  @impl true
+  @doc """
+  Sets the in-flight count to zero.
+
+  Test-support only: suites that terminate live node processes discard those
+  nodes' unprocessed casts, which would otherwise leave the count stuck above
+  zero and break later quiescence waits. Never call this while real protocol
+  work is still in flight.
+  """
+  @spec reset() :: :ok
+  def reset, do: GenServer.call(__MODULE__, :reset)
+
+  @impl GenServer
   def init(:ok) do
     {:ok, :counters.new(1, [:write_concurrency])}
   end
 
-  @impl true
+  @impl GenServer
   def handle_call(:read, _from, counter_ref) do
     {:reply, :counters.get(counter_ref, @counter_index), counter_ref}
   end
 
-  @impl true
+  @impl GenServer
   def handle_call(:increment, _from, counter_ref) do
     :counters.add(counter_ref, @counter_index, 1)
     {:reply, :ok, counter_ref}
   end
 
-  @impl true
+  @impl GenServer
   def handle_call(:decrement, _from, counter_ref) do
     :counters.sub(counter_ref, @counter_index, 1)
+    {:reply, :ok, counter_ref}
+  end
+
+  @impl GenServer
+  def handle_call(:reset, _from, counter_ref) do
+    :counters.put(counter_ref, @counter_index, 0)
     {:reply, :ok, counter_ref}
   end
 end

@@ -27,10 +27,12 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
   setup do
     Registry.clear()
     Manager.clear()
+    assert :ok = Testing.clear_live_nodes()
 
     on_exit(fn ->
       Registry.clear()
       Manager.clear()
+      assert :ok = Testing.clear_live_nodes()
     end)
 
     :ok
@@ -78,8 +80,10 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
       # `on_exit` is final crash-safety cleanup for the test process.
       # These in-loop clears prevent stale standing-query registrations and
       # manager bookkeeping from accumulating across many generated cases in one
-      # `check all`. Node processes may still accumulate for the life of the test
-      # process; full node teardown/isolation remains a follow-up.
+      # `check all`. Node processes still accumulate within one property run and
+      # foreign matches from earlier cases are filtered out below by the
+      # intersection with this case's graph; suite-level teardown happens in
+      # setup/on_exit via `Testing.clear_live_nodes/0`.
       Registry.clear()
       Manager.clear()
     end
