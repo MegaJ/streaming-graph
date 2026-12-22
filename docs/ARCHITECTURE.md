@@ -32,7 +32,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 ### 1.3 Toolchain
 
 - Elixir >= 1.20.5, OTP >= 29.
-- Dependencies: `jason` (JSON), `stream_data` (property tests, test only), plus the existing Elixir Vibe quality stack (`mix ci`; Dialyzer excluded). A Rust toolchain is needed to build the preferred parser Port (section 10, M5a); do not add new parser dependencies before that spike.
+- Dependencies: `jason` (JSON), `stream_data` (property tests, test only), plus the existing Elixir Vibe quality stack (`mix ci`; Dialyzer excluded). A Rust toolchain is needed to build the parser Port (section 10).
 - No persistence in the MVP. Everything is in memory.
 
 ---
@@ -458,12 +458,7 @@ Goal: be compatible with the dialect Quine documents (openCypher v9 plus its doc
 
 Checked against Quine's public Cypher pages (differences, enhancements, functions, procedures) and release notes: every Quine extension is a function, a procedure, a data-type or storage difference (maps and lists as property values), or a semantic rule. We found **no new grammar**. The one syntax-adjacent item is access to duration units (`duration.unit` and `duration["unit"]`), which uses ordinary property and subscript syntax. Bare relationship patterns used as booleans are, as far as we know, already part of openCypher's expression grammar; Quine's pages describe them as semantic support.
 
-So we prefer an **existing parser** to produce the AST, and we write only the lowering from its output into our own AST structs. Keep `Cypher.Parser` a behaviour so implementations are swappable. Decision: use **`decypher`** (github.com/sunsided/decypher): a Rust parser with a typed AST, source spans for errors, optional `serde` support, and an explicit "unsupported production" error instead of a panic. It is triple-licensed (EUPL-1.2, MIT, Apache-2.0); we use it under MIT. It is young and its AST is documented as unstable, so pin an exact version and keep golden-file tests. Run it as a Port that prints the AST as JSON. Fallbacks, only if the M5a spike fails: `open_cypher` or `libcypher-parser` (C, Apache-2.0, beta). Avoid NIFs for parsing: a crash would take down the VM. Parsing is cheap and happens once per query, so Port overhead does not matter.
-
-> **Decision to revisit:** M5a commits to the external `decypher` parser via a
-> Port. Do not add new parser dependencies until the spike is resolved. If a
-> pure-Elixir parser is preferred from the start, revisit this decision before
-> M5b.
+So we prefer an **existing parser** to produce the AST, and we write only the lowering from its output into our own AST structs. Keep `Cypher.Parser` a behaviour so implementations are swappable. Decision (M5a spike, landed): use **`decypher`** (github.com/sunsided/decypher): a Rust parser with a typed AST, source spans for errors, optional `serde` support, and an explicit "unsupported production" error instead of a panic. It is triple-licensed (EUPL-1.2, MIT, Apache-2.0); we use it under MIT. It is young and its AST is documented as unstable, so pin an exact version and keep golden-file tests. Run it as a Port that prints the AST as JSON. If `decypher` ever becomes unworkable, fallback candidates: `open_cypher` or `libcypher-parser` (C, Apache-2.0, beta). Avoid NIFs for parsing: a crash would take down the VM. Parsing is cheap and happens once per query, so Port overhead does not matter.
 
 ### 10.1 Pipeline
 
@@ -620,7 +615,7 @@ lib/streaming_graph/standing_query/compiler.ex
 lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, build_notification_messages/3
 lib/streaming_graph/standing_query/manager.ex
 lib/streaming_graph/standing_query/registry.ex
-lib/streaming_graph/cypher/parser.ex           Cypher.Parser behaviour; implementation chosen in M5a (decypher Port)
+lib/streaming_graph/cypher/parser.ex           Cypher.Parser behaviour; decypher Port implementation
 lib/streaming_graph/cypher/ast.ex
 lib/streaming_graph/cypher/planner.ex          AST -> IR
 lib/streaming_graph/cypher/functions.ex        idFrom, id, strId, text.urlencode, ...
