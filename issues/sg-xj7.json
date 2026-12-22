@@ -2,13 +2,14 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-22T07:32:08Z",
   "created": "2026-12-22T07:13:40Z",
   "description": "Removes the prom_ex, plug, and plug_cowboy deps and all PromEx wiring: lib/streaming_graph/prom_ex.ex, application supervisor child, config, tests. Reworks scripts/observability so the Docker stack no longer scrapes the dead BEAM /metrics endpoint (drops PROMEX_PORT plumbing; keeps Grafana/Loki/Tempo). Updates docs/OBSERVABILITY.md, AGENTS.md, SOURCES.md. Refs https://github.com/MegaJ/streaming-graph#88",
   "id": "sg-xj7",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Remove PromEx, plug, and plug_cowboy",
   "type": "task",
-  "updated_at": "2026-12-22T07:13:40Z"
+  "updated_at": "2026-12-22T07:32:08Z"
 }
