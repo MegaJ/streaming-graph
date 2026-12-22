@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T06:10:43Z",
+  "description": "`mix test` fails in any fresh checkout or worktree (reproduced on main and in a new worktree on 2026-12-21):\n\n    StreamingGraph.Application.start returned an error: shutdown: failed to start child: StreamingGraph.Cypher.Parser.DecypherPort\n    %Cypher.Error{kind: :port, message: \"failed to open cypher_ast_port\", details: %{reason: \"Erlang error: :enoent\"}}\n\nCause: `test/test_helper.exs` builds the port with cargo when the binary is missing, but `Mix.Tasks.Test` starts the application before it requires `test_helper.exs` (lib/mix/lib/mix/tasks/test.ex: `app.start` runs first, the helper is required later). The application therefore fails before the helper gets a chance to build. CI only works because it runs `cargo build` as a separate step. Related: GitHub #79 (per-worktree rebuilds).\n\nFix (pick the smallest): build the port before `app.start`, for example a mix alias that runs a small build task before `test`, or a `mise` task documented in README/AGENTS.md. Keep the helper's build as a fallback.\n\nWorkaround until fixed: run `cargo build --manifest-path tools/cypher_ast_port/Cargo.toml` once per worktree before `mix test` or `git push` (the pre-push hook runs `mix test`).\n\nAcceptance: a fresh worktree passes `mix test` and `git push` without a manual cargo step; `mix ci` green.",
+  "id": "sg-62c",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Build cypher_ast_port before the app starts so mix test works in a fresh worktree",
+  "type": "bug",
+  "updated_at": "2026-12-22T06:10:43Z"
+}
