@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T08:20:47Z",
+  "description": "Node processes live in the shared NodeRegistry for the whole suite and are never torn down. Manager.register broadcasts the new query to every live node and re-evaluates it; dedup state is keyed by SubpatternReference (includes standing_query_id), so a stale node that satisfies a newly registered query's shape emits a foreign match into the registering suite. This flaked CI on PRs #90/#91 (synthetic_apt_acceptance_test:25 received an unexpected second match) and reproduced locally in incremental_delivery_test's self-loop test with a foreign root id. Fix: add StreamingGraph.Testing.clear_live_nodes/0 (terminate all live node children, reset InFlightCounter) and call it in setup/on_exit of every suite that starts node processes or registers standing queries. Refs MegaJ/streaming-graph#88 investigation.",
+  "id": "sg-qwm",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Isolate standing-query suites from stale node processes",
+  "type": "task",
+  "updated_at": "2026-12-22T08:20:47Z"
+}
