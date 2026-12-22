@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T06:03:46Z",
+  "description": "Opt-in acceptance against the published sample data. Spec: docs/ARCHITECTURE.md sections 1.1 and 14.3. Deferrable: M6 is done without it.\n\nScope\n- lib/mix/tasks/streaming_graph.fetch_sample_data.ex: download the endpoint and network JSON files linked from the public APT detection recipe page into the git-ignored `tmp/sample_data/` directory. Record the page URL in SOURCES.md. Never read or fetch anything from github.com/thatdot/quine.\n- test/test_helper.exs: exclude `:external_data` by default.\n- An `@tag :external_data` test that runs the section 2.3 assertion against the fetched files when they exist and is skipped otherwise.\n\nAcceptance: the default suite is unchanged and green; `mix streaming_graph.fetch_sample_data` followed by `mix test --include external_data` passes locally with network access.",
+  "id": "sg-zhn.12",
+  "labels": [],
+  "parent": "sg-zhn",
+  "priority": 2,
+  "status": "open",
+  "title": "M6.12: Fetch published sample data and add the external-data acceptance test",
+  "type": "task",
+  "updated_at": "2026-12-22T06:03:46Z"
+}
