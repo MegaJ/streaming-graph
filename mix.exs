@@ -84,13 +84,12 @@ defmodule StreamingGraph.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      # Elixir Vibe quality stack (VibeKit minus Dialyzer, per project convention).
+      # Elixir Vibe quality stack (Dialyzer excluded, per project convention).
       {:ex_slop, "~> 0.4", only: [:dev, :test], runtime: false},
       {:reach, "~> 2.0", only: [:dev, :test], runtime: false},
       {:ex_dna, "~> 1.0", only: [:dev, :test], runtime: false},
       {:credo, "~> 1.0", only: [:dev, :test], runtime: false},
       {:jump_credo_checks, "~> 0.7", only: [:dev, :test], runtime: false},
-      {:vibe_kit, "~> 0.1", only: [:dev, :test], runtime: false},
       {:igniter, "~> 0.9", only: [:dev, :test], runtime: false},
       {:usage_rules, "~> 1.1", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.14", only: [:dev, :test], runtime: false},
