@@ -4,7 +4,9 @@
     "sg-zhn.3",
     "sg-zhn.4"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-zhn.6"
+  ],
   "created": "2026-12-22T06:03:46Z",
   "description": "Define the one-shot plan IR and lower read-only queries into it. Spec: docs/ARCHITECTURE.md sections 9.1 to 9.4 (plan IR, anchoring, operators, semantics) and 10.5 (lowering rules 1 to 6 and 9).\n\nScope\n- lib/streaming_graph/one_shot/plan.ex: `StreamingGraph.OneShot.Plan` (`steps`, `columns`) with the step types from section 9.3.\n- lib/streaming_graph/cypher/normalizer/one_shot.ex: `Normalizer.OneShot` behaviour with `normalize_one_shot_query(parsed, options) :: {:ok, Plan.t()} | {:error, Error.t()}`.\n- lib/streaming_graph/cypher/normalizer/decypher/one_shot.ex: implementation for single-part queries made of `MATCH`, `WHERE`, `RETURN [DISTINCT]`: anchors from `id(v) = expr` conjuncts, the expand order (each pattern edge becomes exactly one `expand` step), `:scan` for unreachable variables, filter placement, labels in `MATCH` as `has_label` filters, projections and column names.\n- lib/streaming_graph/cypher.ex: `parse_and_lower_one_shot_query/2`, mirroring `parse_and_lower_standing_query/2`.\n- `SET`, `CREATE`, and `WITH` return `kind: :unsupported` in this slice; M6.6 adds them.\n\nAcceptance\n- One test per lowering rule: anchored variables, scan for unanchored and unreachable variables, expand order on the enrichment query pattern, cycle check when both endpoints are bound, filter placement, label filter, `DISTINCT` projection and column naming.\n- The tier-0 standing query text (section 10.2) lowers to a scan-only read plan returning `id(file)` rows.\n- Every unsupported clause returns `{:error, %Error{kind: :unsupported}}` with a message naming the construct.\n- `mix ci` green.",
   "id": "sg-zhn.5",
