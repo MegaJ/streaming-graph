@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T06:03:06Z",
+  "description": "M6 milestone (docs/ARCHITECTURE.md section 15): one-shot executor and ingest. Done when the MVP acceptance in section 2.3 passes end to end from Cypher text in the default suite: ingest synthetic endpoint and network NDJSON records with the two ingest queries, register the exfiltration standing query with an enrichment output, observe exactly one match for the planted file, and see the NEXT edges plus a URL-shaped string.\n\nDesign lives in docs/ARCHITECTURE.md: section 7 (values), 9 (one-shot plans and executor), 10.1/10.5/10.6 (pipeline, lowering rules, expression IR), 11 (ingest and outputs), 12 (public API). M6.1 lands that spec; every other slice is one small PR, RED -\u003e GREEN -\u003e REFACTOR, `mix ci` green, and rejects unsupported constructs with `kind: :unsupported` instead of dropping them.\n\nSlices (one ticket, one worktree, one PR each):\n- M6.1 spec (docs only)\n- M6.2 expression IR + lowering\n- M6.3 values, functions, expression evaluator\n- M6.4 shared pattern lowering (refactor out of the standing-query normalizer)\n- M6.5 plan IR + read-only lowering (MATCH/WHERE/RETURN)\n- M6.6 write clauses + multi-part lowering (SET/CREATE/WITH)\n- M6.7 executor read path + run_query/3\n- M6.8 executor write path (SET/CREATE steps, NodeRouter.apply_edge/3)\n- M6.9 ingest_ndjson_file/3\n- M6.10 standing-query outputs with enrichment + register_standing_query/1\n- M6.11 synthetic NDJSON records + section 2.3 acceptance test\n- M6.12 fetch_sample_data + external-data acceptance (deferrable)\n\nM6.2 and M6.4 are independent and can run in parallel; M6.6 and M6.7 likewise.\n\n```mermaid\ngraph LR\n  s[\"M6.1 spec\"] --\u003e e[\"M6.2 expression IR\"]\n  s --\u003e p[\"M6.4 pattern lowering\"]\n  e --\u003e v[\"M6.3 values + evaluator\"]\n  v --\u003e r[\"M6.5 plan IR + read lowering\"]\n  p --\u003e r\n  r --\u003e w[\"M6.6 write + multipart lowering\"]\n  r --\u003e x[\"M6.7 executor read path\"]\n  w --\u003e y[\"M6.8 executor write path\"]\n  x --\u003e y\n  y --\u003e i[\"M6.9 ingest\"]\n  i --\u003e o[\"M6.10 outputs + enrichment\"]\n  o --\u003e a[\"M6.11 acceptance from Cypher\"]\n  a --\u003e f[\"M6.12 sample data (deferrable)\"]\n```",
+  "id": "sg-zhn",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "M6: one-shot executor and ingest",
+  "type": "epic",
+  "updated_at": "2026-12-22T06:03:06Z"
+}
