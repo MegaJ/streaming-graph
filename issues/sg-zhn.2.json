@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T06:03:46Z",
+  "description": "Add our own expression IR and lower decypher expression nodes into it. Spec: docs/ARCHITECTURE.md sections 10.1 and 10.6 (expression IR); constructs listed in 10.2.\n\nScope\n- lib/streaming_graph/cypher/expression.ex: structs `Literal`, `Parameter`, `Variable`, `Property`, `Function`, `Binary` (operators `:add`, `:and`, `:or`, `:xor`, `:eq`, `:neq`, `:lt`, `:lte`, `:gt`, `:gte`), `Not`, `IsNull`; typespecs on every public function.\n- lib/streaming_graph/cypher/normalizer/decypher/expression.ex: `lower/1` maps one decypher expression node to `{:ok, Expression.t()} | {:error, %StreamingGraph.Cypher.Error{kind: :unsupported}}`. Anything outside tier 0 (list and map literals, comprehensions, CASE, IN, `=~`, STARTS WITH and friends, other arithmetic, aggregation, chained comparisons, pattern expressions) is `:unsupported`; never drop a construct silently.\n- Golden AST fixtures in test/fixtures/cypher_ast_port for constructs that have none yet: `IS NULL` / `IS NOT NULL`, number and boolean literals, `\u003c`, `OR` / `NOT`, a bare `$parameter`. Follow test/streaming_graph/cypher/decypher_port_spike_test.exs for how fixtures are produced.\n\nAcceptance\n- One test per tier-0 expression construct asserting the lowered struct; one per rejected construct asserting `kind: :unsupported`.\n- The WHERE and WITH expressions of both ingest queries and of the enrichment query lower successfully.\n- `mix ci` green.",
+  "id": "sg-zhn.2",
+  "labels": [],
+  "parent": "sg-zhn",
+  "priority": 2,
+  "status": "open",
+  "title": "M6.2: Expression IR and decypher expression lowering",
+  "type": "task",
+  "updated_at": "2026-12-22T06:03:46Z"
+}
