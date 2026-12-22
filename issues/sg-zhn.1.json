@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T06:03:46Z",
+  "description": "Docs only. Update docs/ARCHITECTURE.md so it is the implementable spec for the rest of M6: values (section 7), one-shot plan IR and executor (9), pipeline, lowering rules, and expression IR (10.1, 10.5, 10.6), ingest and outputs (11), public API (12), module layout (13), tests (14), M6 sub-milestones (15), open questions (16).\n\nDecisions being recorded: no hand-written Cypher AST (small lowering modules read the decypher AST and emit our IR structs; anything unrepresentable is `kind: :unsupported`, never dropped); rows-and-steps `OneShot.Plan`; per-query snapshot cache for read semantics; `NodeRouter.apply_edge/3` so writes are synchronous; ingest summary shape; enrichment and delivery run in tasks under `StreamingGraph.TaskSupervisor`, never in the manager process; value semantics for `+`, comparisons, and time fields.\n\nAcceptance: document merged; every later M6 ticket can cite a section without needing further design decisions.",
+  "id": "sg-zhn.1",
+  "labels": [],
+  "parent": "sg-zhn",
+  "priority": 2,
+  "status": "open",
+  "title": "M6.1: Architecture spec for one-shot queries, ingest, and outputs",
+  "type": "task",
+  "updated_at": "2026-12-22T06:03:46Z"
+}
