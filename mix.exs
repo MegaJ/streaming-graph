@@ -99,12 +99,7 @@ defmodule StreamingGraph.MixProject do
       {:telemetry, "~> 1.0"},
       {:jason, "~> 1.4"},
       {:stream_data, "~> 1.0", only: :test},
-      {:excoveralls, "~> 0.18", only: :test},
-      # Observability. PromEx.Plug needs Plug in the host project even though
-      # this MVP exposes metrics via PromEx's standalone HTTP server.
-      {:plug, "~> 1.20"},
-      {:plug_cowboy, "~> 2.7"},
-      {:prom_ex, "~> 1.12"}
+      {:excoveralls, "~> 0.18", only: :test}
     ]
   end
 

@@ -12,7 +12,6 @@ Every public source used for a design decision is recorded here.
 | openCypher project — language spec, grammar, TCK (Apache-2.0) | Parser/planner conformance; license notices live beside any copied material |
 | `jason`, `stream_data` documentation | Toolchain choices (architecture section 1.3) |
 | https://hex.pm/packages/jump_credo_checks | Opinionated Credo checks in `.credo.exs` |
-| https://hexdocs.pm/prom_ex/1.12.0/ | Standalone PromEx metrics server configuration |
 | https://lefthook.dev/ | Pre-push hook manager configuration |
 
 ## Deliberately not adopted yet
