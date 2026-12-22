@@ -20,6 +20,6 @@ defmodule StreamingGraph.NodeSupervisor do
     DynamicSupervisor.start_child(__MODULE__, Node.child_spec(node_id))
   end
 
-  @impl true
+  @impl DynamicSupervisor
   def init(:ok), do: DynamicSupervisor.init(strategy: :one_for_one)
 end
