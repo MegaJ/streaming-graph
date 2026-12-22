@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "sg-zhn.3"
+    "sg-zhn.3",
+    "sg-zhn.4"
   ],
   "blocks": [],
   "created": "2026-12-22T06:03:46Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "M6.5: One-shot plan IR and read-only lowering",
   "type": "task",
-  "updated_at": "2026-12-22T06:03:56Z"
+  "updated_at": "2026-12-22T06:03:57Z"
 }
