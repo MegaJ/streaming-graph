@@ -8,7 +8,7 @@ defmodule StreamingGraph.ApplicationTest do
   alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeSupervisor
 
-  test "PromEx starts first, followed by graph services and standing-query services" do
+  test "graph services start, followed by standing-query services" do
     children = Supervisor.which_children(StreamingGraph.Supervisor)
     child_names = Enum.map(children, &elem(&1, 0))
 
@@ -19,8 +19,7 @@ defmodule StreamingGraph.ApplicationTest do
              StreamingGraph.StandingQuery.Registry,
              InFlightCounter,
              NodeSupervisor,
-             NodeRegistry,
-             StreamingGraph.PromEx
+             NodeRegistry
            ]
 
     assert {:error, {:already_started, supervisor_pid}} = Application.start(:normal, [])
