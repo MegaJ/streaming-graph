@@ -23,7 +23,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 ### 1.2 Naming and style
 
 - **Spell out every name.** No abbreviations in variable, function, module, or message names. Write `standing_query`, `subpattern`, `neighbor_id`, `node_state`, never `sq`, `sub`, `nbr`, `ns`.
-- Every private function (`defp`) starts with a `#` comment that explains what it does and why, in the style of John Ousterhout's deep-module comments. `@doc` is not used on private functions, so the comment must carry the explanation.
+- Every function has a function comment. Public functions use `@doc` (examples are optional but helpful when they clarify behavior). Private functions (`defp`) start with a `#` comment that explains what it does and why, in the style of John Ousterhout's deep-module comments; `@doc` is not used on private functions, so the comment must carry the explanation.
 - Message tags are fully descriptive atoms, e.g. `:subpattern_answer_changed`.
 - Edge types, labels, and property keys are **strings**, never atoms, because they come from user input (atoms are never garbage collected).
 - Pure functions return `{new_state, outgoing_messages}`; processes do the sending. Keep logic out of `handle_*` callbacks.
