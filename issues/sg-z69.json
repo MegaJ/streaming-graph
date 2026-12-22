@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-29T05:44:55Z",
@@ -13,8 +13,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Use explicit @impl behaviour names",
   "type": "task",
-  "updated_at": "2026-12-22T11:38:08Z"
+  "updated_at": "2026-12-22T11:43:23Z"
 }
