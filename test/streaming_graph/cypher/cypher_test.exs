@@ -19,14 +19,14 @@ defmodule StreamingGraph.CypherTest do
   defmodule FakeParser do
     @behaviour StreamingGraph.Cypher.Parser
 
-    @impl true
+    @impl StreamingGraph.Cypher.Parser
     def parse("ok", _options),
       do: {:ok, %Parsed{text: "ok", ast: %{"fake" => true}, parser: __MODULE__}}
 
     def parse(_query, _options),
       do: {:error, Error.new(:syntax, "bad", span: %{start: 0, end: 1})}
 
-    @impl true
+    @impl StreamingGraph.Cypher.Parser
     def analyze("ok", _catalog, _options), do: :ok
     def analyze(_query, _catalog, _options), do: {:error, Error.new(:semantic, "nope")}
   end
@@ -34,7 +34,7 @@ defmodule StreamingGraph.CypherTest do
   defmodule FakeNormalizer do
     @behaviour StreamingGraph.Cypher.Normalizer.StandingQuery
 
-    @impl true
+    @impl StreamingGraph.Cypher.Normalizer.StandingQuery
     def normalize_standing_query(%Parsed{ast: %{"fake" => true}}, options) do
       {:ok,
        %StandingQuery{
