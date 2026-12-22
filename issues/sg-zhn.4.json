@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T06:03:46Z",
+  "description": "Pure refactor. Move path, node, and relationship lowering out of lib/streaming_graph/cypher/normalizer/decypher.ex (`extract_path`, `accumulate_path`, `accumulate_chain`, `relationship`, `node_variable`, `edge_direction`) into lib/streaming_graph/cypher/normalizer/decypher/pattern.ex so the one-shot lowering (M6.5) reuses it. CI runs `ex_dna --max-clones 0`, so copying this code is not an option.\n\nRules\n- No behavior change: the standing-query normalizer delegates to the new module and test/streaming_graph/cypher/normalizer_decypher_test.exs and cypher_test.exs pass unchanged.\n- Public functions in the new module get typespecs and a short `@doc`; private ones keep their explanatory comments.\n- Keep existing error messages identical; tests assert on some of them.\n\nAcceptance: `mix ci` green with no test changes beyond aliasing.",
+  "id": "sg-zhn.4",
+  "labels": [],
+  "parent": "sg-zhn",
+  "priority": 2,
+  "status": "open",
+  "title": "M6.4: Extract shared decypher pattern lowering",
+  "type": "task",
+  "updated_at": "2026-12-22T06:03:46Z"
+}
