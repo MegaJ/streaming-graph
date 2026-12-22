@@ -1,0 +1,144 @@
+{
+  "ok": true,
+  "ast": {
+    "statements": [
+      {
+        "options": [],
+        "body": {
+          "SingleQuery": {
+            "use_clause": null,
+            "kind": {
+              "SinglePart": {
+                "clauses": [
+                  {
+                    "Reading": {
+                      "Match": {
+                        "optional": false,
+                        "mode": null,
+                        "pattern": {
+                          "parts": [
+                            {
+                              "variable": null,
+                              "selector": null,
+                              "anonymous": {
+                                "element": {
+                                  "Path": {
+                                    "start": {
+                                      "variable": {
+                                        "name": {
+                                          "name": "n",
+                                          "span": {
+                                            "start": 7,
+                                            "end": 8
+                                          }
+                                        }
+                                      },
+                                      "labels": [],
+                                      "properties": null,
+                                      "where_clause": null,
+                                      "span": {
+                                        "start": 6,
+                                        "end": 9
+                                      }
+                                    },
+                                    "chains": []
+                                  }
+                                }
+                              },
+                              "span": {
+                                "start": 6,
+                                "end": 9
+                              }
+                            }
+                          ],
+                          "span": {
+                            "start": 6,
+                            "end": 9
+                          }
+                        },
+                        "hints": [],
+                        "where_clause": null,
+                        "search": null,
+                        "span": {
+                          "start": 0,
+                          "end": 9
+                        }
+                      }
+                    }
+                  }
+                ],
+                "body": {
+                  "Return": {
+                    "group_by": null,
+                    "distinct": true,
+                    "star": false,
+                    "items": [
+                      {
+                        "expression": {
+                          "FunctionCall": {
+                            "name": [
+                              {
+                                "name": "id",
+                                "span": {
+                                  "start": 26,
+                                  "end": 28
+                                }
+                              }
+                            ],
+                            "distinct": false,
+                            "arguments": [
+                              {
+                                "Variable": {
+                                  "name": {
+                                    "name": "n",
+                                    "span": {
+                                      "start": 29,
+                                      "end": 30
+                                    }
+                                  }
+                                }
+                              }
+                            ],
+                            "span": {
+                              "start": 26,
+                              "end": 31
+                            }
+                          }
+                        },
+                        "alias": {
+                          "name": {
+                            "name": "nodeId",
+                            "span": {
+                              "start": 35,
+                              "end": 41
+                            }
+                          }
+                        },
+                        "expression_text": "id(n)",
+                        "expression_span": {
+                          "start": 26,
+                          "end": 31
+                        }
+                      }
+                    ],
+                    "order": null,
+                    "skip": null,
+                    "limit": null,
+                    "span": {
+                      "start": 10,
+                      "end": 41
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "span": {
+      "start": 0,
+      "end": 41
+    }
+  }
+}

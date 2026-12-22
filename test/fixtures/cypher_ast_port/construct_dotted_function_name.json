@@ -1,0 +1,88 @@
+{
+  "ok": true,
+  "ast": {
+    "statements": [
+      {
+        "options": [],
+        "body": {
+          "SingleQuery": {
+            "use_clause": null,
+            "kind": {
+              "SinglePart": {
+                "clauses": [],
+                "body": {
+                  "Return": {
+                    "group_by": null,
+                    "distinct": false,
+                    "star": false,
+                    "items": [
+                      {
+                        "expression": {
+                          "FunctionCall": {
+                            "name": [
+                              {
+                                "name": "text.urlencode",
+                                "span": {
+                                  "start": 7,
+                                  "end": 23
+                                }
+                              }
+                            ],
+                            "distinct": false,
+                            "arguments": [
+                              {
+                                "Literal": {
+                                  "String": {
+                                    "value": "x",
+                                    "span": {
+                                      "start": 24,
+                                      "end": 27
+                                    },
+                                    "raw": "\"x\""
+                                  }
+                                }
+                              }
+                            ],
+                            "span": {
+                              "start": 7,
+                              "end": 28
+                            }
+                          }
+                        },
+                        "alias": {
+                          "name": {
+                            "name": "encoded",
+                            "span": {
+                              "start": 32,
+                              "end": 39
+                            }
+                          }
+                        },
+                        "expression_text": "`text.urlencode`(\"x\")",
+                        "expression_span": {
+                          "start": 7,
+                          "end": 28
+                        }
+                      }
+                    ],
+                    "order": null,
+                    "skip": null,
+                    "limit": null,
+                    "span": {
+                      "start": 0,
+                      "end": 39
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "span": {
+      "start": 0,
+      "end": 39
+    }
+  }
+}
