@@ -11,7 +11,6 @@ Every public source used for a design decision is recorded here.
 | https://quine.io/reference/rest-api/?av=v2#/ | Public REST API reference; REST API is out of MVP scope (`docs/ARCHITECTURE.md` section 2.2) |
 | openCypher project — language spec, grammar, TCK (Apache-2.0) | Parser/planner conformance; license notices live beside any copied material |
 | `jason`, `stream_data` documentation | Toolchain choices (architecture section 1.3) |
-| https://github.com/elixir-vibe/vibe_kit and https://hex.pm/packages/vibe_kit | Quality stack (`mix ci`, Credo, ExDNA, ExSlop, Reach); Dialyzer deliberately removed |
 | https://hex.pm/packages/jump_credo_checks | Opinionated Credo checks in `.credo.exs` |
 | https://lefthook.dev/ | Pre-push hook manager configuration |
 
