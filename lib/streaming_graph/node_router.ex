@@ -24,7 +24,7 @@ defmodule StreamingGraph.NodeRouter do
   def send_to_node(graph_id, node_id, message)
       when is_binary(graph_id) and is_binary(node_id) and byte_size(node_id) == 16 do
     node_pid = ensure_node_started(graph_id, node_id)
-    :ok = InFlightCounter.increment()
+    :ok = InFlightCounter.increment(graph_id)
     GenServer.cast(node_pid, message)
   end
 
@@ -100,7 +100,7 @@ defmodule StreamingGraph.NodeRouter do
   def apply_write_operations(graph_id, node_id, operations)
       when is_binary(graph_id) and is_list(operations) do
     node_pid = ensure_node_started(graph_id, node_id)
-    :ok = InFlightCounter.increment()
+    :ok = InFlightCounter.increment(graph_id)
     :ok = GenServer.call(node_pid, {:apply_write_operations, operations})
   end
 
