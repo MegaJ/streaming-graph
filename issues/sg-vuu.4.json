@@ -6,14 +6,15 @@
   "blocks": [
     "sg-vuu.5"
   ],
+  "closed_at": "2026-12-23T10:42:53Z",
   "created": "2026-12-23T09:34:33Z",
   "description": "InFlightCounter holds a per-graph :counters ref (resolved via graph context) instead of one global ref; increment/decrement/read/reset take the graph. StreamingGraph.Testing.wait_for_quiescence takes a graph id. Keep module-name conveniences for the default graph so the suite stays green. Blocked by sg-vuu.2. Part of the plan in gh issue 40.",
   "id": "sg-vuu.4",
   "labels": [],
   "parent": "sg-vuu",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "InFlightCounter per graph; Testing helpers take a graph id",
   "type": "task",
-  "updated_at": "2026-12-23T10:37:22Z"
+  "updated_at": "2026-12-23T10:42:53Z"
 }
