@@ -22,6 +22,7 @@ defmodule StreamingGraph.Node do
 
   use GenServer
 
+  alias StreamingGraph.Graphs
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
@@ -39,21 +40,33 @@ defmodule StreamingGraph.Node do
 
   require Logger
 
-  @doc "Starts a node registered under its canonical node id."
-  @spec start_link(NodeState.node_id()) :: GenServer.on_start()
-  def start_link(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
-    GenServer.start_link(__MODULE__, node_id, name: NodeRegistry.via_tuple(node_id))
+  @doc "Starts a node of the addressed graph, registered under its canonical node id."
+  @spec start_link(Graphs.graph_id(), NodeState.node_id()) :: GenServer.on_start()
+  def start_link(graph_id, node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
+    GenServer.start_link(__MODULE__, node_id, name: NodeRegistry.via_tuple(graph_id, node_id))
   end
 
-  @doc "Returns a temporary child specification for one node."
-  @spec child_spec(NodeState.node_id()) :: map()
-  def child_spec(node_id) do
+  @doc "Transitional shim: starts the node in the default graph."
+  @spec start_link(NodeState.node_id()) :: GenServer.on_start()
+  def start_link(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
+    start_link(StreamingGraph.default_graph_id(), node_id)
+  end
+
+  @doc "Returns a temporary child specification for one node of the addressed graph."
+  @spec child_spec(Graphs.graph_id(), NodeState.node_id()) :: map()
+  def child_spec(graph_id, node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
     %{
-      id: {__MODULE__, node_id},
-      start: {__MODULE__, :start_link, [node_id]},
+      id: {__MODULE__, graph_id, node_id},
+      start: {__MODULE__, :start_link, [graph_id, node_id]},
       restart: :temporary,
       type: :worker
     }
+  end
+
+  @doc "Transitional shim: child specification for the default graph."
+  @spec child_spec(NodeState.node_id()) :: map()
+  def child_spec(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
+    child_spec(StreamingGraph.default_graph_id(), node_id)
   end
 
   @impl GenServer

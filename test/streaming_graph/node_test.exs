@@ -16,7 +16,7 @@ defmodule StreamingGraph.NodeTest do
     Process.unlink(node_pid)
     on_exit(fn -> GenServer.stop(node_pid, :normal, 1_000) end)
 
-    assert [{^node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{^node_pid, nil}] = NodeRegistry.lookup(StreamingGraph.default_graph_id(), node_id)
     assert node_pid == GenServer.whereis(NodeRegistry.via_tuple(node_id))
     assert {:error, {:already_started, ^node_pid}} = Node.start_link(node_id)
 
