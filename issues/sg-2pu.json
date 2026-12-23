@@ -2,13 +2,14 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-23T22:16:41Z",
   "created": "2026-12-23T22:14:22Z",
   "description": "burnish (hex 0.1.0, QuinnWilton/burnish) is a mix format plugin that simplifies Elixir by equality saturation, with every rewrite proved in Lean. Requires Elixir \u003e= 1.18 (repo floor is 1.20.5).\n\nIt cannot share a project with another plugin that claims .ex files, so Quokka must be removed: drop the dep from mix.exs and the plugin from .formatter.exs, then add {:burnish, \"~\u003e 0.1\", only: [:dev, :test], runtime: false} and plugins: [Burnish.Formatter].\n\nAfter adding, run mix format --force once so burnish reaches every file (mix format skips files unchanged since its last run), then run mix ci. Note mix format --check-formatted fails on code burnish would rewrite, so the PR includes burnish's one-time rewrite of lib/config/test.",
   "id": "sg-2pu",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Add burnish mix format plugin, replacing Quokka",
   "type": "task",
-  "updated_at": "2026-12-23T22:14:22Z"
+  "updated_at": "2026-12-23T22:16:41Z"
 }
