@@ -8,6 +8,16 @@ defmodule StreamingGraph.StandingQuery.Registry do
   table ref is resolved through the graph's `StreamingGraph.Graph.Context` on
   each use and dies with the graph.
 
+  Phase 1 deliberately has no `:heir`/`:ets.give_away/3` hand-back (that is the
+  deferred second phase, sg-vuu.6): if the owning registry process crashes, its
+  unnamed ETS table and any stored queries die with it. The supervised restart
+  creates a fresh empty table in `init/1` and re-registers it in
+  `StreamingGraph.Graphs`, so every later context resolution adopts the new
+  table; a match notification for a query lost this way is logged and ignored.
+  Other graphs are never affected: each call resolves its own graph's table,
+  so a crash-restart of one graph's registry leaves every other graph's table
+  untouched.
+
   The zero-arity and single-binary functions are transitional shims that
   operate on the default graph (`StreamingGraph.default_graph_id/0`); they
   keep the current suite green until suites move to private instances.
