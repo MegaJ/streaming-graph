@@ -3,6 +3,9 @@ defmodule StreamingGraph.GraphsTest do
 
   alias StreamingGraph.Graph.Context
   alias StreamingGraph.Graphs
+  alias StreamingGraph.NodeId
+  alias StreamingGraph.NodeRouter
+  alias StreamingGraph.Testing
 
   @default_graph_id StreamingGraph.default_graph_id()
 
@@ -44,6 +47,43 @@ defmodule StreamingGraph.GraphsTest do
       assert :error == Graphs.component(graph_id, :in_flight_counter)
       assert graph_id in Graphs.list_graph_ids()
       assert @default_graph_id in Graphs.list_graph_ids()
+    end
+  end
+
+  describe "NodeRouter graph-id entry points" do
+    test "apply writes, snapshots, and edge creation inside the addressed graph only" do
+      graph_id = @default_graph_id
+      source_id = NodeId.from_values(["graphs-test-router-source", unique_integer()])
+      target_id = NodeId.from_values(["graphs-test-router-target", unique_integer()])
+
+      assert :ok =
+               NodeRouter.apply_write_operations(graph_id, source_id, [
+                 {:add_label, "Source"},
+                 {:set_property, "side", "source"}
+               ])
+
+      assert :ok =
+               NodeRouter.create_edge(graph_id, %{
+                 source_id: source_id,
+                 edge_type: "EVENT",
+                 target_id: target_id
+               })
+
+      assert :ok = Testing.wait_for_quiescence(1_000)
+
+      source_snapshot = NodeRouter.get_node_snapshot(graph_id, source_id)
+      target_snapshot = NodeRouter.get_node_snapshot(graph_id, target_id)
+
+      assert MapSet.to_list(source_snapshot.labels) == ["Source"]
+      assert source_snapshot.properties == %{"side" => "source"}
+
+      assert MapSet.to_list(source_snapshot.half_edges) == [
+               {:outgoing, "EVENT", target_id}
+             ]
+
+      assert MapSet.to_list(target_snapshot.half_edges) == [
+               {:incoming, "EVENT", source_id}
+             ]
     end
   end
 

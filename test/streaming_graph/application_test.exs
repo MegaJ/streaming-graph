@@ -47,10 +47,13 @@ defmodule StreamingGraph.ApplicationTest do
     end
   end
 
-  test "the node registry uses unique node-id keys" do
+  test "the node registry scopes node ids per graph" do
+    graph_id = StreamingGraph.default_graph_id()
     node_id = NodeId.from_values(["application-test-unused"])
 
-    assert {:via, Registry, {NodeRegistry, ^node_id}} = NodeRegistry.via_tuple(node_id)
-    assert [] == Registry.lookup(NodeRegistry, node_id)
+    assert {:via, Registry, {NodeRegistry, {^graph_id, ^node_id}}} =
+             NodeRegistry.via_tuple(graph_id, node_id)
+
+    assert [] == NodeRegistry.lookup(graph_id, node_id)
   end
 end
