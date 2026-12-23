@@ -15,16 +15,41 @@ defmodule StreamingGraph.Testing do
   @default_timeout_in_milliseconds 5_000
   @poll_interval_in_milliseconds 5
 
-  @doc "Waits until no protocol messages are in flight, or raises on timeout."
-  @spec wait_for_quiescence(non_neg_integer()) :: :ok
-  def wait_for_quiescence(timeout_in_milliseconds \\ 5_000) do
+  @doc """
+  Waits until no protocol messages of the addressed graph are in flight, or
+  raises on timeout.
+
+  Addressed by graph id; the timeout-only clauses are transitional shims for
+  the default graph (`StreamingGraph.default_graph_id/0`).
+  """
+  @spec wait_for_quiescence(Graphs.graph_id(), non_neg_integer()) :: :ok
+  def wait_for_quiescence(graph_id, timeout_in_milliseconds) when is_binary(graph_id) do
     deadline = System.monotonic_time(:millisecond) + timeout_in_milliseconds
 
-    wait_for_quiescence(deadline, timeout_in_milliseconds)
+    wait_for_quiescence_loop(graph_id, deadline, timeout_in_milliseconds)
   end
 
-  defp wait_for_quiescence(deadline, timeout_in_milliseconds) do
-    in_flight_count = InFlightCounter.read()
+  @spec wait_for_quiescence(Graphs.graph_id()) :: :ok
+  def wait_for_quiescence(graph_id) when is_binary(graph_id) do
+    wait_for_quiescence(graph_id, @default_timeout_in_milliseconds)
+  end
+
+  @doc "Transitional shim: waits for quiescence of the default graph."
+  @spec wait_for_quiescence(non_neg_integer()) :: :ok
+  def wait_for_quiescence(timeout_in_milliseconds) when is_integer(timeout_in_milliseconds) do
+    wait_for_quiescence(StreamingGraph.default_graph_id(), timeout_in_milliseconds)
+  end
+
+  @doc "Transitional shim: waits for quiescence of the default graph with the default timeout."
+  @spec wait_for_quiescence() :: :ok
+  def wait_for_quiescence do
+    wait_for_quiescence(StreamingGraph.default_graph_id(), @default_timeout_in_milliseconds)
+  end
+
+  # Polls the addressed graph's in-flight counter until it reads zero.
+  @spec wait_for_quiescence_loop(Graphs.graph_id(), integer(), non_neg_integer()) :: :ok
+  defp wait_for_quiescence_loop(graph_id, deadline, timeout_in_milliseconds) do
+    in_flight_count = InFlightCounter.read(graph_id)
 
     cond do
       in_flight_count <= 0 ->
@@ -37,7 +62,7 @@ defmodule StreamingGraph.Testing do
 
       true ->
         Process.sleep(@poll_interval_in_milliseconds)
-        wait_for_quiescence(deadline, timeout_in_milliseconds)
+        wait_for_quiescence_loop(graph_id, deadline, timeout_in_milliseconds)
     end
   end
 

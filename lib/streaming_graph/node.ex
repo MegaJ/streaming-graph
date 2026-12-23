@@ -457,7 +457,7 @@ defmodule StreamingGraph.Node do
   defp dispatch_messages(graph_id, messages) do
     Enum.each(messages, fn
       {:standing_query_manager, {:standing_query_matched, standing_query_id, root_node_id}} ->
-        StandingQueryManager.notify_match(standing_query_id, root_node_id)
+        StandingQueryManager.notify_match(graph_id, standing_query_id, root_node_id)
 
       {target_node_id, protocol_message} ->
         NodeRouter.send_to_node(graph_id, target_node_id, protocol_message)
