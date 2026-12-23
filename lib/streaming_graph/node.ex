@@ -27,7 +27,6 @@ defmodule StreamingGraph.Node do
   alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.NodeState
-  alias StreamingGraph.NodeSubpattern
   alias StreamingGraph.StandingQuery
   alias StreamingGraph.StandingQuery.Evaluator
   alias StreamingGraph.StandingQuery.Manager, as: StandingQueryManager
@@ -342,17 +341,11 @@ defmodule StreamingGraph.Node do
           subpattern_id: parent_subpattern_id
         },
         fn subpattern_state ->
-          answers_received =
-            Map.put(
-              subpattern_state.answers_received,
-              %NodeSubpattern{
-                node_id: answering_node_id,
-                subpattern_id: child_subpattern_id
-              },
-              satisfied?
-            )
-
-          %{subpattern_state | answers_received: answers_received}
+          SubpatternState.put_neighbor_answer(
+            subpattern_state,
+            child_subpattern_id,
+            {answering_node_id, satisfied?}
+          )
         end
       )
 

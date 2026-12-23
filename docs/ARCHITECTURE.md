@@ -297,7 +297,7 @@ file
 # Key of NodeState.standing_query_states.
 %SubpatternReference{standing_query_id: standing_query_id, subpattern_id: subpattern_id}
 
-# Key of SubpatternState.subscribed_to and SubpatternState.answers_received.
+# Key of SubpatternState.subscribed_to.
 %NodeSubpattern{node_id: node_id, subpattern_id: subpattern_id}
 
 defmodule StreamingGraph.SubpatternState do
@@ -306,8 +306,9 @@ defmodule StreamingGraph.SubpatternState do
     subscribers: %{},
     # %NodeSubpattern{} entries this node has already asked
     subscribed_to: MapSet.new(),
-    # latest answers received: %{%NodeSubpattern{} => boolean}
-    answers_received: %{},
+    # answers grouped per child requirement:
+    # %{child_subpattern_id => %{true => MapSet<neighbor_id>, false => MapSet<neighbor_id>}}
+    neighbors_by_answer: %{},
     # last answer this node sent to each subscriber: %{subscriber_id => boolean}
     last_answers_sent: %{}
   ]
@@ -332,7 +333,7 @@ end
 # sent to the StandingQueryManager, which is a subscriber with required_half_edge nil
 ```
 
-The receiver of `:subpattern_answer_changed` finds the parent subpattern via `standing_query.parent_subpattern_ids[subpattern_id]`, stores the answer under `{subpattern_id, answering_node_id}`, and re-evaluates the parent.
+The receiver of `:subpattern_answer_changed` finds the parent subpattern via `standing_query.parent_subpattern_ids[subpattern_id]`, moves `answering_node_id` into that child requirement's `true` or `false` bucket (and out of the other), then re-evaluates the parent.
 
 **Why half-edge timing does not matter.** A node answers "yes" to a subscriber only if its own local conditions hold, its child requirements are met, *and* it holds the reciprocal half-edge pointing back at the subscriber. If that half-edge has not arrived yet the answer is "no" (and nothing is sent, since "no" is the default). When the half-edge arrives later, the node's state changed, so it re-evaluates and sends "yes". The match fires when the last required piece lands, in whatever order the pieces arrive. This works because the logic is monotonic (facts are only added).
 
@@ -368,14 +369,17 @@ defp evaluate_locally_matching_subpatterns(node_state, ctx) do
   # (2) Which neighbors could satisfy each child requirement?
   candidate_neighbors = candidate_neighbors(node_state, subpattern)
 
-  # (3) Build subscription messages for candidate neighbors not asked before.
+  # (3) Ask every candidate neighbor we have not asked yet. Recording a
+  # subscription seeds that {child_subpattern_id, neighbor_id} in the false
+  # bucket until the neighbor answers.
   {node_state, subscription_messages} =
     build_subscription_messages(node_state, %{
       subpattern_reference: subpattern_reference,
       candidate_neighbors: candidate_neighbors
     })
 
-  # (4) Does every child requirement have a candidate whose latest answer is true?
+  # (4) Does every child requirement have a candidate neighbor whose latest
+  # answer is true? (checked against live candidates, stored in buckets)
   child_requirements_satisfied? =
     child_requirements_satisfied?(node_state, subpattern_reference, candidate_neighbors)
 
