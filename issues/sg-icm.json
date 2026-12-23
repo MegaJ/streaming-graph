@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-23T11:02:03Z",
   "created": "2026-12-23T10:59:55Z",
   "description": "From the PR #99 review (500+ lines, single commit, rejected): document the commit and PR discipline agents must follow - granular commits per RED-GREEN-REFACTOR unit with tests travelling with their code, one PR per concern with a ~300 changed-line soft cap, stacked PRs for larger changes, every branch green on mix ci. Point AGENTS.md at docs/process.md. Keep AGENTS.md under 100 lines.",
   "id": "sg-icm",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Add docs/process.md: commit and PR slicing discipline; link from AGENTS.md",
   "type": "task",
-  "updated_at": "2026-12-23T11:00:28Z"
+  "updated_at": "2026-12-23T11:02:03Z"
 }
