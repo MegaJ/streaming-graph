@@ -6,9 +6,15 @@
   "description": "Per-graph NodeRegistry/NodeSupervisor/StandingQuery Registry+Manager/InFlightCounter behind a graph context; dynamic start/stop; default graph at boot. Test isolation by construction, async: true. Phase 2 (heir + give_away) deferred. Plan: gh issue 40 (comment 2026-12-23). Design: ARCHITECTURE.md 5.2 (ticket below).\n\n```mermaid\ngraph TD\n    EPIC[Epic: multiple graph instances]\n    T1[Ticket: ARCHITECTURE.md 5.2]\n    T2[Ticket: core Graph.Context + supervisor + registry]\n    T3[Ticket: StandingQuery per graph]\n    T4[Ticket: InFlightCounter per graph]\n    T5[Ticket: migrate tests to private instances, async true]\n    T6[Ticket: phase 2 ETS heir handoff]\n    T2 --\u003e T3\n    T2 --\u003e T4\n    T3 --\u003e T5\n    T4 --\u003e T5\n    T5 --\u003e T6\n    T1 -.documents.-\u003e T2\n    EPIC --\u003e T1\n    EPIC --\u003e T2\n    EPIC --\u003e T3\n    EPIC --\u003e T4\n    EPIC --\u003e T5\n    EPIC --\u003e T6\n```",
   "id": "sg-vuu",
   "labels": [],
+  "comments": [
+    {
+      "text": "Process rule for all future tickets (from the PR #99 review): granular commits per RED-GREEN-REFACTOR unit (tests travel with the code they exercise), stacked PRs for anything over ~300 changed lines, each branch green on mix ci. Delegated prompts must state this explicitly; 'one commit referencing the ticket' is the failure mode to avoid.",
+      "timestamp": "2026-12-23T10:50:20Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "[EPIC] Multiple graph instances in one BEAM application (phase 1: per-graph context, phase 2: ETS heir handoff)",
   "type": "epic",
-  "updated_at": "2026-12-23T09:34:13Z"
+  "updated_at": "2026-12-23T10:50:20Z"
 }
