@@ -1,18 +1,26 @@
 defmodule StreamingGraph do
   @moduledoc """
-  Documentation for `StreamingGraph`.
+  Multiple independent graph instances in one BEAM application.
+
+  Each graph instance is a set of per-graph components (node supervisor,
+  standing-query registry and manager, in-flight counter) whose resources are
+  resolved through `StreamingGraph.Graphs`. The application starts one default
+  graph at boot; its id is `default_graph_id/0`.
   """
 
+  alias StreamingGraph.Graphs
+
+  @default_graph_id "default"
+
   @doc """
-  Hello world.
+  Returns the graph id of the graph the application starts at boot.
 
   ## Examples
 
-      iex> StreamingGraph.hello()
-      :world
+      iex> StreamingGraph.default_graph_id()
+      "default"
 
   """
-  def hello do
-    :world
-  end
+  @spec default_graph_id() :: Graphs.graph_id()
+  def default_graph_id, do: @default_graph_id
 end
