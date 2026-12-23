@@ -4,7 +4,9 @@
     "sg-vuu.3",
     "sg-vuu.4"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-vuu.6"
+  ],
   "created": "2026-12-23T09:34:33Z",
   "description": "Suites that touch graph state start a private graph instance with ExUnit start_supervised! and use its graph id; flip async: true where possible; delete the Testing.clear_live_nodes/1 + InFlightCounter.reset/0 cross-suite discipline and their callers. Suites that intentionally test the application/default tree may stay async: false. Blocked by sg-vuu.3 and sg-vuu.4. Part of the plan in gh issue 40.",
   "id": "sg-vuu.5",

@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-vuu.5"
+  ],
   "blocks": [],
   "created": "2026-12-23T09:34:34Z",
   "description": "Deferred until sg-vuu.5 lands and suites are async: true. Per-graph standing-query ETS table gets the graph context process as :heir; on owner death the context adopts the table ({:ETS-FROM-OWNER, ref, data}) and hands it back to the restarted registry with :ets.give_away/3 after a handshake, so the table ref is stable and consumers may cache it. Include a crash-restart test proving table survival and ref stability. Caveats: give_away only from current owner to a live pid; ownership is process-based, not name-based. Part of the plan in gh issue 40.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Phase 2: ETS heir + give_away handoff for ref stability across per-graph registry restarts",
   "type": "task",
-  "updated_at": "2026-12-23T09:34:34Z"
+  "updated_at": "2026-12-23T09:34:36Z"
 }
