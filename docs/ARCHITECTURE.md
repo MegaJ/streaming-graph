@@ -910,11 +910,13 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 - **M6.5. Plan IR and read-only lowering.** `OneShot.Plan`, the `Normalizer.OneShot` behaviour, and the lowering of `MATCH`, `WHERE`, and `RETURN`. *Done when:* anchoring, scan, expand order, cycle check, filter placement, and projection each have a test.
 - **M6.6. Write clauses and multi-part lowering.** `SET`, `CREATE`, and `WITH`. *Done when:* both ingest queries and the enrichment query lower to the exact documented plans.
 - **M6.7. Executor read path.** Anchor, expand, filter, and project steps, and `run_query/3`. *Done when:* queries against a hand-written graph return the expected rows and scans warn.
-- **M6.8. Executor write path.** The write steps and `NodeRouter.apply_edge/3`. *Done when:* one record of each ingest query builds the expected graph and a second run changes nothing.
+- **M6.8. Executor write path.** `anchor`, `filter`, the write steps, and `NodeRouter.apply_edge/3`. *Done when:* one record of each ingest query builds the expected graph and a second run changes nothing.
 - **M6.9. Ingest.** `ingest_ndjson_file/3`. *Done when:* shuffled and duplicated lines produce the same graph, malformed lines are counted, and the query is lowered once per call.
 - **M6.10. Outputs with enrichment.** `register_standing_query/1`, `StandingQuery.Output`, and `TaskSupervisor`. *Done when:* a match runs the enrichment query and delivers its rows outside the manager process, and callback errors are isolated.
 - **M6.11. Acceptance from Cypher text.** Synthetic NDJSON records and the section 2.3 test in the default suite.
 - **M6.12. Published sample data (can be deferred).** `mix streaming_graph.fetch_sample_data` and the `@tag :external_data` acceptance test.
+
+The ingest path does not depend on the read path: M6.8 is gated by M6.6 alone, M6.9 (ingest) by M6.8, and M6.7 (read path) runs in parallel with M6.6/M6.8 or later. M6.10 needs both M6.7 and M6.9.
 
 ```mermaid
 graph LR
@@ -926,9 +928,9 @@ graph LR
   r --> w["M6.6 write + multipart lowering"]
   r --> x["M6.7 executor read path"]
   w --> y["M6.8 executor write path"]
-  x --> y
   y --> i["M6.9 ingest"]
   i --> o["M6.10 outputs + enrichment"]
+  x --> o
   o --> a["M6.11 acceptance from Cypher"]
   a --> f["M6.12 sample data (deferrable)"]
 ```
