@@ -3,10 +3,10 @@ defmodule StreamingGraph.NodeSupervisor do
   Dynamic supervisor for one graph instance's temporary, lazily started node
   processes.
 
-  One instance per graph; the default graph's instance lives directly under
-  the application supervisor until the graph supervisor lands. Nodes are
-  addressed through their registration in the addressed graph's
-  `StreamingGraph.NodeRegistry` ETS table.
+  One instance per graph, supervised by that graph's
+  `StreamingGraph.Graph.Supervisor`. Nodes are addressed through their
+  registration in the addressed graph's `StreamingGraph.NodeRegistry` ETS
+  table.
   """
 
   use DynamicSupervisor

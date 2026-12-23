@@ -10,11 +10,7 @@ defmodule StreamingGraph.Application do
     children =
       [
         StreamingGraph.Graphs,
-        {StreamingGraph.NodeRegistry, StreamingGraph.default_graph_id()},
-        {StreamingGraph.NodeSupervisor, StreamingGraph.default_graph_id()},
-        {StreamingGraph.InFlightCounter, StreamingGraph.default_graph_id()},
-        {StreamingGraph.StandingQuery.Registry, StreamingGraph.default_graph_id()},
-        {StreamingGraph.StandingQuery.Manager, StreamingGraph.default_graph_id()}
+        {StreamingGraph.Graph.Supervisor, StreamingGraph.default_graph_id()}
       ] ++ decypher_parser_children()
 
     # See https://hexdocs.pm/elixir/Supervisor.html
