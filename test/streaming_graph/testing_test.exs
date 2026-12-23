@@ -40,6 +40,16 @@ defmodule StreamingGraph.TestingTest do
     end
   end
 
+  test "the graph-id shim variants operate on the default graph" do
+    node_id = NodeId.from_values(["testing-shim-default", System.unique_integer([:positive])])
+
+    assert :ok = NodeRouter.send_to_node(node_id, {:add_label, "Marker"})
+    assert :ok = Testing.wait_for_quiescence(StreamingGraph.default_graph_id())
+    assert :ok = Testing.clear_live_nodes(StreamingGraph.default_graph_id())
+    assert :ok = Testing.clear_live_nodes(1_000)
+    assert :ok = Testing.wait_for_quiescence(1_000)
+  end
+
   describe "clear_live_nodes/0" do
     test "terminates every live node process and empties the node registry" do
       node_ids =
