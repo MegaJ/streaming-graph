@@ -3,7 +3,9 @@
   "blocked_by": [
     "sg-vuu.2"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-vuu.5"
+  ],
   "created": "2026-12-23T09:34:33Z",
   "description": "Per-graph unnamed :public ETS table owned by the per-graph StandingQuery.Registry process; put/get/all/clear resolve the table through the graph context each call (no long-term caching, no named_table). StandingQuery.Manager becomes per-graph and broadcasts registration only to its own graph's live nodes. Keep module-name conveniences delegating to the default graph so the suite stays green. Blocked by sg-vuu.2. Part of the plan in gh issue 40.",
   "id": "sg-vuu.3",

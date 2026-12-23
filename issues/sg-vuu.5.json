@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-vuu.3"
+  ],
   "blocks": [],
   "created": "2026-12-23T09:34:33Z",
   "description": "Suites that touch graph state start a private graph instance with ExUnit start_supervised! and use its graph id; flip async: true where possible; delete the Testing.clear_live_nodes/1 + InFlightCounter.reset/0 cross-suite discipline and their callers. Suites that intentionally test the application/default tree may stay async: false. Blocked by sg-vuu.3 and sg-vuu.4. Part of the plan in gh issue 40.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Migrate test suites to private per-test graph instances; flip async: true",
   "type": "task",
-  "updated_at": "2026-12-23T09:34:33Z"
+  "updated_at": "2026-12-23T09:34:36Z"
 }
