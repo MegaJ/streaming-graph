@@ -1,9 +1,9 @@
 # Commit and PR slicing discipline
 
-This applies to humans and delegated agents alike. It exists because of the
-PR #99 review on the sg-vuu epic (issue #40): a 500+ line multi-graph PR in a
-single commit could not be reviewed, was rejected, and had to be redone. The
-cost of review is real; slicing is how we pay it down.
+This applies to humans and delegated agents alike. It exists because a
+500+ line multi-graph PR in a single commit could not be reviewed, was
+rejected, and had to be redone. The cost of review is real; slicing is how
+we pay it down.
 
 ## Commit granularity
 
