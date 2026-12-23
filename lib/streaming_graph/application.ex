@@ -13,7 +13,7 @@ defmodule StreamingGraph.Application do
         StreamingGraph.NodeRegistry,
         {StreamingGraph.NodeSupervisor, StreamingGraph.default_graph_id()},
         {StreamingGraph.InFlightCounter, StreamingGraph.default_graph_id()},
-        StreamingGraph.StandingQuery.Registry,
+        {StreamingGraph.StandingQuery.Registry, StreamingGraph.default_graph_id()},
         StreamingGraph.StandingQuery.Manager
       ] ++ decypher_parser_children()
 
