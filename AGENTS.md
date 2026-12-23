@@ -26,6 +26,7 @@ duplicate design detail here; follow the links.
 
 - **RED → GREEN → REFACTOR.** Write the failing test first, make it pass with
   the smallest change, then clean up. No implementation without a test.
+- Commit and PR slicing discipline: see [`docs/process.md`](docs/process.md).
 - Elixir >= 1.20.5 / OTP >= 29. Run `mix ci` before pushing: compile with warnings
   as errors, format check, tests, strict Credo (including Jump checks), ExDNA
   and Reach. Dialyzer is deliberately excluded from this repo.
