@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "sg-vuu.3"
+  ],
   "created": "2026-12-23T09:34:21Z",
   "description": "Introduce StreamingGraph.Graph.Context struct (graph_id, node registry, node supervisor, standing-query table ref, in-flight counter ref, manager pid) built once at graph start. StreamingGraph.Graphs process maps graph_id -\u003e context. StreamingGraph.start_graph/1 and stop_graph/1 with dynamic lifecycle under the application supervisor; application starts one default graph at boot. NodeRegistry and NodeSupervisor become per-graph (no dynamic atoms; via tuples through the graphs registry or resolved refs in context). NodeRouter entry points take graph id as first argument, with module-name conveniences delegating to the default graph so the suite stays green. Telemetry events gain graph_id metadata. Decypher port stays a single shared named server. See gh issue 40 comment 2026-12-23 for the full agreed plan.",
   "id": "sg-vuu.2",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Core: Graph.Context, graph supervisor, graphs registry, dynamic start/stop, default graph; NodeRegistry and NodeSupervisor per graph; NodeRouter takes graph id",
   "type": "task",
-  "updated_at": "2026-12-23T09:34:21Z"
+  "updated_at": "2026-12-23T09:34:36Z"
 }
