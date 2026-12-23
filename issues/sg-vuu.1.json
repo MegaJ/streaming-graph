@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T09:34:21Z",
+  "description": "Add ARCHITECTURE.md section 5.2 'Graph instances' after the process-architecture section: per-graph supervision tree, context struct fields, dynamic start_graph/stop_graph lifecycle, default graph at boot, decypher port shared, how tests start private instances (start_supervised!) and what clear_live_nodes is replaced by. Link back to gh issue 40 and note phase 2 (ETS heir handoff) is deferred. Pure docs change; no code dependency. Related: #40 on GitHub.",
+  "id": "sg-vuu.1",
+  "labels": [],
+  "parent": "sg-vuu",
+  "priority": 1,
+  "status": "open",
+  "title": "Document graph instances in ARCHITECTURE.md (section 5.2)",
+  "type": "task",
+  "updated_at": "2026-12-23T09:34:21Z"
+}
