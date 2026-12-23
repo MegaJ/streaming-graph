@@ -1,8 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
-    "sg-zhn.6",
-    "sg-zhn.7"
+    "sg-zhn.6"
   ],
   "blocks": [
     "sg-zhn.9"
@@ -16,5 +15,5 @@
   "status": "open",
   "title": "M6.8: One-shot executor write path",
   "type": "task",
-  "updated_at": "2026-12-22T06:03:57Z"
+  "updated_at": "2026-12-23T22:35:47Z"
 }
