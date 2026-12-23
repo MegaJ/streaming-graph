@@ -50,6 +50,55 @@ defmodule StreamingGraph.TestingTest do
     assert :ok = Testing.wait_for_quiescence(1_000)
   end
 
+  describe "one graph's helpers never wait on or clear another graph" do
+    setup do
+      graph_a_id = "testing-isolation-a-#{System.unique_integer([:positive])}"
+      graph_b_id = "testing-isolation-b-#{System.unique_integer([:positive])}"
+
+      assert {:ok, _graph_supervisor_pid} = StreamingGraph.start_graph(graph_a_id)
+      assert {:ok, _graph_supervisor_pid} = StreamingGraph.start_graph(graph_b_id)
+
+      on_exit(fn ->
+        StreamingGraph.stop_graph(graph_a_id)
+        StreamingGraph.stop_graph(graph_b_id)
+      end)
+
+      %{graph_a_id: graph_a_id, graph_b_id: graph_b_id}
+    end
+
+    test "quiescence of graph B returns while graph A still has in-flight work", %{
+      graph_a_id: graph_a_id,
+      graph_b_id: graph_b_id
+    } do
+      assert :ok = InFlightCounter.increment(graph_a_id)
+
+      assert :ok = Testing.wait_for_quiescence(graph_b_id, 50)
+      assert :ok = Testing.wait_for_quiescence(graph_b_id)
+
+      assert_raise RuntimeError, ~r/timed out after 10 ms waiting for quiescence/, fn ->
+        Testing.wait_for_quiescence(graph_a_id, 10)
+      end
+    end
+
+    test "clear_live_nodes of graph B leaves graph A's nodes and count alone", %{
+      graph_a_id: graph_a_id,
+      graph_b_id: graph_b_id
+    } do
+      node_id = NodeId.from_values(["testing-isolation-node", System.unique_integer([:positive])])
+
+      assert :ok = NodeRouter.send_to_node(graph_a_id, node_id, {:add_label, "Kept"})
+      assert :ok = Testing.wait_for_quiescence(graph_a_id)
+      assert [^node_id] = NodeRegistry.list_node_ids(graph_a_id)
+
+      assert :ok = InFlightCounter.increment(graph_a_id)
+
+      assert :ok = Testing.clear_live_nodes(graph_b_id)
+
+      assert [^node_id] = NodeRegistry.list_node_ids(graph_a_id)
+      assert 1 == InFlightCounter.read(graph_a_id)
+    end
+  end
+
   test "clear_live_nodes raises when a node registration cannot be terminated" do
     graph_id = "testing-test-stubborn-#{System.unique_integer([:positive])}"
 
