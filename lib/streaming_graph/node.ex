@@ -80,7 +80,7 @@ defmodule StreamingGraph.Node do
 
     {node_state, reversed_message_batches} =
       Enum.reduce(
-        StandingQueryRegistry.all(),
+        StandingQueryRegistry.all(graph_id),
         {%NodeState{node_id: node_id}, []},
         fn standing_query, {current_state, message_batches} ->
           {updated_state, messages} = register_and_evaluate_root(current_state, standing_query)
@@ -135,7 +135,7 @@ defmodule StreamingGraph.Node do
       end)
 
     if changed? do
-      evaluate_all_participating(updated_node_state)
+      evaluate_all_participating(graph_id, updated_node_state)
     else
       {updated_node_state, []}
     end
@@ -167,16 +167,16 @@ defmodule StreamingGraph.Node do
   # Applies one write operation sent as a cast and evaluates all participating
   # subpatterns when the operation changed state.
   defp apply_supported_operation(
-         _graph_id,
+         graph_id,
          {:set_property, _property_key, _value} = operation,
          node_state
-       ), do: apply_operation_and_evaluate(operation, node_state)
+       ), do: apply_operation_and_evaluate(graph_id, operation, node_state)
 
-  defp apply_supported_operation(_graph_id, {:add_label, _label} = operation, node_state),
-    do: apply_operation_and_evaluate(operation, node_state)
+  defp apply_supported_operation(graph_id, {:add_label, _label} = operation, node_state),
+    do: apply_operation_and_evaluate(graph_id, operation, node_state)
 
-  defp apply_supported_operation(_graph_id, {:add_half_edge, _half_edge} = operation, node_state),
-    do: apply_operation_and_evaluate(operation, node_state)
+  defp apply_supported_operation(graph_id, {:add_half_edge, _half_edge} = operation, node_state),
+    do: apply_operation_and_evaluate(graph_id, operation, node_state)
 
   # Records root participation for a newly registered query and evaluates the
   # root subpattern against the node's current state.
@@ -191,12 +191,13 @@ defmodule StreamingGraph.Node do
   # Records a new subscriber for one subpattern and evaluates that subpattern so
   # the subscriber gets an immediate answer if the node already satisfies it.
   defp apply_supported_operation(
-         _graph_id,
+         graph_id,
          {:subscribe_to_subpattern, standing_query_id, subpattern_id, subscriber_id,
           required_half_edge_or_nil},
          node_state
        ) do
     record_subscriber_and_evaluate(node_state, %{
+      graph_id: graph_id,
       standing_query_id: standing_query_id,
       subpattern_id: subpattern_id,
       subscriber_id: subscriber_id,
@@ -207,13 +208,14 @@ defmodule StreamingGraph.Node do
   # Stores a neighbor's answer and re-evaluates the parent subpattern, because
   # that answer may be the last missing child requirement.
   defp apply_supported_operation(
-         _graph_id,
+         graph_id,
          {:subpattern_answer_changed, standing_query_id, subpattern_id, answering_node_id,
           satisfied?},
          node_state
        )
        when is_boolean(satisfied?) do
     record_neighbor_answer_and_evaluate(node_state, %{
+      graph_id: graph_id,
       standing_query_id: standing_query_id,
       child_subpattern_id: subpattern_id,
       answering_node_id: answering_node_id,
@@ -248,10 +250,13 @@ defmodule StreamingGraph.Node do
 
   # Applies one write operation through `WriteOperations` and evaluates only when
   # the operation added a new fact.
-  defp apply_operation_and_evaluate(operation, node_state) do
+  defp apply_operation_and_evaluate(graph_id, operation, node_state) do
     case WriteOperations.apply_write_operation(node_state, operation) do
-      {:changed, updated_node_state} -> evaluate_all_participating(updated_node_state)
-      :unchanged -> {node_state, []}
+      {:changed, updated_node_state} ->
+        evaluate_all_participating(graph_id, updated_node_state)
+
+      :unchanged ->
+        {node_state, []}
     end
   end
 
@@ -285,12 +290,14 @@ defmodule StreamingGraph.Node do
   # subscriber immediately learns whether this node already satisfies the
   # subpattern.
   @spec record_subscriber_and_evaluate(NodeState.t(), %{
+          graph_id: Graphs.graph_id(),
           standing_query_id: StandingQuery.standing_query_id(),
           subpattern_id: StandingQuery.subpattern_id(),
           subscriber_id: SubpatternState.subscriber_id(),
           required_half_edge: SubpatternState.required_half_edge()
         }) :: {NodeState.t(), [Evaluator.outgoing_message()]}
   defp record_subscriber_and_evaluate(node_state, %{
+         graph_id: graph_id,
          standing_query_id: standing_query_id,
          subpattern_id: subpattern_id,
          subscriber_id: subscriber_id,
@@ -316,27 +323,34 @@ defmodule StreamingGraph.Node do
           }
         end)
 
-      evaluate_if_registered(updated_node_state, standing_query_id, subpattern_id)
+      evaluate_if_registered(updated_node_state, %{
+        graph_id: graph_id,
+        standing_query_id: standing_query_id,
+        subpattern_id: subpattern_id
+      })
     end
   end
 
   # Looks up the query, converts a child answer into a parent-relative answer,
   # and delegates to the parent storage step.
   @spec record_neighbor_answer_and_evaluate(NodeState.t(), %{
+          graph_id: Graphs.graph_id(),
           standing_query_id: StandingQuery.standing_query_id(),
           child_subpattern_id: StandingQuery.subpattern_id(),
           answering_node_id: NodeState.node_id(),
           satisfied?: boolean()
         }) :: {NodeState.t(), [Evaluator.outgoing_message()]}
   defp record_neighbor_answer_and_evaluate(node_state, %{
+         graph_id: graph_id,
          standing_query_id: standing_query_id,
          child_subpattern_id: child_subpattern_id,
          answering_node_id: answering_node_id,
          satisfied?: satisfied?
        }) do
-    case StandingQueryRegistry.get(standing_query_id) do
+    case StandingQueryRegistry.get(graph_id, standing_query_id) do
       {:ok, standing_query} ->
         store_neighbor_answer_and_evaluate(node_state, standing_query, %{
+          graph_id: graph_id,
           standing_query_id: standing_query_id,
           parent_subpattern_id:
             Map.get(standing_query.parent_subpattern_ids, child_subpattern_id),
@@ -392,7 +406,7 @@ defmodule StreamingGraph.Node do
   # Evaluates every subpattern this node participates in after a write. Each
   # subpattern returns its own list of messages, so the batches are collected and
   # flattened once at the end.
-  defp evaluate_all_participating(node_state) do
+  defp evaluate_all_participating(graph_id, node_state) do
     {evaluated_state, reversed_message_batches} =
       node_state.standing_query_states
       |> Map.keys()
@@ -404,7 +418,11 @@ defmodule StreamingGraph.Node do
         },
         {current_state, message_batches} ->
           {updated_state, subpattern_messages} =
-            evaluate_if_registered(current_state, standing_query_id, subpattern_id)
+            evaluate_if_registered(current_state, %{
+              graph_id: graph_id,
+              standing_query_id: standing_query_id,
+              subpattern_id: subpattern_id
+            })
 
           {updated_state, [subpattern_messages | message_batches]}
       end)
@@ -412,10 +430,15 @@ defmodule StreamingGraph.Node do
     {evaluated_state, reversed_message_batches |> Enum.reverse() |> List.flatten()}
   end
 
-  # Evaluates one subpattern only if its query is still registered and still
-  # contains that subpattern; stale state is otherwise ignored.
-  defp evaluate_if_registered(node_state, standing_query_id, subpattern_id) do
-    case StandingQueryRegistry.get(standing_query_id) do
+  # Evaluates one subpattern only if its query is still registered in the
+  # addressed graph and still contains that subpattern; stale state is otherwise
+  # ignored.
+  defp evaluate_if_registered(node_state, %{
+         graph_id: graph_id,
+         standing_query_id: standing_query_id,
+         subpattern_id: subpattern_id
+       }) do
+    case StandingQueryRegistry.get(graph_id, standing_query_id) do
       {:ok, %StandingQuery{} = standing_query} ->
         if Map.has_key?(standing_query.subpatterns, subpattern_id) do
           Evaluator.evaluate_subpattern(node_state, standing_query, subpattern_id)
