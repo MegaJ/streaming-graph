@@ -10,6 +10,8 @@ defmodule StreamingGraph.NodeTest do
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.Testing
 
+  @default_graph_id StreamingGraph.default_graph_id()
+
   test "start_link registers the node through the registry via tuple" do
     node_id = unique_node_id("direct-start")
     assert {:ok, node_pid} = Node.start_link(node_id)
@@ -42,7 +44,7 @@ defmodule StreamingGraph.NodeTest do
                {:add_half_edge, {:incoming, "EVENT", other_node_id}}
              )
 
-    assert :ok = Testing.wait_for_quiescence(1_000)
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
 
     node_snapshot = NodeRouter.get_node_snapshot(node_id)
 
@@ -58,7 +60,7 @@ defmodule StreamingGraph.NodeTest do
     log =
       capture_log(fn ->
         assert :ok = NodeRouter.send_to_node(node_id, :not_a_write_operation)
-        assert :ok = Testing.wait_for_quiescence(1_000)
+        assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
       end)
 
     assert log =~ "[warning]"

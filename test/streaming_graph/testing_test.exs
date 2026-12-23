@@ -7,6 +7,8 @@ defmodule StreamingGraph.TestingTest do
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.Testing
 
+  @default_graph_id StreamingGraph.default_graph_id()
+
   setup do
     on_exit(fn ->
       assert :ok = Testing.clear_live_nodes()
@@ -17,14 +19,14 @@ defmodule StreamingGraph.TestingTest do
 
   test "quiescence returns immediately when no messages are in flight" do
     assert 0 == InFlightCounter.read()
-    assert :ok = Testing.wait_for_quiescence(1_000)
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
   end
 
   test "quiescence waits until all sent protocol messages are handled" do
     node_id = NodeId.from_values(["quiescence-wait", System.unique_integer([:positive])])
 
     assert :ok = NodeRouter.send_to_node(node_id, {:add_label, "Process"})
-    assert :ok = Testing.wait_for_quiescence(1_000)
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
     assert 0 == InFlightCounter.read()
   end
 
@@ -33,11 +35,20 @@ defmodule StreamingGraph.TestingTest do
 
     try do
       assert_raise RuntimeError, ~r/timed out after 30 ms waiting for quiescence/, fn ->
-        Testing.wait_for_quiescence(30)
+        Testing.wait_for_quiescence(@default_graph_id, 30)
       end
     after
       assert :ok = InFlightCounter.decrement()
     end
+  end
+
+  test "quiescence uses the default timeout for the addressed graph" do
+    node_id = NodeId.from_values(["testing-graph-id", System.unique_integer([:positive])])
+
+    assert :ok = NodeRouter.send_to_node(node_id, {:add_label, "Marker"})
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.clear_live_nodes(@default_graph_id)
+    assert :ok = Testing.clear_live_nodes(1_000)
   end
 
   describe "clear_live_nodes/0" do
@@ -97,7 +108,7 @@ defmodule StreamingGraph.TestingTest do
       assert :ok = Testing.clear_live_nodes()
 
       assert 0 == InFlightCounter.read()
-      assert :ok = Testing.wait_for_quiescence(1_000)
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
     end
 
     test "clears a graph addressed by id and accepts an explicit timeout" do

@@ -13,6 +13,8 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   alias StreamingGraph.OneShot.Plan
   alias StreamingGraph.Testing
 
+  @default_graph_id StreamingGraph.default_graph_id()
+
   @file_id NodeId.from_values(["executor-test", "file"])
   @other_id NodeId.from_values(["executor-test", "other"])
 
@@ -246,7 +248,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       right = NodeId.from_values(["executor-test", "edge-right"])
       create_event_edge(@file_id, left)
       create_event_edge(@file_id, right)
-      Testing.wait_for_quiescence()
+      Testing.wait_for_quiescence(@default_graph_id)
 
       # The expand binds `n` once per existing neighbor, so the create_edge
       # step runs once per binding and adds one LINK edge per neighbor.
@@ -370,7 +372,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       :ok = NodeRouter.apply_write_operations(right, [{:set_property, "seed", 2}])
       create_event_edge(@file_id, left)
       create_event_edge(@file_id, right)
-      Testing.wait_for_quiescence()
+      Testing.wait_for_quiescence(@default_graph_id)
 
       # The expand binds `n` once per seeded neighbor, so the write expression
       # must evaluate once per binding: each node copies its own seed.
@@ -484,7 +486,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
       create_event_edge(event_a, @file_id)
       create_event_edge(event_b, @file_id)
-      Testing.wait_for_quiescence()
+      Testing.wait_for_quiescence(@default_graph_id)
 
       plan =
         plan_with_columns(
@@ -503,7 +505,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
     test "an expand follows outgoing half-edges from the from-variable's point of view" do
       create_event_edge(@file_id, @other_id)
-      Testing.wait_for_quiescence()
+      Testing.wait_for_quiescence(@default_graph_id)
 
       plan =
         plan_with_columns(
@@ -521,7 +523,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     test "an expand with both endpoints bound keeps the binding when the half-edge exists" do
       event = NodeId.from_values(["executor-test", "event"])
       create_event_edge(event, @file_id)
-      Testing.wait_for_quiescence()
+      Testing.wait_for_quiescence(@default_graph_id)
 
       plan =
         plan_with_columns(
@@ -766,7 +768,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       event = NodeId.from_values(["executor-test", "cached-event"])
       :ok = NodeRouter.apply_write_operations(@file_id, [{:add_label, "File"}])
       create_event_edge(event, @file_id)
-      Testing.wait_for_quiescence()
+      Testing.wait_for_quiescence(@default_graph_id)
 
       # The expand reads the file's snapshot, then the HasLabel filter reads it
       # again; the per-query cache must fetch it from the node only once.
@@ -823,7 +825,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       :ok = NodeRouter.apply_write_operations(right, [{:set_property, "seed", 2}])
       create_event_edge(@file_id, left)
       create_event_edge(@file_id, right)
-      Testing.wait_for_quiescence()
+      Testing.wait_for_quiescence(@default_graph_id)
 
       plan =
         plan_with_columns(
@@ -874,7 +876,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "kind", "doc"}])
       create_event_edge(event_a, @file_id)
       create_event_edge(event_b, @file_id)
-      Testing.wait_for_quiescence()
+      Testing.wait_for_quiescence(@default_graph_id)
 
       expand = [
         {:anchor, "file", {:node_id, parameter("fileId")}},
@@ -1105,7 +1107,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       {_name, {source_id, target_id}} -> create_event_edge(source_id, target_id)
     end)
 
-    Testing.wait_for_quiescence()
+    Testing.wait_for_quiescence(@default_graph_id)
     :ok
   end
 

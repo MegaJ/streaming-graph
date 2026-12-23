@@ -10,6 +10,8 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
   alias StreamingGraph.Testing
   alias StreamingGraph.WriteOperations
 
+  @default_graph_id StreamingGraph.default_graph_id()
+
   @property_runs 15
   @node_count 4
   @edge_types ["EVENT", "NEXT"]
@@ -34,7 +36,7 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
         {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
       )
 
-    assert :ok = Testing.wait_for_quiescence(2_000)
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 2_000)
     assert 0 == InFlightCounter.read()
 
     source_snapshot = NodeRouter.get_node_snapshot(source_id)
@@ -64,7 +66,7 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
         {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
       )
 
-    assert :ok = Testing.wait_for_quiescence(2_000)
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 2_000)
 
     first_source_snapshot = NodeRouter.get_node_snapshot(source_id)
     first_target_snapshot = NodeRouter.get_node_snapshot(target_id)
@@ -85,7 +87,7 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
         {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
       )
 
-    assert :ok = Testing.wait_for_quiescence(2_000)
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 2_000)
 
     assert NodeRouter.get_node_snapshot(source_id) == first_source_snapshot
     assert NodeRouter.get_node_snapshot(target_id) == first_target_snapshot
@@ -121,7 +123,7 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
       )
       |> Enum.each(fn result -> assert {:ok, :ok} = result end)
 
-      assert :ok = Testing.wait_for_quiescence(2_000)
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id, 2_000)
       assert 0 == InFlightCounter.read()
 
       expected_half_edges = expected_half_edges(node_ids, edges)

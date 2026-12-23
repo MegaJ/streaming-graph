@@ -21,17 +21,19 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
   alias StreamingGraph.Testing.BatchMatcher
   alias StreamingGraph.Testing.StandingQueryOracleGenerators
 
+  @default_graph_id StreamingGraph.default_graph_id()
+
   @moduletag timeout: 300_000
   @default_max_runs 100
 
   setup do
     Registry.clear()
-    Manager.clear()
+    Manager.clear(@default_graph_id)
     assert :ok = Testing.clear_live_nodes()
 
     on_exit(fn ->
       Registry.clear()
-      Manager.clear()
+      Manager.clear(@default_graph_id)
       assert :ok = Testing.clear_live_nodes()
     end)
 
@@ -48,7 +50,8 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
           ) do
       # Register before writes so the engine processes the same facts as the oracle,
       # but in a random order and with duplicate deliveries.
-      assert {:ok, standing_query_id} = Manager.register(generated.standing_query)
+      assert {:ok, standing_query_id} =
+               Manager.register(@default_graph_id, generated.standing_query)
 
       # TODO(https://github.com/MegaJ/streaming-graph/issues/69): this materializes
       # every node in the oracle graph map, including isolated nodes with no
@@ -66,13 +69,13 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
         :ok = NodeRouter.send_to_node(node_id, operation)
       end)
 
-      assert :ok = Testing.wait_for_quiescence()
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
 
       expected_root_ids = BatchMatcher.match(generated.graph, generated.standing_query)
 
       actual_root_ids =
         standing_query_id
-        |> Manager.matched_node_ids()
+        |> then(&Manager.matched_node_ids(@default_graph_id, &1))
         |> MapSet.intersection(MapSet.new(Map.keys(generated.graph)))
 
       assert actual_root_ids == expected_root_ids
@@ -85,7 +88,7 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
       # intersection with this case's graph; suite-level teardown happens in
       # setup/on_exit via `Testing.clear_live_nodes/0`.
       Registry.clear()
-      Manager.clear()
+      Manager.clear(@default_graph_id)
     end
   end
 
