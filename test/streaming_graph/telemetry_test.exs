@@ -21,6 +21,20 @@ defmodule StreamingGraph.TelemetryTest do
     assert_receive {:telemetry_event, @node_started_event, %{count: 1}, %{node_id: ^node_id}}
   end
 
+  test "the transitional shim emits the event for the default graph" do
+    node_id = unique_node_id("telemetry-default-shim")
+    handler_id = unique_handler_id()
+    test_process = self()
+
+    :ok = attach_forwarding_handler(handler_id, test_process)
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+
+    assert :ok = Telemetry.node_started(node_id)
+
+    assert_receive {:telemetry_event, @node_started_event, %{count: 1},
+                    %{graph_id: "default", node_id: ^node_id}}
+  end
+
   test "detaching the handler stops deliveries to that test process" do
     handler_id = unique_handler_id()
     test_process = self()

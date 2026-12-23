@@ -16,7 +16,7 @@ defmodule StreamingGraph.NodeTest do
     Process.unlink(node_pid)
     on_exit(fn -> GenServer.stop(node_pid, :normal, 1_000) end)
 
-    assert [{^node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{^node_pid, nil}] = NodeRegistry.lookup(StreamingGraph.default_graph_id(), node_id)
     assert node_pid == GenServer.whereis(NodeRegistry.via_tuple(node_id))
     assert {:error, {:already_started, ^node_pid}} = Node.start_link(node_id)
 
@@ -57,6 +57,10 @@ defmodule StreamingGraph.NodeTest do
     log =
       capture_log(fn ->
         assert :ok = NodeRouter.send_to_node(node_id, :not_a_write_operation)
+
+        assert :ok =
+                 NodeRouter.apply_write_operations(node_id, [:also_not_a_write_operation])
+
         assert :ok = Testing.wait_for_quiescence(1_000)
       end)
 
@@ -64,7 +68,27 @@ defmodule StreamingGraph.NodeTest do
     assert log =~ NodeId.to_string(node_id)
     assert log =~ "ignored unsupported message"
     assert log =~ inspect(:not_a_write_operation)
+    assert log =~ inspect(:also_not_a_write_operation)
     assert 0 == InFlightCounter.read()
+  end
+
+  test "a neighbor answer for an unregistered standing query is ignored" do
+    node_id = unique_node_id("unknown-query-answer")
+    neighbor_id = unique_node_id("unknown-query-neighbor")
+
+    assert :ok =
+             NodeRouter.send_to_node(
+               node_id,
+               {:subpattern_answer_changed, "missing-query", "missing-subpattern", neighbor_id,
+                true}
+             )
+
+    assert :ok = Testing.wait_for_quiescence(1_000)
+
+    node_snapshot = NodeRouter.get_node_snapshot(node_id)
+
+    assert node_snapshot.node_id == node_id
+    assert node_snapshot.standing_query_states == %{}
   end
 
   defp unique_node_id(prefix),

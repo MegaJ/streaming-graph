@@ -10,9 +10,9 @@ defmodule StreamingGraph.NodeRouterTest do
   test "sending to a node starts it lazily and applies the write" do
     node_id = unique_node_id("lazy-start")
 
-    assert [] == Registry.lookup(NodeRegistry, node_id)
+    assert [] == NodeRegistry.lookup(StreamingGraph.default_graph_id(), node_id)
     assert :ok = NodeRouter.send_to_node(node_id, {:add_label, "Process"})
-    assert [{_node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{_node_pid, nil}] = NodeRegistry.lookup(StreamingGraph.default_graph_id(), node_id)
 
     node_snapshot = NodeRouter.get_node_snapshot(node_id)
 
@@ -25,13 +25,13 @@ defmodule StreamingGraph.NodeRouterTest do
   test "get_node_snapshot starts an otherwise unaddressed node" do
     node_id = unique_node_id("snapshot-start")
 
-    assert [] == Registry.lookup(NodeRegistry, node_id)
+    assert [] == NodeRegistry.lookup(StreamingGraph.default_graph_id(), node_id)
     node_snapshot = NodeRouter.get_node_snapshot(node_id)
 
     assert node_snapshot.node_id == node_id
     assert node_snapshot.properties == %{}
     assert MapSet.to_list(node_snapshot.labels) == []
-    assert [{_node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{_node_pid, nil}] = NodeRegistry.lookup(StreamingGraph.default_graph_id(), node_id)
   end
 
   test "replaying writes leaves the same snapshot" do
@@ -47,12 +47,12 @@ defmodule StreamingGraph.NodeRouterTest do
     Enum.each(operations, &NodeRouter.send_to_node(node_id, &1))
     assert :ok = Testing.wait_for_quiescence(1_000)
     first_snapshot = NodeRouter.get_node_snapshot(node_id)
-    assert [{node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{node_pid, nil}] = NodeRegistry.lookup(StreamingGraph.default_graph_id(), node_id)
 
     Enum.each(operations, &NodeRouter.send_to_node(node_id, &1))
     assert :ok = Testing.wait_for_quiescence(1_000)
     second_snapshot = NodeRouter.get_node_snapshot(node_id)
-    assert [{^node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{^node_pid, nil}] = NodeRegistry.lookup(StreamingGraph.default_graph_id(), node_id)
 
     assert second_snapshot == first_snapshot
     assert second_snapshot.properties == %{"pid" => 42}
@@ -74,7 +74,7 @@ defmodule StreamingGraph.NodeRouterTest do
 
     assert Enum.all?(results, &match?({:ok, :ok}, &1))
     assert :ok = Testing.wait_for_quiescence(1_000)
-    assert [{_node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{_node_pid, nil}] = NodeRegistry.lookup(StreamingGraph.default_graph_id(), node_id)
 
     node_snapshot = NodeRouter.get_node_snapshot(node_id)
 

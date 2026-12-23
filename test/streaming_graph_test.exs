@@ -3,7 +3,7 @@ defmodule StreamingGraphTest do
 
   doctest StreamingGraph
 
-  test "greets the world" do
-    assert StreamingGraph.hello() == :world
+  test "the default graph id is the graph the application starts at boot" do
+    assert StreamingGraph.default_graph_id() == "default"
   end
 end

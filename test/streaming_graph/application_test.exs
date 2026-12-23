@@ -1,25 +1,24 @@
 defmodule StreamingGraph.ApplicationTest do
-  use ExUnit.Case, async: true
+  # The supervision tree is inspected as shared mutable state: graph instances
+  # can start and stop under the same supervisor from other suites, so this
+  # suite must not run in parallel with them.
+  use ExUnit.Case, async: false
 
   alias StreamingGraph.Application
   alias StreamingGraph.Cypher.Parser.DecypherPort
-  alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
-  alias StreamingGraph.NodeSupervisor
 
-  test "graph services start, followed by standing-query services" do
+  test "the graphs registry, node registry, and one default graph start at boot" do
     children = Supervisor.which_children(StreamingGraph.Supervisor)
     child_names = Enum.map(children, &elem(&1, 0))
 
     # Supervisor.which_children/1 reports children in reverse start order.
     assert child_names == [
              DecypherPort,
-             StreamingGraph.StandingQuery.Manager,
-             StreamingGraph.StandingQuery.Registry,
-             InFlightCounter,
-             NodeSupervisor,
-             NodeRegistry
+             {StreamingGraph.Graph.Supervisor, StreamingGraph.default_graph_id()},
+             NodeRegistry,
+             StreamingGraph.Graphs
            ]
 
     assert {:error, {:already_started, supervisor_pid}} = Application.start(:normal, [])
@@ -46,10 +45,13 @@ defmodule StreamingGraph.ApplicationTest do
     end
   end
 
-  test "the node registry uses unique node-id keys" do
+  test "the node registry scopes node ids per graph" do
+    graph_id = StreamingGraph.default_graph_id()
     node_id = NodeId.from_values(["application-test-unused"])
 
-    assert {:via, Registry, {NodeRegistry, ^node_id}} = NodeRegistry.via_tuple(node_id)
-    assert [] == Registry.lookup(NodeRegistry, node_id)
+    assert {:via, Registry, {NodeRegistry, {^graph_id, ^node_id}}} =
+             NodeRegistry.via_tuple(graph_id, node_id)
+
+    assert [] == NodeRegistry.lookup(graph_id, node_id)
   end
 end

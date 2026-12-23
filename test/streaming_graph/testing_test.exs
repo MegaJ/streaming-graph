@@ -40,6 +40,35 @@ defmodule StreamingGraph.TestingTest do
     end
   end
 
+  test "the graph-id shim variants operate on the default graph" do
+    node_id = NodeId.from_values(["testing-shim-default", System.unique_integer([:positive])])
+
+    assert :ok = NodeRouter.send_to_node(node_id, {:add_label, "Marker"})
+    assert :ok = Testing.wait_for_quiescence(StreamingGraph.default_graph_id())
+    assert :ok = Testing.clear_live_nodes(StreamingGraph.default_graph_id())
+    assert :ok = Testing.clear_live_nodes(1_000)
+    assert :ok = Testing.wait_for_quiescence(1_000)
+  end
+
+  test "clear_live_nodes raises when a node registration cannot be terminated" do
+    graph_id = "testing-test-stubborn-#{System.unique_integer([:positive])}"
+
+    stub_node_id =
+      NodeId.from_values(["testing-test-stubborn", System.unique_integer([:positive])])
+
+    assert {:ok, _graph_supervisor_pid} = StreamingGraph.start_graph(graph_id)
+
+    # The test process registers itself as the graph's node, so the node stays
+    # "live" and cannot be terminated by the graph's node supervisor.
+    assert {:ok, _owner_pid} = Registry.register(NodeRegistry, {graph_id, stub_node_id}, nil)
+
+    on_exit(fn -> StreamingGraph.stop_graph(graph_id) end)
+
+    assert_raise RuntimeError, ~r/timed out after 10 ms clearing live nodes/, fn ->
+      Testing.clear_live_nodes(graph_id, 10)
+    end
+  end
+
   describe "clear_live_nodes/0" do
     test "terminates every live node process and empties the node registry" do
       node_ids =

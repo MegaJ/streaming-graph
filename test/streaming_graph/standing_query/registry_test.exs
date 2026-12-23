@@ -7,6 +7,11 @@ defmodule StreamingGraph.StandingQuery.RegistryTest do
   setup do
     # Registry is started by the application; clear any state left by other tests.
     Registry.clear()
+
+    # `TestingTest` lazily restarts nodes, and `Node.init/1` seeds itself from
+    # `Registry.all/0`: a query left here would leak into later suites.
+    on_exit(fn -> Registry.clear() end)
+
     :ok
   end
 
