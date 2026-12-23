@@ -428,7 +428,12 @@ A node "participates" in its root subpattern always, and in any other subpattern
 
 ## 9. One-shot queries
 
-One-shot queries use the same parser as standing queries (section 10), but they have their own lowering, IR, and executor. A separate lowering module reads the decypher AST and emits `Expression` structs (section 10.6) plus the IR, the **plan**: an ordered list of steps that transform a stream of rows. The standing-query normalizer emits `StandingQuery` structs for the distributed evaluator (section 8) instead. What the two lowerings share is the parser and the path, node, and relationship lowering (sg-zhn.4) — not the expression lowering.
+One-shot queries use the same parser as standing queries (section 10), but they have their own lowering, IR, and executor. The lowering reads the decypher AST and emits two different things:
+
+- **`Expression` structs (section 10.6)** are the IR for a single scalar value: `$that.pid`, `n.time < 5`, `` `text.urlencode`(...) ``. They know nothing about rows, nodes, or steps.
+- **The plan (section 9.3)** is the IR for the whole query: which variables bind to which node ids, which pattern edges must exist between bound nodes, which predicates hold, and what is written. Its `filter` and write steps contain `Expression` structs; the relationship goes one way.
+
+The decypher AST is neither of those: it is the parser's output, and only the lowering modules read it. The standing-query normalizer emits `StandingQuery` structs for the distributed evaluator (section 8) instead. What the two lowerings share is the parser and the path, node, and relationship lowering (sg-zhn.4) — not the expression lowering.
 
 ### 9.1 Model
 
@@ -618,7 +623,7 @@ Worked example, the enrichment query: `file` is anchored by `id(file) = $that.fi
 
 ### 10.6 Expression IR
 
-Lowering turns decypher expression nodes into these structs, our only representation of an expression:
+Lowering turns decypher expression nodes into these structs — the value layer of the one-shot IR; the plan (section 9.3) is the query layer that embeds them in its filter and write steps:
 
 ```elixir
 defmodule StreamingGraph.Cypher.Expression do
