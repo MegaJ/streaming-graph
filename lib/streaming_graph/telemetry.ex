@@ -35,6 +35,7 @@ defmodule StreamingGraph.Telemetry do
   node lifecycle event.
   """
 
+  alias StreamingGraph.Graphs
   alias StreamingGraph.NodeState
 
   @typedoc "A telemetry event name."
@@ -73,14 +74,25 @@ defmodule StreamingGraph.Telemetry do
   def event_name(event_key), do: Map.fetch!(@event_names, event_key)
 
   @doc """
-  Emits `[:streaming_graph, :node, :started]` for a node that just started.
+  Emits `[:streaming_graph, :node, :started]` for a node that just started in
+  the addressed graph.
 
-  Measurements are `%{count: 1}` and metadata is `%{node_id: node_id}`.
+  Measurements are `%{count: 1}` and metadata is
+  `%{graph_id: graph_id, node_id: node_id}`.
   """
-  @spec node_started(NodeState.node_id()) :: :ok
-  def node_started(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
+  @spec node_started(Graphs.graph_id(), NodeState.node_id()) :: :ok
+  def node_started(graph_id, node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
     # `:count` is the measurement key that counter metrics aggregate. Each event
     # is one node start, so the measurement is 1, not a running total.
-    :telemetry.execute(event_name(:node_started), %{count: 1}, %{node_id: node_id})
+    :telemetry.execute(event_name(:node_started), %{count: 1}, %{
+      graph_id: graph_id,
+      node_id: node_id
+    })
+  end
+
+  @doc "Transitional shim: emits the node lifecycle event for the default graph."
+  @spec node_started(NodeState.node_id()) :: :ok
+  def node_started(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
+    node_started(StreamingGraph.default_graph_id(), node_id)
   end
 end

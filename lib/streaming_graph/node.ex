@@ -40,10 +40,15 @@ defmodule StreamingGraph.Node do
 
   require Logger
 
+  @typedoc "The GenServer state: which graph the node belongs to and its graph data."
+  @type state :: %{graph_id: Graphs.graph_id(), node_state: NodeState.t()}
+
   @doc "Starts a node of the addressed graph, registered under its canonical node id."
   @spec start_link(Graphs.graph_id(), NodeState.node_id()) :: GenServer.on_start()
   def start_link(graph_id, node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
-    GenServer.start_link(__MODULE__, node_id, name: NodeRegistry.via_tuple(graph_id, node_id))
+    GenServer.start_link(__MODULE__, {graph_id, node_id},
+      name: NodeRegistry.via_tuple(graph_id, node_id)
+    )
   end
 
   @doc "Transitional shim: starts the node in the default graph."
@@ -70,8 +75,8 @@ defmodule StreamingGraph.Node do
   end
 
   @impl GenServer
-  def init(node_id) do
-    Telemetry.node_started(node_id)
+  def init({graph_id, node_id}) do
+    Telemetry.node_started(graph_id, node_id)
 
     {node_state, reversed_message_batches} =
       Enum.reduce(
@@ -83,46 +88,47 @@ defmodule StreamingGraph.Node do
         end
       )
 
-    reversed_message_batches
-    |> Enum.reverse()
-    |> List.flatten()
-    |> dispatch_messages()
+    seed_messages = reversed_message_batches |> Enum.reverse() |> List.flatten()
+    dispatch_messages(graph_id, seed_messages)
 
-    {:ok, node_state}
+    {:ok, %{graph_id: graph_id, node_state: node_state}}
   end
 
   @impl GenServer
-  def handle_call(:get_node_snapshot, _from, node_state), do: {:reply, node_state, node_state}
+  def handle_call(:get_node_snapshot, _from, state), do: {:reply, state.node_state, state}
 
   @impl GenServer
-  def handle_call({:apply_write_operations, operations}, _from, node_state)
-      when is_list(operations) do
-    {updated_node_state, outgoing_messages} = apply_write_batch(operations, node_state)
-    dispatch_messages(outgoing_messages)
+  def handle_call({:apply_write_operations, operations}, _from, state) when is_list(operations) do
+    {updated_node_state, outgoing_messages} =
+      apply_write_batch(state.graph_id, operations, state.node_state)
+
+    dispatch_messages(state.graph_id, outgoing_messages)
 
     # The router counted this batch as in flight when it sent it. Dispatch
     # outgoing messages before decrementing so quiescence never observes zero
     # while a cascade is still pending.
     InFlightCounter.decrement()
-    {:reply, :ok, updated_node_state}
+    {:reply, :ok, %{state | node_state: updated_node_state}}
   end
 
   @impl GenServer
-  def handle_cast(message, node_state) do
-    {updated_node_state, outgoing_messages} = apply_supported_operation(message, node_state)
-    dispatch_messages(outgoing_messages)
+  def handle_cast(message, state) do
+    {updated_node_state, outgoing_messages} =
+      apply_supported_operation(state.graph_id, message, state.node_state)
+
+    dispatch_messages(state.graph_id, outgoing_messages)
 
     InFlightCounter.decrement()
-    {:noreply, updated_node_state}
+    {:noreply, %{state | node_state: updated_node_state}}
   end
 
   # Applies a direct write batch without evaluating each operation separately.
   # It reports whether any operation changed state and evaluates participating
   # subpatterns once at the end.
-  defp apply_write_batch(operations, node_state) do
+  defp apply_write_batch(graph_id, operations, node_state) do
     {updated_node_state, changed?} =
       Enum.reduce(operations, {node_state, false}, fn operation, {current_state, any_changed?} ->
-        case apply_write_without_evaluation(operation, current_state) do
+        case apply_write_without_evaluation(graph_id, operation, current_state) do
           {:changed, next_state} -> {next_state, true}
           :unchanged -> {current_state, any_changed?}
         end
@@ -138,36 +144,44 @@ defmodule StreamingGraph.Node do
   # Applies one supported write operation and returns its `:changed`/`:unchanged`
   # result without triggering evaluation.
   defp apply_write_without_evaluation(
+         _graph_id,
          {:set_property, _property_key, _value} = operation,
          node_state
        ), do: WriteOperations.apply_write_operation(node_state, operation)
 
-  defp apply_write_without_evaluation({:add_label, _label} = operation, node_state),
+  defp apply_write_without_evaluation(_graph_id, {:add_label, _label} = operation, node_state),
     do: WriteOperations.apply_write_operation(node_state, operation)
 
-  defp apply_write_without_evaluation({:add_half_edge, _half_edge} = operation, node_state),
-    do: WriteOperations.apply_write_operation(node_state, operation)
+  defp apply_write_without_evaluation(
+         _graph_id,
+         {:add_half_edge, _half_edge} = operation,
+         node_state
+       ), do: WriteOperations.apply_write_operation(node_state, operation)
 
   # Unknown messages are logged and ignored rather than crashing the node.
-  defp apply_write_without_evaluation(unsupported_operation, node_state) do
-    log_unsupported_message(node_state, unsupported_operation)
+  defp apply_write_without_evaluation(graph_id, unsupported_operation, node_state) do
+    log_unsupported_message(graph_id, node_state, unsupported_operation)
     :unchanged
   end
 
   # Applies one write operation sent as a cast and evaluates all participating
   # subpatterns when the operation changed state.
-  defp apply_supported_operation({:set_property, _property_key, _value} = operation, node_state),
+  defp apply_supported_operation(
+         _graph_id,
+         {:set_property, _property_key, _value} = operation,
+         node_state
+       ), do: apply_operation_and_evaluate(operation, node_state)
+
+  defp apply_supported_operation(_graph_id, {:add_label, _label} = operation, node_state),
     do: apply_operation_and_evaluate(operation, node_state)
 
-  defp apply_supported_operation({:add_label, _label} = operation, node_state),
-    do: apply_operation_and_evaluate(operation, node_state)
-
-  defp apply_supported_operation({:add_half_edge, _half_edge} = operation, node_state),
+  defp apply_supported_operation(_graph_id, {:add_half_edge, _half_edge} = operation, node_state),
     do: apply_operation_and_evaluate(operation, node_state)
 
   # Records root participation for a newly registered query and evaluates the
   # root subpattern against the node's current state.
   defp apply_supported_operation(
+         _graph_id,
          {:register_standing_query, %StandingQuery{} = standing_query},
          node_state
        ) do
@@ -177,6 +191,7 @@ defmodule StreamingGraph.Node do
   # Records a new subscriber for one subpattern and evaluates that subpattern so
   # the subscriber gets an immediate answer if the node already satisfies it.
   defp apply_supported_operation(
+         _graph_id,
          {:subscribe_to_subpattern, standing_query_id, subpattern_id, subscriber_id,
           required_half_edge_or_nil},
          node_state
@@ -192,6 +207,7 @@ defmodule StreamingGraph.Node do
   # Stores a neighbor's answer and re-evaluates the parent subpattern, because
   # that answer may be the last missing child requirement.
   defp apply_supported_operation(
+         _graph_id,
          {:subpattern_answer_changed, standing_query_id, subpattern_id, answering_node_id,
           satisfied?},
          node_state
@@ -208,6 +224,7 @@ defmodule StreamingGraph.Node do
   # `:standing_query_matched` is sent to the manager, never to a node. Log it
   # instead of silently ignoring it so protocol mistakes are visible.
   defp apply_supported_operation(
+         _graph_id,
          {:standing_query_matched, standing_query_id, root_node_id},
          node_state
        ) do
@@ -224,8 +241,8 @@ defmodule StreamingGraph.Node do
   end
 
   # Unknown cast messages are logged and ignored; the node keeps its state.
-  defp apply_supported_operation(unsupported_message, node_state) do
-    log_unsupported_message(node_state, unsupported_message)
+  defp apply_supported_operation(graph_id, unsupported_message, node_state) do
+    log_unsupported_message(graph_id, node_state, unsupported_message)
     {node_state, []}
   end
 
@@ -411,24 +428,26 @@ defmodule StreamingGraph.Node do
     end
   end
 
-  # Sends each outgoing message to its destination. Root matches go to the
-  # manager; every other message goes to a node through the router, which
-  # validates the destination node id.
-  defp dispatch_messages(messages) do
+  # Sends each outgoing message to its destination inside the addressed graph.
+  # Root matches go to the manager; every other message goes to a node through
+  # the router, which validates the destination node id.
+  defp dispatch_messages(graph_id, messages) do
     Enum.each(messages, fn
       {:standing_query_manager, {:standing_query_matched, standing_query_id, root_node_id}} ->
         StandingQueryManager.notify_match(standing_query_id, root_node_id)
 
       {target_node_id, protocol_message} ->
-        NodeRouter.send_to_node(target_node_id, protocol_message)
+        NodeRouter.send_to_node(graph_id, target_node_id, protocol_message)
     end)
   end
 
-  # Logs a message the node does not understand, including enough of its shape
-  # to debug the sender without dumping unbounded terms.
-  defp log_unsupported_message(node_state, unsupported_message) do
+  # Logs a message the node does not understand, including which graph it is
+  # part of and enough of the message's shape to debug the sender without
+  # dumping unbounded terms.
+  defp log_unsupported_message(graph_id, node_state, unsupported_message) do
     Logger.warning(
-      "node #{NodeId.to_string(node_state.node_id)} ignored unsupported message: " <>
+      "graph #{inspect(graph_id)} node #{NodeId.to_string(node_state.node_id)} " <>
+        "ignored unsupported message: " <>
         inspect(unsupported_message, limit: 10, printable_limit: 200)
     )
   end
