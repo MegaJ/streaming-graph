@@ -89,7 +89,7 @@ defmodule StreamingGraph.Testing do
       NodeRegistry.list_node_ids(graph_id) == [] ->
         # Terminated nodes discard their unprocessed casts, so their in-flight
         # counts can never be decremented by anyone.
-        InFlightCounter.reset()
+        InFlightCounter.reset(graph_id)
 
         :ok
 

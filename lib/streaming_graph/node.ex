@@ -107,7 +107,7 @@ defmodule StreamingGraph.Node do
     # The router counted this batch as in flight when it sent it. Dispatch
     # outgoing messages before decrementing so quiescence never observes zero
     # while a cascade is still pending.
-    InFlightCounter.decrement()
+    InFlightCounter.decrement(state.graph_id)
     {:reply, :ok, %{state | node_state: updated_node_state}}
   end
 
@@ -118,7 +118,7 @@ defmodule StreamingGraph.Node do
 
     dispatch_messages(state.graph_id, outgoing_messages)
 
-    InFlightCounter.decrement()
+    InFlightCounter.decrement(state.graph_id)
     {:noreply, %{state | node_state: updated_node_state}}
   end
 
