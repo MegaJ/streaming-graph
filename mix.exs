@@ -93,7 +93,7 @@ defmodule StreamingGraph.MixProject do
       {:igniter, "~> 0.9", only: [:dev, :test], runtime: false},
       {:usage_rules, "~> 1.1", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.14", only: [:dev, :test], runtime: false},
-      {:quokka, "~> 2.13", only: [:dev, :test], runtime: false},
+      {:burnish, "~> 0.1", only: [:dev, :test], runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       # Engine dependencies (docs/ARCHITECTURE.md section 1.3).
       {:telemetry, "~> 1.0"},
