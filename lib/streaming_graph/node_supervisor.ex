@@ -5,6 +5,7 @@ defmodule StreamingGraph.NodeSupervisor do
 
   use DynamicSupervisor
 
+  alias StreamingGraph.Graphs
   alias StreamingGraph.Node
   alias StreamingGraph.NodeState
 
@@ -21,5 +22,8 @@ defmodule StreamingGraph.NodeSupervisor do
   end
 
   @impl DynamicSupervisor
-  def init(:ok), do: DynamicSupervisor.init(strategy: :one_for_one)
+  def init(:ok) do
+    :ok = Graphs.register_component(StreamingGraph.default_graph_id(), :node_supervisor, self())
+    DynamicSupervisor.init(strategy: :one_for_one)
+  end
 end

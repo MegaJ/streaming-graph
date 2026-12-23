@@ -12,6 +12,7 @@ defmodule StreamingGraph.StandingQuery.Manager do
 
   use GenServer
 
+  alias StreamingGraph.Graphs
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
@@ -96,6 +97,13 @@ defmodule StreamingGraph.StandingQuery.Manager do
 
   @impl GenServer
   def init(_options) do
+    :ok =
+      Graphs.register_component(
+        StreamingGraph.default_graph_id(),
+        :standing_query_manager,
+        self()
+      )
+
     {:ok, initial_state()}
   end
 

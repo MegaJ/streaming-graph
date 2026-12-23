@@ -8,6 +8,7 @@ defmodule StreamingGraph.StandingQuery.Registry do
 
   use GenServer
 
+  alias StreamingGraph.Graphs
   alias StreamingGraph.StandingQuery
 
   @table_name __MODULE__
@@ -27,6 +28,13 @@ defmodule StreamingGraph.StandingQuery.Registry do
         read_concurrency: true,
         write_concurrency: true
       ])
+
+    :ok =
+      Graphs.register_component(
+        StreamingGraph.default_graph_id(),
+        :standing_query_registry,
+        table_name
+      )
 
     {:ok, %{table_name: table_name}}
   end

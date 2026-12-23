@@ -5,6 +5,13 @@ defmodule StreamingGraph.NodeRegistry do
 
   alias StreamingGraph.NodeState
 
+  @typedoc "The name of this shared registry, as passed to `Registry` functions."
+  @type t :: __MODULE__
+
+  @doc "Returns the name of the shared node registry."
+  @spec registry_name() :: t()
+  def registry_name, do: __MODULE__
+
   @doc "Returns the child specification for the unique-keyed registry."
   @spec child_spec(keyword()) :: map()
   def child_spec(options \\ []) do
