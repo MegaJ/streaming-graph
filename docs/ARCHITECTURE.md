@@ -428,7 +428,7 @@ A node "participates" in its root subpattern always, and in any other subpattern
 
 ## 9. One-shot queries
 
-One-shot queries share the parser and the expression lowering with standing queries (section 10) but have their own IR and executor. The IR is the **plan**: an ordered list of steps that transform a stream of rows.
+One-shot queries use the same parser as standing queries (section 10), but they have their own lowering, IR, and executor. A separate lowering module reads the decypher AST and emits `Expression` structs (section 10.6) plus the IR, the **plan**: an ordered list of steps that transform a stream of rows. The standing-query normalizer emits `StandingQuery` structs for the distributed evaluator (section 8) instead. What the two lowerings share is the parser and the path, node, and relationship lowering (sg-zhn.4) — not the expression lowering.
 
 ### 9.1 Model
 
