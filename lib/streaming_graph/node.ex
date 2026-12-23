@@ -127,7 +127,8 @@ defmodule StreamingGraph.Node do
   defp apply_write_without_evaluation(
          {:set_property, _property_key, _value} = operation,
          node_state
-       ), do: WriteOperations.apply_write_operation(node_state, operation)
+       ),
+       do: WriteOperations.apply_write_operation(node_state, operation)
 
   defp apply_write_without_evaluation({:add_label, _label} = operation, node_state),
     do: WriteOperations.apply_write_operation(node_state, operation)
@@ -324,7 +325,8 @@ defmodule StreamingGraph.Node do
   # manager, not stored as a parent's neighbor answer.
   defp store_neighbor_answer_and_evaluate(node_state, _standing_query, %{
          parent_subpattern_id: nil
-       }), do: {node_state, []}
+       }),
+       do: {node_state, []}
 
   # Stores the answer under the parent subpattern and re-evaluates that parent.
   defp store_neighbor_answer_and_evaluate(node_state, standing_query, %{
