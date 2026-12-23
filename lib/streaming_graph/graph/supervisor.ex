@@ -1,0 +1,64 @@
+defmodule StreamingGraph.Graph.Supervisor do
+  @moduledoc """
+  Supervisor of one graph instance's per-graph components.
+
+  Children, in start order:
+
+      StreamingGraph.NodeSupervisor          (dynamic supervisor for the graph's nodes)
+      StreamingGraph.StandingQuery.Registry  (unnamed public ETS table per graph)
+      StreamingGraph.StandingQuery.Manager   (GenServer per graph)
+      StreamingGraph.InFlightCounter         (:counters ref per graph)
+
+  Every child registers its live resource under `{graph_id, component}` in
+  `StreamingGraph.Graphs` from its own `init/1`. The node registry is shared
+  by all graphs and lives under the application supervisor instead.
+
+  The supervisor registers itself under `{graph_id, :graph_supervisor}` so
+  `StreamingGraph.Graphs.stop_graph/1` can find and terminate it; a dying
+  graph supervisor takes every per-graph component with it, while the
+  application supervisor restarts a graph that dies on its own.
+  """
+
+  use Supervisor
+
+  alias StreamingGraph.Graphs
+  alias StreamingGraph.InFlightCounter
+  alias StreamingGraph.NodeSupervisor
+  alias StreamingGraph.StandingQuery.Manager, as: StandingQueryManager
+  alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
+
+  @doc "Returns the child id this graph supervisor uses under the application supervisor."
+  @spec child_id(Graphs.graph_id()) :: {__MODULE__, Graphs.graph_id()}
+  def child_id(graph_id), do: {__MODULE__, graph_id}
+
+  @doc "Returns the child specification for one graph instance."
+  @spec child_spec(Graphs.graph_id()) :: Supervisor.child_spec()
+  def child_spec(graph_id) do
+    %{
+      id: child_id(graph_id),
+      start: {__MODULE__, :start_link, [graph_id]},
+      type: :supervisor
+    }
+  end
+
+  @doc "Starts the supervisor of the addressed graph instance."
+  @spec start_link(Graphs.graph_id()) :: Supervisor.on_start()
+  def start_link(graph_id) do
+    Supervisor.start_link(__MODULE__, graph_id)
+  end
+
+  @impl Supervisor
+  def init(graph_id) do
+    :ok = Graphs.register_component(graph_id, :graph_supervisor, self())
+    Supervisor.init(children(graph_id), strategy: :one_for_one)
+  end
+
+  defp children(graph_id) do
+    [
+      {NodeSupervisor, graph_id},
+      {StandingQueryRegistry, graph_id},
+      {StandingQueryManager, graph_id},
+      {InFlightCounter, graph_id}
+    ]
+  end
+end
