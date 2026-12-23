@@ -483,7 +483,29 @@ end
 
 `columns` lists the output column names in order: the alias when present, otherwise the variable name, otherwise the expression's source text.
 
-The plan is plain data derived only from the query text, so printing it shows exactly what a query will do, the way `EXPLAIN` does in SQL: which variables are anchored, where a scan would happen, the order of expansion, where each filter sits, and what is written.
+For an ingest query (section 10.2), where every variable is anchored, the plan reduces to a declarative mapping from record to writes. The endpoint ingest query lowers to, in shorthand (`idFrom(...)` and `$that.pid` here stand for the `Expression` structs of section 10.6):
+
+```
+%{
+  bindings: %{
+    "process" => idFrom("process", $that.pid),
+    "event" => idFrom("endpoint_event", $that),
+    "object" => idFrom("object", $that.object)
+  },
+  writes: [
+    %{node: "process", labels: ["Process"], properties: %{"pid" => $that.pid}},
+    %{node: "event", labels: ["EndpointEvent"],
+      properties: %{"type" => $that.event_type, "time" => $that.time}},
+    %{node: "object", labels: [], properties: %{"data" => $that.object}}
+  ],
+  edges: [
+    {:create_edge, "process", "EVENT", "event"},
+    {:create_edge, "event", "EVENT", "object"}
+  ]
+}
+```
+
+The struct is built once from the query text; the executor's fixed algorithm turns each binding into an id computation and each write into `NodeRouter.apply_write_operations/2` or `apply_edge/3` calls, once per record. Nothing is generated per record. The same plan struct also serves ad hoc queries, where walking order matters and the `expand` steps carry it.
 
 ### 9.4 Semantics
 
@@ -665,7 +687,7 @@ StreamingGraph.ingest_ndjson_file(path, ingest_query_text, options \\ []) ::
   {:ok, StreamingGraph.Ingest.summary()} | {:error, StreamingGraph.Cypher.Error.t() | term()}
 ```
 
-- The ingest query is lowered **once** per call into an `OneShot.Plan` (section 10.1). Each line is decoded with `Jason` and run with `%{parameter_name => decoded_record}` as the parameters; `parameter_name` defaults to `"that"`. Returned rows are discarded.
+- One call is one invocation of this function: one file. The query is lowered **once per call** into the plan (section 9.3) and every record in the file reuses that plan — nothing is lowered per record, and the plan depends only on the query text, never on the records' shape. The library keeps no plan cache, so an application that runs the same query against many files lowers once per file; an application that wants to lower once and reuse the plan across calls holds the plan itself and passes it to the records-based entry point (milestone not settled). Each line is decoded with `Jason` and run with `%{parameter_name => decoded_record}` as the parameters; `parameter_name` defaults to `"that"`. Returned rows are discarded.
 - Lines are processed with `Task.async_stream/3` (`ordered: false`; `:max_concurrency` defaults to `System.schedulers_online/0`). Correctness must not depend on record order: write operations are set-like (section 6), so any order and any number of duplicates converge to the same state.
 - Options: `:max_concurrency`, `:parameter_name`, and the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
 - **Many streams at once.** Concurrent calls are independent callers that lower their own queries and send write batches to the shared graph, so calls with different files or different queries interleave safely. Standing queries are global to the graph, so one match may be completed by records from several streams.
