@@ -3,7 +3,9 @@
   "blocked_by": [
     "sg-zhn.5"
   ],
-  "blocks": [],
+  "blocks": [
+    "sg-zhn.10"
+  ],
   "created": "2026-12-22T06:03:46Z",
   "description": "Execute read steps and expose `run_query/3`. Spec: docs/ARCHITECTURE.md sections 9.1 to 9.4 and 12.\n\nScope\n- lib/streaming_graph/one_shot/executor.ex: `run(plan, parameters)`. Start from one empty row and apply steps in order. `anchor`: evaluate the id expression once (16-byte or string-form id via `NodeId.parse/1`); `:scan` binds `NodeRegistry.list_node_ids/0` and logs one `Logger.warning` per execution. `expand`: a per-query snapshot cache (`node_id -\u003e NodeState.t()`) filled by `NodeRouter.get_node_snapshot/1`; neighbors via `StreamingGraph.StandingQuery.Evaluator.neighbor_ids/3`; a bound target keeps the row only when the half-edge exists. `filter`: `OneShot.Expression` evaluates to `true`. `project`: rows become `%{column =\u003e value}`; `distinct?` deduplicates.\n- Runtime errors from the evaluator (a missing parameter, an unknown function, an id expression that is not a node id) are returned as `%Error{kind: :semantic}` with the reason in `details`.\n- Write steps (`set_property`, `set_label`, `create_edge`) return `{:error, %Error{kind: :unsupported, message: \"not implemented until M6.8\"}}` for now.\n- lib/streaming_graph.ex: replace `hello/0` with `run_query/3` (parse, analyze, and lower via `Cypher.parse_and_lower_one_shot_query/2`, then run).\n\nAcceptance\n- Against a hand-written graph built through `NodeRouter` writes (two `EVENT` chains like the exfiltration fixture): an anchored query returns one row; an expand returns the expected neighbor; a cycle query is checked; a property filter and `RETURN DISTINCT id(n) AS x` return the expected rows; a scan query warns and returns every node.\n- Parse errors, unsupported constructs, and runtime errors surface as `{:error, %Error{}}`.\n- `mix ci` green.",
   "id": "sg-zhn.7",

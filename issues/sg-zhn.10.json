@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "sg-zhn.7",
     "sg-zhn.9"
   ],
   "blocks": [
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "M6.10: Standing-query outputs with enrichment and register_standing_query/1",
   "type": "task",
-  "updated_at": "2026-12-22T06:03:57Z"
+  "updated_at": "2026-12-23T22:35:47Z"
 }
