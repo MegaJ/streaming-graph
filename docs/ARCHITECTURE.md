@@ -131,6 +131,54 @@ StreamingGraph.Application
 
 `InFlightCounter` is incremented when any protocol message is sent and decremented after the receiving node has finished handling it (including queueing its own outgoing messages first). `StreamingGraph.Testing.wait_for_quiescence/1` polls until it reads zero.
 
+### 5.2 Graph instances
+
+One BEAM application can host multiple independent graph instances. Each instance owns a separate set of node processes and registries, its own standing-query ETS table, its own `StandingQuery.Manager`, and its own in-flight counter; nothing mutable is shared between them. The plan for this lives in GitHub issue #40 (agreed-plan comment, 2026-12-23).
+
+Motivation:
+
+- **Test isolation by construction.** Every suite that touches graph state starts a private instance and never sees another suite's nodes, standing queries, or in-flight messages. Standing-query suites can then run with `async: true` instead of the current `clear_live_nodes` / `InFlightCounter.reset` cross-suite discipline.
+- **Clean dynamic lifecycle.** `StreamingGraph.stop_graph/1` kills everything an instance owns at once, so teardown is one call rather than a per-suite cleanup convention that every suite must remember (see the leak described in issue #40).
+- **Embedding.** A host application can run two independent graphs side by side (separate tenants or workloads).
+
+#### Context struct
+
+When a graph instance starts, the system builds one `%StreamingGraph.Graph.Context{}` struct holding:
+
+- `graph_id`
+- the node registry (`NodeRegistry`)
+- the node supervisor (`NodeSupervisor`)
+- the standing-query ETS table reference
+- the in-flight `:counters` reference
+- the `StandingQuery.Manager` pid
+
+The context struct is internal. Every public entry point takes the **graph id as its first argument**; the implementation resolves the graph id to its context through a `StreamingGraph.Graphs` process that maps `graph_id -> context`.
+
+#### Lifecycle
+
+`StreamingGraph.start_graph/1` and `StreamingGraph.stop_graph/1` start and stop graph instances dynamically under the application supervisor. The application starts one **default graph** at boot so the singleton path keeps working while the migration is in progress. Stopping a graph kills its supervisor: the graph's ETS table, its `:counters` reference, and every node process it owns die with it.
+
+#### Per graph vs shared
+
+- **Per graph:** `NodeRegistry`, `NodeSupervisor`, `StandingQuery.Registry` (an unnamed `:public` ETS table owned by the per-graph registry process), `StandingQuery.Manager`, `InFlightCounter`.
+- **Shared across graphs:** the stateless decypher port (a single named server).
+
+Per-graph components are **never** registered under dynamic atoms. Component names route through the graphs registry (via tuples) or through resolved pids and references stored in the context.
+
+#### Ref resolution (phase 1)
+
+ETS and counter references are resolved through the graph context on each use; nothing is cached long-term. Per-graph child restarts are therefore trivially safe: a restarted component re-creates its state and the next lookup sees the fresh reference.
+
+Phase 2 is deliberately deferred (issue #40): a `:heir` plus `:ets.give_away/3` hand-back handshake so table references stay stable across registry restarts. It lands only after the test migration is complete and the standing-query suites run with `async: true`.
+
+#### Node ids
+
+Node ids are unchanged by scoping. Scoping happens at the registry, so two graphs can hold the same node id independently without interference.
+
+#### Tests
+
+Suites that touch graph state start a private instance with `ExUnit.start_supervised!` and pass its graph id to every entry point they call. `StreamingGraph.Testing.wait_for_quiescence/1` takes the graph id and reads that graph's in-flight counter. Module-name conveniences that delegate to the default graph exist only as transitional shims during the migration and are removed once all suites have migrated.
+
 ---
 
 ## 6. Node state and write operations
