@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T22:14:29Z",
+  "description": "",
+  "id": "sg-f6t",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Add burnish mix format plugin, replacing Quokka",
+  "type": "task",
+  "updated_at": "2026-12-23T22:14:29Z"
+}
