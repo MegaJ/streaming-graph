@@ -413,7 +413,13 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.ExpressionTest do
     end
 
     test "the enrichment query lowers its WHERE conjunct and every WITH item" do
-      assert length(lower_fixture_expressions("tier0_enrichment_query")) == 5
+      assert [
+               {:ok, %Expression.Binary{operator: :and}},
+               {:ok, %Expression.Variable{name: "file"}},
+               {:ok, %Expression.Variable{name: "process"}},
+               {:ok, %Expression.Variable{name: "destination"}},
+               {:ok, %Expression.Binary{operator: :add}}
+             ] = lower_fixture_expressions("tier0_enrichment_query")
     end
   end
 

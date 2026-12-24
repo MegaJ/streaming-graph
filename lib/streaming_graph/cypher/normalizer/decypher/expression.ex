@@ -161,7 +161,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.Expression do
           {:ok, [term()]} | {:error, Error.t()}
   defp exactly_one_comparison_step([_] = steps, _node), do: {:ok, steps}
 
-  defp exactly_one_comparison_step(steps, node) when is_list(steps) and length(steps) > 1,
+  defp exactly_one_comparison_step([_left | [_right | _further]], node),
     do: unsupported("chained comparisons", node)
 
   defp exactly_one_comparison_step(other, _node),
