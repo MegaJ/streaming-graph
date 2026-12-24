@@ -69,7 +69,7 @@ defmodule StreamingGraph.Cypher do
       strict: true,
       functions: [
         %{name: "id", min_args: 1, max_args: 1},
-        %{name: "idFrom", min_args: 2, max_args: 2},
+        %{name: "idFrom", min_args: 1, max_args: 16},
         %{name: "strId", min_args: 1, max_args: 1},
         %{name: "text.urlencode", min_args: 1, max_args: 1}
       ]
