@@ -1,0 +1,106 @@
+# Expression IR: the value layer of the Cypher lowering (docs/ARCHITECTURE.md
+# section 10.6). One struct per decypher expression construct tier 0 supports;
+# `Cypher.Normalizer.Decypher.Expression` turns the parser's string-keyed AST
+# nodes into these structs, and the one-shot plan embeds them in its filter and
+# write steps.
+
+defmodule StreamingGraph.Cypher.Expression do
+  @moduledoc false
+
+  @typedoc "Any lowered expression."
+  @type t ::
+          Literal.t()
+          | Parameter.t()
+          | Variable.t()
+          | Property.t()
+          | Function.t()
+          | Binary.t()
+          | Not.t()
+          | IsNull.t()
+
+  defmodule Literal do
+    @moduledoc false
+
+    @typedoc "String, number, boolean, or null literal."
+    @type value :: String.t() | number() | boolean() | nil
+
+    @type t :: %__MODULE__{value: value()}
+
+    defstruct value: nil
+  end
+
+  defmodule Parameter do
+    @moduledoc false
+
+    @typedoc "`$that`-style parameter reference."
+    @type t :: %__MODULE__{name: String.t()}
+
+    defstruct name: nil
+  end
+
+  defmodule Variable do
+    @moduledoc false
+
+    @typedoc "A named pattern variable, such as `file`."
+    @type t :: %__MODULE__{name: String.t()}
+
+    defstruct name: nil
+  end
+
+  defmodule Property do
+    @moduledoc false
+
+    @typedoc "Property access whose base is a variable, parameter, or property."
+    @type t :: %__MODULE__{base: StreamingGraph.Cypher.Expression.t(), key: String.t()}
+
+    defstruct base: nil, key: nil
+  end
+
+  defmodule Function do
+    @moduledoc false
+
+    @typedoc "Function call; the name keeps dots as written (`text.urlencode`)."
+    @type t :: %__MODULE__{
+            name: String.t(),
+            arguments: [StreamingGraph.Cypher.Expression.t()]
+          }
+
+    defstruct name: nil, arguments: []
+  end
+
+  defmodule Binary do
+    @moduledoc false
+
+    @typedoc "`:add | :and | :or | :xor | :eq | :neq | :lt | :lte | :gt | :gte`"
+    @type operator :: :add | :and | :or | :xor | :eq | :neq | :lt | :lte | :gt | :gte
+
+    @type t :: %__MODULE__{
+            operator: operator(),
+            left: StreamingGraph.Cypher.Expression.t(),
+            right: StreamingGraph.Cypher.Expression.t()
+          }
+
+    defstruct operator: nil, left: nil, right: nil
+  end
+
+  defmodule Not do
+    @moduledoc false
+
+    @typedoc "`NOT operand`."
+    @type t :: %__MODULE__{operand: StreamingGraph.Cypher.Expression.t()}
+
+    defstruct operand: nil
+  end
+
+  defmodule IsNull do
+    @moduledoc false
+
+    @typedoc "`IS NULL` (`negated: false`) or `IS NOT NULL` (`negated: true`)."
+    @type t :: %__MODULE__{
+            operand: StreamingGraph.Cypher.Expression.t(),
+            negated: boolean()
+          }
+
+    defstruct operand: nil, negated: false
+  end
+end
