@@ -192,6 +192,157 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.ExpressionTest do
     end
   end
 
+  describe "binary operation lowering" do
+    test "lowers AND over parsed WHERE expressions" do
+      assert {:ok,
+              %Expression.Binary{
+                operator: :and,
+                left: %Expression.Binary{operator: :eq},
+                right: %Expression.Binary{operator: :eq}
+              }} =
+               lower_where_expression(~s|MATCH (n) WHERE n.a = "x" AND n.b = "y" RETURN n|)
+    end
+
+    test "lowers OR" do
+      assert lower_where_expression(~s|MATCH (n) WHERE n.a = "p" OR n.b = "q" RETURN n|) ==
+               {:ok,
+                %Expression.Binary{
+                  operator: :or,
+                  left: %Expression.Binary{
+                    operator: :eq,
+                    left: %Expression.Property{
+                      base: %Expression.Variable{name: "n"},
+                      key: "a"
+                    },
+                    right: %Expression.Literal{value: "p"}
+                  },
+                  right: %Expression.Binary{
+                    operator: :eq,
+                    left: %Expression.Property{
+                      base: %Expression.Variable{name: "n"},
+                      key: "b"
+                    },
+                    right: %Expression.Literal{value: "q"}
+                  }
+                }}
+    end
+
+    test "lowers XOR" do
+      assert DecypherExpression.lower(%{
+               "BinaryOp" => %{
+                 "op" => "Xor",
+                 "lhs" => %{"Variable" => %{"name" => %{"name" => "n"}}},
+                 "rhs" => %{"Literal" => %{"Boolean" => %{"value" => true}}}
+               }
+             }) ==
+               {:ok,
+                %Expression.Binary{
+                  operator: :xor,
+                  left: %Expression.Variable{name: "n"},
+                  right: %Expression.Literal{value: true}
+                }}
+    end
+
+    test "lowers string and number addition" do
+      assert DecypherExpression.lower(%{
+               "BinaryOp" => %{
+                 "op" => "Add",
+                 "lhs" => %{"Literal" => %{"String" => %{"value" => "a"}}},
+                 "rhs" => %{"Literal" => %{"String" => %{"value" => "b"}}}
+               }
+             }) ==
+               {:ok,
+                %Expression.Binary{
+                  operator: :add,
+                  left: %Expression.Literal{value: "a"},
+                  right: %Expression.Literal{value: "b"}
+                }}
+    end
+
+    test "lowers the six comparison operators" do
+      comparison_queries = [
+        {~s|MATCH (n) WHERE n.x = "a" RETURN n|, :eq},
+        {~s|MATCH (n) WHERE n.x <> "a" RETURN n|, :neq},
+        {~s|MATCH (n) WHERE n.x < n.limit RETURN n|, :lt},
+        {~s|MATCH (n) WHERE n.x <= n.limit RETURN n|, :lte},
+        {~s|MATCH (n) WHERE n.x > n.limit RETURN n|, :gt},
+        {~s|MATCH (n) WHERE n.x >= n.limit RETURN n|, :gte}
+      ]
+
+      for {query_text, operator} <- comparison_queries do
+        assert {:ok, %Expression.Binary{operator: ^operator}} = lower_where_expression(query_text)
+      end
+    end
+
+    test "rejects a chained comparison with kind :unsupported" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_where_expression("MATCH (n), (m) WHERE n.a < m.b < n.c RETURN n")
+
+      assert message =~ "chained comparison"
+    end
+
+    test "rejects other arithmetic with kind :unsupported" do
+      other_arithmetic = [
+        %{"op" => "Subtract", "lhs" => literal(2), "rhs" => literal(1)},
+        %{"op" => "Multiply", "lhs" => literal(2), "rhs" => literal(3)},
+        %{"op" => "Divide", "lhs" => literal(2), "rhs" => literal(3)},
+        %{"op" => "Power", "lhs" => literal(2), "rhs" => literal(3)}
+      ]
+
+      for binary_operation <- other_arithmetic do
+        assert {:error, %Error{kind: :unsupported}} =
+                 DecypherExpression.lower(%{"BinaryOp" => binary_operation})
+      end
+    end
+
+    test "rejects STARTS WITH, ENDS WITH, CONTAINS, and =~ with kind :unsupported" do
+      for query_text <- [
+            ~s|MATCH (n) WHERE n.x STARTS WITH "a" RETURN n|,
+            ~s|MATCH (n) WHERE n.x ENDS WITH "a" RETURN n|,
+            ~s|MATCH (n) WHERE n.x CONTAINS "a" RETURN n|,
+            ~s|MATCH (n) WHERE n.x =~ "a.*" RETURN n|
+          ] do
+        assert {:error, %Error{kind: :unsupported}} = lower_where_expression(query_text)
+      end
+    end
+  end
+
+  # Parses a query and lowers the WHERE expression of its first MATCH clause.
+  defp lower_where_expression(query_text) do
+    {:ok, parsed} = DecypherPort.parse(query_text)
+    parsed.ast |> match_where_expression() |> DecypherExpression.lower()
+  end
+
+  # Returns the WHERE expression AST of a query's first MATCH clause.
+  defp match_where_expression(ast) do
+    ast
+    |> Map.fetch!("statements")
+    |> List.first()
+    |> Map.fetch!("body")
+    |> Map.fetch!("SingleQuery")
+    |> Map.fetch!("kind")
+    |> match_where_from_kind()
+  end
+
+  # Reads the WHERE expression from a single-part query, or from the first part
+  # of a multi-part query.
+  defp match_where_from_kind(%{"SinglePart" => %{"clauses" => clauses}}),
+    do: where_from_clauses(clauses)
+
+  defp match_where_from_kind(%{"MultiPart" => %{"parts" => [part | _]}}),
+    do: where_from_clauses(part["clauses"])
+
+  # Returns the WHERE expression of the first MATCH clause that has one.
+  defp where_from_clauses(clauses) do
+    Enum.find_value(clauses, fn
+      %{"Reading" => %{"Match" => %{"where_clause" => where}}} when where != nil -> where
+      _ -> nil
+    end)
+  end
+
+  # Builds an integer literal AST fragment for tests.
+  defp literal(value), do: %{"Literal" => %{"Number" => %{"value" => %{"Integer" => value}}}}
+
   # Parses a query and lowers the expression of one RETURN item.
   defp lower_return_expression(query_text, item_index \\ 0) do
     {:ok, parsed} = DecypherPort.parse(query_text)

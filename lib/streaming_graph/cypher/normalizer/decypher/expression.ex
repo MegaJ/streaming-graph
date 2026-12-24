@@ -62,6 +62,64 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.Expression do
 
   def lower(%{"ListComprehension" => _} = node), do: unsupported("list comprehensions", node)
 
+  @binary_operators %{"Add" => :add, "And" => :and, "Or" => :or, "Xor" => :xor}
+
+  def lower(%{"BinaryOp" => %{"op" => op, "lhs" => lhs, "rhs" => rhs}} = node) do
+    case Map.fetch(@binary_operators, op) do
+      {:ok, operator} ->
+        with {:ok, lowered_left} <- lower(lhs),
+             {:ok, lowered_right} <- lower(rhs) do
+          {:ok, %Expression.Binary{operator: operator, left: lowered_left, right: lowered_right}}
+        end
+
+      :error ->
+        unsupported("binary operations other than add, and, or, and xor", node)
+    end
+  end
+
+  @comparison_operators %{
+    "Eq" => :eq,
+    "Ne" => :neq,
+    "Lt" => :lt,
+    "Le" => :lte,
+    "Gt" => :gt,
+    "Ge" => :gte
+  }
+
+  def lower(%{"Comparison" => %{"lhs" => lhs, "operators" => operators}} = node) do
+    with {:ok, [step]} <- exactly_one_comparison_step(operators, node),
+         {:ok, comparison_atom, rhs} <- comparison_step(step, node),
+         {:ok, lowered_left} <- lower(lhs),
+         {:ok, lowered_right} <- lower(rhs) do
+      {:ok,
+       %Expression.Binary{operator: comparison_atom, left: lowered_left, right: lowered_right}}
+    end
+  end
+
+  # Chainable comparison steps beyond one (`a < b < c`) are outside tier 0.
+  @spec exactly_one_comparison_step(term(), term()) ::
+          {:ok, [term()]} | {:error, Error.t()}
+  defp exactly_one_comparison_step([_] = steps, _node), do: {:ok, steps}
+
+  defp exactly_one_comparison_step(steps, node) when is_list(steps) and length(steps) > 1,
+    do: unsupported("chained comparisons", node)
+
+  defp exactly_one_comparison_step(other, node),
+    do: unsupported("comparisons without operator steps", other)
+
+  # Reads one comparison step (a two-element [operator, rhs] pair) into its IR
+  # operator atom and right-hand side.
+  @spec comparison_step(term(), term()) ::
+          {:ok, Expression.Binary.operator(), term()} | {:error, Error.t()}
+  defp comparison_step([operator, rhs], node) when is_binary(operator) do
+    case Map.fetch(@comparison_operators, operator) do
+      {:ok, operator_atom} -> {:ok, operator_atom, rhs}
+      :error -> unsupported("comparisons other than eq, neq, lt, lte, gt, and gte", node)
+    end
+  end
+
+  defp comparison_step(other, node), do: unsupported("comparisons without operator steps", other)
+
   def lower(%{"FunctionCall" => %{"name" => name_parts, "arguments" => arguments}} = node) do
     with {:ok, name} <- function_name(name_parts),
          :ok <- reject_aggregation(name, node),
