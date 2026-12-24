@@ -15,6 +15,30 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.Expression do
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
 
+  @binary_operators %{"Add" => :add, "And" => :and, "Or" => :or, "Xor" => :xor}
+
+  @comparison_operators %{
+    "Eq" => :eq,
+    "Ne" => :neq,
+    "Lt" => :lt,
+    "Le" => :lte,
+    "Gt" => :gt,
+    "Ge" => :gte
+  }
+
+  @aggregating_function_names MapSet.new([
+                                "avg",
+                                "collect",
+                                "count",
+                                "max",
+                                "min",
+                                "percentileCont",
+                                "percentileDisc",
+                                "stDev",
+                                "stDevP",
+                                "sum"
+                              ])
+
   @doc """
   Lowers one decypher expression AST node into the expression IR.
   """
@@ -62,8 +86,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.Expression do
 
   def lower(%{"ListComprehension" => _} = node), do: unsupported("list comprehensions", node)
 
-  @binary_operators %{"Add" => :add, "And" => :and, "Or" => :or, "Xor" => :xor}
-
   def lower(%{"BinaryOp" => %{"op" => op, "lhs" => lhs, "rhs" => rhs}} = node) do
     case Map.fetch(@binary_operators, op) do
       {:ok, operator} ->
@@ -76,15 +98,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.Expression do
         unsupported("binary operations other than add, and, or, and xor", node)
     end
   end
-
-  @comparison_operators %{
-    "Eq" => :eq,
-    "Ne" => :neq,
-    "Lt" => :lt,
-    "Le" => :lte,
-    "Gt" => :gt,
-    "Ge" => :gte
-  }
 
   def lower(%{"Comparison" => %{"lhs" => lhs, "operators" => operators}} = node) do
     with {:ok, [step]} <- exactly_one_comparison_step(operators, node),
@@ -153,19 +166,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.Expression do
   end
 
   def lower(node), do: unsupported("expressions outside tier 0", node)
-
-  @aggregating_function_names MapSet.new([
-                                "avg",
-                                "collect",
-                                "count",
-                                "max",
-                                "min",
-                                "percentileCont",
-                                "percentileDisc",
-                                "stDev",
-                                "stDevP",
-                                "sum"
-                              ])
 
   # Joins the decypher function name parts with dots; the port emits a dotted
   # backtick-quoted name as one part, and a future unquoted form (#75) as
