@@ -307,6 +307,77 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.ExpressionTest do
     end
   end
 
+  describe "unary and null-check lowering" do
+    test "lowers NOT over a property lookup" do
+      assert lower_where_expression("MATCH (n) WHERE NOT n.flag RETURN n") ==
+               {:ok,
+                %Expression.Not{
+                  operand: %Expression.Property{
+                    base: %Expression.Variable{name: "n"},
+                    key: "flag"
+                  }
+                }}
+    end
+
+    test "lowers NOT over a comparison" do
+      assert lower_where_expression(~s|MATCH (n) WHERE NOT n.x = "a" RETURN n|) ==
+               {:ok,
+                %Expression.Not{
+                  operand: %Expression.Binary{
+                    operator: :eq,
+                    left: %Expression.Property{
+                      base: %Expression.Variable{name: "n"},
+                      key: "x"
+                    },
+                    right: %Expression.Literal{value: "a"}
+                  }
+                }}
+    end
+
+    test "lowers IS NULL" do
+      assert lower_where_expression("MATCH (n) WHERE n.x IS NULL RETURN n") ==
+               {:ok,
+                %Expression.IsNull{
+                  operand: %Expression.Property{
+                    base: %Expression.Variable{name: "n"},
+                    key: "x"
+                  },
+                  negated: false
+                }}
+    end
+
+    test "lowers IS NOT NULL" do
+      assert lower_where_expression("MATCH (n) WHERE n.x IS NOT NULL RETURN n") ==
+               {:ok,
+                %Expression.IsNull{
+                  operand: %Expression.Property{
+                    base: %Expression.Variable{name: "n"},
+                    key: "x"
+                  },
+                  negated: true
+                }}
+    end
+
+    test "rejects a unary negation with kind :unsupported" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_where_expression("MATCH (n) WHERE n.x = -3 RETURN n")
+
+      assert message =~ "Negate"
+    end
+
+    test "rejects a pattern expression with kind :unsupported" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_where_expression("MATCH (n) WHERE (n)-[:R]->() RETURN n")
+
+      assert message =~ "pattern expression"
+    end
+
+    test "rejects an unknown AST kind with kind :unsupported" do
+      assert {:error, %Error{kind: :unsupported}} =
+               DecypherExpression.lower(%{"Mystery" => %{"payload" => 1}})
+    end
+  end
+
   # Parses a query and lowers the WHERE expression of its first MATCH clause.
   defp lower_where_expression(query_text) do
     {:ok, parsed} = DecypherPort.parse(query_text)

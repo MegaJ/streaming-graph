@@ -120,6 +120,30 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.Expression do
 
   defp comparison_step(other, node), do: unsupported("comparisons without operator steps", other)
 
+  def lower(%{"In" => _} = node), do: unsupported("IN expressions", node)
+
+  def lower(%{"UnaryOp" => %{"op" => "Not", "operand" => operand}} = node) do
+    with {:ok, lowered_operand} <- lower(operand) do
+      {:ok, %Expression.Not{operand: lowered_operand}}
+    end
+  end
+
+  def lower(%{"UnaryOp" => %{"op" => op}} = node), do: unsupported("#{op} operations", node)
+
+  def lower(%{"IsNull" => %{"operand" => operand, "negated" => negated}})
+      when is_boolean(negated) do
+    with {:ok, lowered_operand} <- lower(operand) do
+      {:ok, %Expression.IsNull{operand: lowered_operand, negated: negated}}
+    end
+  end
+
+  def lower(%{"IsNull" => %{}} = node),
+    do: unsupported("IS NULL checks without a negation flag", node)
+
+  def lower(%{"Pattern" => _} = node), do: unsupported("pattern expressions", node)
+
+  def lower(%{"Case" => _} = node), do: unsupported("CASE expressions", node)
+
   def lower(%{"FunctionCall" => %{"name" => name_parts, "arguments" => arguments}} = node) do
     with {:ok, name} <- function_name(name_parts),
          :ok <- reject_aggregation(name, node),
