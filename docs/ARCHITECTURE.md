@@ -72,7 +72,7 @@ A default-suite test ingests synthetic endpoint and network events (section 14.3
 | child requirement | "Be connected by an edge of this direction and type to a node that satisfies this child subpattern." |
 | root subpattern | The subpattern at the top of the tree. Its answer is the standing query's answer. |
 | subscription | A node asking a neighbor to keep it informed of that neighbor's answer to a subpattern. |
-| one-shot query | Any query that runs once and is then discarded. Ad hoc queries are one use; ingest queries (run once per record) and enrichment queries (run once per match) are the others. |
+| one-shot query | Any query served by the one-shot executor (section 9): lowered into a plan and run centrally, as opposed to a standing query, which is registered and evaluated incrementally by the nodes (section 8). The uses differ in how often they run: ad hoc queries are run and discarded; ingest queries run once per record of a stream; enrichment queries run once per match. All three are lowered once per invocation, and the plan is reused. |
 | plan | The lowered form of a one-shot query: an ordered list of steps that transform rows (section 9.3). |
 | row | One binding of query variables to node ids, or, after a projection, of column names to values. |
 | anchor | The node id a variable is bound to before any expansion, from an `id(v) = ...` conjunct, or every live node (a scan). |
