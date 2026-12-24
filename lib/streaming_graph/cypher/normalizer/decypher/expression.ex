@@ -109,33 +109,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.Expression do
     end
   end
 
-  # Chainable comparison steps beyond one (`a < b < c`) are outside tier 0.
-  @spec exactly_one_comparison_step(term(), term()) ::
-          {:ok, [term()]} | {:error, Error.t()}
-  defp exactly_one_comparison_step([_] = steps, _node), do: {:ok, steps}
-
-  defp exactly_one_comparison_step(steps, node) when is_list(steps) and length(steps) > 1,
-    do: unsupported("chained comparisons", node)
-
-  defp exactly_one_comparison_step(other, node),
-    do: unsupported("comparisons without operator steps", other)
-
-  # Reads one comparison step (a two-element [operator, rhs] pair) into its IR
-  # operator atom and right-hand side.
-  @spec comparison_step(term(), term()) ::
-          {:ok, Expression.Binary.operator(), term()} | {:error, Error.t()}
-  defp comparison_step([operator, rhs], node) when is_binary(operator) do
-    case Map.fetch(@comparison_operators, operator) do
-      {:ok, operator_atom} -> {:ok, operator_atom, rhs}
-      :error -> unsupported("comparisons other than eq, neq, lt, lte, gt, and gte", node)
-    end
-  end
-
-  defp comparison_step(other, node), do: unsupported("comparisons without operator steps", other)
-
   def lower(%{"In" => _} = node), do: unsupported("IN expressions", node)
 
-  def lower(%{"UnaryOp" => %{"op" => "Not", "operand" => operand}} = node) do
+  def lower(%{"UnaryOp" => %{"op" => "Not", "operand" => operand}}) do
     with {:ok, lowered_operand} <- lower(operand) do
       {:ok, %Expression.Not{operand: lowered_operand}}
     end
@@ -166,6 +142,30 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.Expression do
   end
 
   def lower(node), do: unsupported("expressions outside tier 0", node)
+
+  # Reads one comparison step (a two-element [operator, rhs] pair) into its IR
+  # operator atom and right-hand side.
+  @spec comparison_step(term(), term()) ::
+          {:ok, Expression.Binary.operator(), term()} | {:error, Error.t()}
+  defp comparison_step([operator, rhs], node) when is_binary(operator) do
+    case Map.fetch(@comparison_operators, operator) do
+      {:ok, operator_atom} -> {:ok, operator_atom, rhs}
+      :error -> unsupported("comparisons other than eq, neq, lt, lte, gt, and gte", node)
+    end
+  end
+
+  defp comparison_step(other, _node), do: unsupported("comparisons without operator steps", other)
+
+  # Chainable comparison steps beyond one (`a < b < c`) are outside tier 0.
+  @spec exactly_one_comparison_step(term(), term()) ::
+          {:ok, [term()]} | {:error, Error.t()}
+  defp exactly_one_comparison_step([_] = steps, _node), do: {:ok, steps}
+
+  defp exactly_one_comparison_step(steps, node) when is_list(steps) and length(steps) > 1,
+    do: unsupported("chained comparisons", node)
+
+  defp exactly_one_comparison_step(other, _node),
+    do: unsupported("comparisons without operator steps", other)
 
   # Joins the decypher function name parts with dots; the port emits a dotted
   # backtick-quoted name as one part, and a future unquoted form (#75) as
