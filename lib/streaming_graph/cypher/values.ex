@@ -20,6 +20,8 @@ defmodule StreamingGraph.Cypher.Values do
   evaluates to exactly `true`.
   """
 
+  alias StreamingGraph.NodeId
+
   @typedoc """
   A Cypher value: null, boolean, number, string, list, map (string keys), or a
   node id (a 16-byte binary, which is `NodeId.t()`).
@@ -61,6 +63,34 @@ defmodule StreamingGraph.Cypher.Values do
 
   # Null operands and mismatched types are never orderable.
   def compare(_left, _right), do: nil
+
+  @doc """
+  Equality: true or false, or null when either operand is null or the two
+  values are of different types. A 16-byte node id equals its canonical string
+  form, and is simply not equal to a string that is not a node id.
+  """
+  @spec eq(value(), value()) :: boolean_or_null()
+  def eq(nil, _right), do: nil
+  def eq(_left, nil), do: nil
+
+  def eq(left, right) when is_number(left) and is_number(right), do: left == right
+
+  def eq(left, right) when is_boolean(left) and is_boolean(right), do: left == right
+
+  def eq(left, right) when is_binary(left) and is_binary(right), do: binary_equality(left, right)
+
+  def eq(left, right) when is_list(left) and is_list(right), do: left == right
+
+  def eq(left, right) when is_map(left) and is_map(right), do: left == right
+
+  # Numbers, strings, booleans, lists, maps, and node ids do not mix.
+  def eq(_left, _right), do: nil
+
+  @doc """
+  Inequality, the three-valued negation of `eq/2`: null stays null.
+  """
+  @spec neq(value(), value()) :: boolean_or_null()
+  def neq(left, right), do: three_valued_not(eq(left, right))
 
   @doc "Strictly less than; null when either operand is null or types mismatch."
   @spec lt(value(), value()) :: boolean_or_null()
@@ -150,6 +180,23 @@ defmodule StreamingGraph.Cypher.Values do
   # operator, keeping null propagation.
   defp ordering_holds?(nil, _expected_orderings), do: nil
   defp ordering_holds?(ordering, expected_orderings), do: ordering in expected_orderings
+
+  # Equality of two binaries: two 16-byte binaries are node ids and compare by
+  # bytes; a node id equals a string exactly when the string parses to it; a
+  # node id and a string that is not a node id are simply not equal.
+  defp binary_equality(left, right) when node_id?(left) and node_id?(right), do: left == right
+
+  defp binary_equality(left, right) when node_id?(left), do: parse_node_id(right) == left
+  defp binary_equality(left, right) when node_id?(right), do: binary_equality(right, left)
+  defp binary_equality(left, right), do: left == right
+
+  # Parses a canonical string-form node id, yielding nil when it is not one.
+  defp parse_node_id(string) do
+    case NodeId.parse(string) do
+      {:ok, node_id} -> node_id
+      {:error, _reason} -> nil
+    end
+  end
 
   # Classifies an operand of the three-valued logic operators: the boolean it
   # is, or null when it is null or not a boolean (unknown).

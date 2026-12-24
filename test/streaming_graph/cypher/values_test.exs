@@ -3,6 +3,7 @@ defmodule StreamingGraph.Cypher.ValuesTest do
   use ExUnitProperties
 
   alias StreamingGraph.Cypher.Values
+  alias StreamingGraph.NodeId
   alias StreamingGraph.Testing.CypherValueGenerators
 
   @runs 50
@@ -210,6 +211,70 @@ defmodule StreamingGraph.Cypher.ValuesTest do
       assert Values.add(1, true) == nil
       assert Values.add([1, 2], [3]) == nil
       assert Values.add(%{"a" => 1}, [3]) == nil
+    end
+  end
+
+  describe "node-id equality" do
+    property "a node id equals its own string form, in either operand order" do
+      check all(node_id <- CypherValueGenerators.node_id(), max_runs: @runs) do
+        string_form = NodeId.to_string(node_id)
+
+        assert Values.eq(node_id, string_form) == true
+        assert Values.eq(string_form, node_id) == true
+        assert Values.neq(node_id, string_form) == false
+        assert Values.neq(string_form, node_id) == false
+      end
+    end
+
+    property "two node ids compare by bytes" do
+      check all(
+              left <- CypherValueGenerators.node_id(),
+              right <- CypherValueGenerators.node_id(),
+              max_runs: @runs
+            ) do
+        assert Values.eq(left, right) == (left == right)
+        assert Values.neq(left, right) == (left != right)
+        assert Values.lt(left, right) == nil
+        assert Values.gt(left, right) == nil
+      end
+    end
+
+    test "a node id and a string that is not a node id are simply not equal" do
+      node_id = NodeId.from_values(["file"])
+
+      assert Values.eq(node_id, "not a node id") == false
+      assert Values.eq("not a node id", node_id) == false
+      assert Values.neq(node_id, "not a node id") == true
+    end
+
+    test "node ids equal nothing outside their own representations" do
+      node_id = NodeId.from_values(["file"])
+
+      assert Values.eq(node_id, 1) == nil
+      assert Values.eq(node_id, true) == nil
+      assert Values.eq(node_id, [node_id]) == nil
+      assert Values.eq(node_id, %{"id" => node_id}) == nil
+      assert Values.neq(node_id, 1) == nil
+    end
+
+    property "plain strings still compare as strings under equality" do
+      check all(
+              left <- CypherValueGenerators.plain_string(),
+              right <- CypherValueGenerators.plain_string(),
+              max_runs: @runs
+            ) do
+        assert Values.eq(left, right) == (left == right)
+        assert Values.neq(left, right) == (left != right)
+      end
+    end
+
+    property "null propagates out of equality and inequality" do
+      check all(value <- CypherValueGenerators.value(), max_runs: @runs) do
+        assert Values.eq(nil, value) == nil
+        assert Values.eq(value, nil) == nil
+        assert Values.neq(nil, value) == nil
+        assert Values.neq(value, nil) == nil
+      end
     end
   end
 
