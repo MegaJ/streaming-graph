@@ -146,10 +146,10 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
          {:ok, where} <- split_where_conjuncts(matches),
          {:ok, steps} <- execution_steps(patterns, where),
          {:ok, return} <- return_clause(body),
-         :ok <- check_return_shape(return) do
-      # The project step (rule 9 of section 10.5) arrives with the next
-      # sg-zhn.5 commit.
-      {:ok, %Plan{steps: steps}}
+         :ok <- check_return_shape(return),
+         {:ok, project, columns} <- project_step(return) do
+      steps = append_step(steps, project)
+      {:ok, %Plan{steps: steps, columns: columns}}
     end
   end
 
@@ -159,6 +159,69 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
        Error.new(:unsupported, "expected clauses and a body in the query part",
          details: %{value: other}
        )}
+
+  # Appends an optional step to a step list.
+  @spec append_step([Plan.step()], Plan.step() | nil) :: [Plan.step()]
+  defp append_step(steps, nil), do: steps
+  defp append_step(steps, step), do: steps ++ [step]
+
+  # Lowers the RETURN clause into one project step and the output column
+  # names (rule 9): the items lower to (alias, expression) pairs, DISTINCT
+  # sets distinct?, and each column name is the alias when present, otherwise
+  # the variable name, otherwise the expression's source text.
+  @spec project_step(term()) :: {:ok, Plan.step() | nil, [String.t()]} | {:error, Error.t()}
+  defp project_step(nil), do: {:ok, nil, []}
+
+  defp project_step(return) do
+    with {:ok, items, columns} <- lower_return_items(return["items"]) do
+      project = {:project, items, Map.get(return, "distinct", false)}
+      {:ok, project, columns}
+    end
+  end
+
+  # Lowers the RETURN items in order, pairing each with its column name.
+  @spec lower_return_items(term()) ::
+          {:ok, [{String.t() | nil, Expression.t()}], [String.t()]} | {:error, Error.t()}
+  defp lower_return_items(items) do
+    Enum.reduce_while(items, {:ok, [], []}, fn item, {:ok, items_so_far, columns_so_far} ->
+      case lower_return_item(item) do
+        {:ok, item_pair, column} ->
+          {:cont, {:ok, items_so_far ++ [item_pair], columns_so_far ++ [column]}}
+
+        {:error, _} = error ->
+          {:halt, error}
+      end
+    end)
+  end
+
+  # Lowers one RETURN item into its (alias, expression) pair and column name.
+  @spec lower_return_item(term()) ::
+          {:ok, {String.t() | nil, Expression.t()}, String.t()} | {:error, Error.t()}
+  defp lower_return_item(%{"expression" => expression_ast} = item) do
+    with {:ok, expression} <- DecypherExpression.lower(expression_ast),
+         {:ok, alias_name} <- return_alias(item) do
+      column = alias_name || variable_name(expression) || Map.get(item, "expression_text")
+      {:ok, {alias_name, expression}, column}
+    end
+  end
+
+  defp lower_return_item(other),
+    do: {:error, Error.new(:unsupported, "expected a RETURN item", details: %{value: other})}
+
+  # Reads a RETURN item's alias, or nil when it has none.
+  @spec return_alias(term()) :: {:ok, String.t() | nil} | {:error, Error.t()}
+  defp return_alias(%{"alias" => %{"name" => %{"name" => name}}}) when is_binary(name),
+    do: {:ok, name}
+
+  defp return_alias(%{"alias" => nil}), do: {:ok, nil}
+
+  defp return_alias(other),
+    do: {:error, Error.new(:unsupported, "expected a RETURN alias", details: %{value: other})}
+
+  # The variable name of a bare variable expression, or nil.
+  @spec variable_name(Expression.t()) :: String.t() | nil
+  defp variable_name(%Expression.Variable{name: name}), do: name
+  defp variable_name(_expression), do: nil
 
   # Builds the execution steps (rules 4 to 6 of section 10.5): the anchors in
   # WHERE conjunct order, then the expansion steps over the pattern edges

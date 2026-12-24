@@ -102,7 +102,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                   operator: :eq,
                   left: %Expression.Property{base: %Expression.Variable{name: "n"}, key: "x"},
                   right: %Expression.Literal{value: "WRITE"}
-                }}
+                }},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], true}
              ]
     end
   end
@@ -115,7 +116,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
       assert steps == [
                {:anchor, "file",
                 {:node_id,
-                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}}
+                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}},
+               {:project, [{nil, %Expression.Variable{name: "file"}}], false}
              ]
     end
 
@@ -126,7 +128,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
       assert steps == [
                {:anchor, "file",
                 {:node_id,
-                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}}
+                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}},
+               {:project, [{nil, %Expression.Variable{name: "file"}}], false}
              ]
     end
 
@@ -150,7 +153,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                  %Expression.Property{
                    base: %Expression.Parameter{name: "that"},
                    key: "dst"
-                 }}}
+                 }}},
+               {:project, [{nil, %Expression.Variable{name: "source"}}], false}
              ]
     end
 
@@ -177,7 +181,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                     base: %Expression.Variable{name: "file"},
                     key: "recorded"
                   }
-                }}
+                }},
+               {:project, [{nil, %Expression.Variable{name: "file"}}], false}
              ]
     end
 
@@ -202,7 +207,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                   left: %Expression.Property{base: %Expression.Variable{name: "n"}, key: "x"},
                   right: %Expression.Literal{value: "WRITE"}
                 }},
-               {:anchor, "m", :scan}
+               {:anchor, "m", :scan},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], false}
              ]
     end
   end
@@ -230,7 +236,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                   operator: :eq,
                   left: %Expression.Property{base: %Expression.Variable{name: "b"}, key: "z"},
                   right: %Expression.Literal{value: 2}
-                }}
+                }},
+               {:project, [{nil, %Expression.Variable{name: "b"}}], false}
              ]
     end
 
@@ -251,7 +258,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                   left: %Expression.Property{base: %Expression.Variable{name: "b"}, key: "z"},
                   right: %Expression.Literal{value: 2}
                 }},
-               {:filter, %Expression.Binary{operator: :lt}}
+               {:filter, %Expression.Binary{operator: :lt}},
+               {:project, [{nil, %Expression.Variable{name: "b"}}], false}
              ] = steps
     end
   end
@@ -272,7 +280,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                     %Expression.Variable{name: "n"},
                     %Expression.Literal{value: "Process"}
                   ]
-                }}
+                }},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], false}
              ]
     end
 
@@ -283,7 +292,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
       assert [
                {:anchor, "n", :scan},
                {:filter, %Expression.Function{name: "has_label"}},
-               {:filter, %Expression.Binary{operator: :eq}}
+               {:filter, %Expression.Binary{operator: :eq}},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], false}
              ] = steps
     end
   end
@@ -344,7 +354,15 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                {:filter, type_filter.("send_event", "SEND")},
                {:filter, time_filter.("read_event", "send_event")},
                {:expand, "send_event", :outgoing, "EVENT", "destination"},
-               {:expand, "write_event", :incoming, "EVENT", "writer"}
+               {:expand, "write_event", :incoming, "EVENT", "writer"},
+               {:project,
+                [
+                  {nil,
+                   %Expression.Function{
+                     name: "id",
+                     arguments: [%Expression.Variable{name: "file"}]
+                   }}
+                ], false}
              ]
     end
 
@@ -359,7 +377,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
       assert steps == [
                {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
                {:expand, "a", :outgoing, "R", "b"},
-               {:expand, "b", :outgoing, "R", "a"}
+               {:expand, "b", :outgoing, "R", "a"},
+               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
              ]
     end
 
@@ -375,7 +394,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
                {:expand, "a", :outgoing, "R", "b"},
                {:anchor, "c", :scan},
-               {:expand, "c", :outgoing, "S", "d"}
+               {:expand, "c", :outgoing, "S", "d"},
+               {:project, [{nil, %Expression.Variable{name: "d"}}], false}
              ]
     end
 
@@ -389,7 +409,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
 
       assert steps == [
                {:anchor, "b", {:node_id, %Expression.Parameter{name: "bId"}}},
-               {:expand, "b", :incoming, "R", "a"}
+               {:expand, "b", :incoming, "R", "a"},
+               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
              ]
     end
   end
@@ -451,8 +472,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
 
       assert [
                {:anchor, "n", {:node_id, _file_id}},
-               {:project,
-                [{nil, %Expression.Function{name: "strId"}}], false}
+               {:project, [{nil, %Expression.Function{name: "strId"}}], false}
              ] = steps
 
       assert columns == ["strId(n)"]
