@@ -2,6 +2,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
   use ExUnit.Case, async: true
 
   alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.Cypher.Normalizer.Decypher.OneShot
   alias StreamingGraph.Cypher.Parser.DecypherPort
   alias StreamingGraph.OneShot.Plan
@@ -91,8 +92,199 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
 
   describe "supported query shape" do
     test "accepts a MATCH with WHERE and RETURN [DISTINCT] and yields a plan" do
-      assert {:ok, %Plan{}} =
+      assert {:ok, %Plan{steps: steps}} =
                lower_one_shot(~s|MATCH (n) WHERE n.x = "WRITE" RETURN DISTINCT n|)
+
+      assert steps == [
+               {:anchor, "n", :scan},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "n"}, key: "x"},
+                  right: %Expression.Literal{value: "WRITE"}
+                }}
+             ]
+    end
+  end
+
+  describe "anchoring (rule 4)" do
+    test "anchors a variable from an id() = expr conjunct" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (file) WHERE id(file) = $that.fileId RETURN file")
+
+      assert steps == [
+               {:anchor, "file",
+                {:node_id,
+                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}}
+             ]
+    end
+
+    test "anchors a variable from an expr = id() conjunct" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (file) WHERE $that.fileId = id(file) RETURN file")
+
+      assert steps == [
+               {:anchor, "file",
+                {:node_id,
+                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}}
+             ]
+    end
+
+    test "anchors several variables from several id() conjuncts" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (source), (destination)
+               WHERE id(source) = $that.src AND id(destination) = $that.dst
+               RETURN source
+               """)
+
+      assert steps == [
+               {:anchor, "source",
+                {:node_id,
+                 %Expression.Property{
+                   base: %Expression.Parameter{name: "that"},
+                   key: "src"
+                 }}},
+               {:anchor, "destination",
+                {:node_id,
+                 %Expression.Property{
+                   base: %Expression.Parameter{name: "that"},
+                   key: "dst"
+                 }}}
+             ]
+    end
+
+    test "keeps a second id() conjunct on an anchored variable as a filter" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (file)
+               WHERE id(file) = $that.fileId AND id(file) = file.recorded
+               RETURN file
+               """)
+
+      assert steps == [
+               {:anchor, "file",
+                {:node_id,
+                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Function{
+                    name: "id",
+                    arguments: [%Expression.Variable{name: "file"}]
+                  },
+                  right: %Expression.Property{
+                    base: %Expression.Variable{name: "file"},
+                    key: "recorded"
+                  }
+                }}
+             ]
+    end
+
+    test "rejects a filter referencing a variable no pattern binds" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot(~s|MATCH (n) WHERE m.x = "WRITE" RETURN n|)
+
+      assert message =~ "unbound variable m"
+    end
+  end
+
+  describe "scanning (rule 5 fallback)" do
+    test "scans an unanchored variable in pattern order" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot(~s|MATCH (n), (m) WHERE n.x = "WRITE" RETURN n|)
+
+      assert steps == [
+               {:anchor, "n", :scan},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "n"}, key: "x"},
+                  right: %Expression.Literal{value: "WRITE"}
+                }},
+               {:anchor, "m", :scan}
+             ]
+    end
+  end
+
+  describe "filter placement (rule 6)" do
+    test "places each filter immediately after the step that binds its last variable" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a), (b)
+               WHERE id(a) = $aId AND id(b) = $bId AND a.y = 1 AND b.z = 2
+               RETURN b
+               """)
+
+      assert steps == [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "a"}, key: "y"},
+                  right: %Expression.Literal{value: 1}
+                }},
+               {:anchor, "b", {:node_id, %Expression.Parameter{name: "bId"}}},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "b"}, key: "z"},
+                  right: %Expression.Literal{value: 2}
+                }}
+             ]
+    end
+
+    test "places a cross-variable filter after the last variable it references binds" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a), (b)
+               WHERE id(a) = $aId AND b.z = 2 AND a.y < b.z
+               RETURN b
+               """)
+
+      assert [
+               {:anchor, "a", {:node_id, _a_id}},
+               {:anchor, "b", :scan},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "b"}, key: "z"},
+                  right: %Expression.Literal{value: 2}
+                }},
+               {:filter, %Expression.Binary{operator: :lt}}
+             ] = steps
+    end
+  end
+
+  describe "label filters (rule 3)" do
+    test "turns labels in a MATCH pattern into has_label filters" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (n:Process) WHERE id(n) = $that.fileId RETURN n")
+
+      assert steps == [
+               {:anchor, "n",
+                {:node_id,
+                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}},
+               {:filter,
+                %Expression.Function{
+                  name: "has_label",
+                  arguments: [
+                    %Expression.Variable{name: "n"},
+                    %Expression.Literal{value: "Process"}
+                  ]
+                }}
+             ]
+    end
+
+    test "places a label filter before the WHERE filters on the same variable" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot(~s|MATCH (n:Process) WHERE n.x = "WRITE" RETURN n|)
+
+      assert [
+               {:anchor, "n", :scan},
+               {:filter, %Expression.Function{name: "has_label"}},
+               {:filter, %Expression.Binary{operator: :eq}}
+             ] = steps
     end
   end
 

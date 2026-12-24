@@ -17,7 +17,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   @behaviour StreamingGraph.Cypher.Normalizer.OneShot
 
   alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.Cypher.Normalizer.Decypher.Ast
+  alias StreamingGraph.Cypher.Normalizer.Decypher.Expression, as: DecypherExpression
   alias StreamingGraph.Cypher.Normalizer.Decypher.Pattern
   alias StreamingGraph.Cypher.Parsed
   alias StreamingGraph.OneShot.Plan
@@ -141,13 +143,13 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   defp lower_single_part(%{"clauses" => clauses, "body" => body}, _options) do
     with {:ok, matches} <- collect_match_clauses(clauses),
          {:ok, patterns} <- lower_patterns(matches),
+         {:ok, where} <- split_where_conjuncts(matches),
+         {:ok, steps} <- execution_steps(patterns, where),
          {:ok, return} <- return_clause(body),
          :ok <- check_return_shape(return) do
-      # The anchors, expansion, filter placement, and project step arrive with
-      # the remaining lowering rules of section 10.5 in the next sg-zhn.5
-      # commits (rules 4, 5, 6, and 9).
-      _ = patterns
-      {:ok, %Plan{}}
+      # The project step (rule 9 of section 10.5) arrives with the next
+      # sg-zhn.5 commit.
+      {:ok, %Plan{steps: steps}}
     end
   end
 
@@ -157,6 +159,247 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
        Error.new(:unsupported, "expected clauses and a body in the query part",
          details: %{value: other}
        )}
+
+  # Builds the execution steps (rules 4 to 6 of section 10.5): the anchors in
+  # WHERE conjunct order, then the expansion steps over the pattern edges
+  # (rule 5), then the filters placed after the steps that bind their last
+  # referenced variable (rule 6).
+  @spec execution_steps(patterns(), where_split()) :: {:ok, [Plan.step()]} | {:error, Error.t()}
+  defp execution_steps(patterns, where) do
+    base_steps = where.anchors ++ expansion_steps(patterns, where)
+
+    with {:ok, placements} <- filter_placements(base_steps, patterns, where.filters) do
+      {:ok, insert_filters(base_steps, placements)}
+    end
+  end
+
+  # Splits the WHERE conjuncts of every MATCH clause (rule 4): each conjunct
+  # id(v) = expr or expr = id(v) whose variable has no anchor yet becomes an
+  # anchor; every remaining conjunct becomes a filter expression.
+  @type where_split :: %{anchors: [Plan.step()], filters: [Expression.t()]}
+
+  @spec split_where_conjuncts([term()]) :: {:ok, where_split()} | {:error, Error.t()}
+  defp split_where_conjuncts(matches) do
+    with {:ok, expressions} <- lower_where_expressions(matches) do
+      {:ok, partition_conjuncts(expressions)}
+    end
+  end
+
+  # Lowers every MATCH clause's WHERE conjuncts, in clause and conjunct order.
+  @spec lower_where_expressions([term()]) :: {:ok, [Expression.t()]} | {:error, Error.t()}
+  defp lower_where_expressions(matches) do
+    Enum.reduce_while(matches, {:ok, []}, fn match, {:ok, expressions_so_far} ->
+      case lower_match_where(match) do
+        {:ok, expressions} ->
+          {:cont, {:ok, expressions_so_far ++ expressions}}
+
+        {:error, _} = error ->
+          {:halt, error}
+      end
+    end)
+  end
+
+  @spec lower_match_where(term()) :: {:ok, [Expression.t()]} | {:error, Error.t()}
+  defp lower_match_where(%{"where_clause" => nil}), do: {:ok, []}
+
+  defp lower_match_where(%{"where_clause" => where_clause}) do
+    where_clause
+    |> Ast.flatten_and()
+    |> Enum.reduce_while({:ok, []}, fn conjunct, {:ok, lowered_so_far} ->
+      case DecypherExpression.lower(conjunct) do
+        {:ok, expression} ->
+          {:cont, {:ok, lowered_so_far ++ [expression]}}
+
+        {:error, _} = error ->
+          {:halt, error}
+      end
+    end)
+  end
+
+  defp lower_match_where(other),
+    do: {:error, Error.new(:unsupported, "expected a WHERE clause", details: %{value: other})}
+
+  # Partitions the lowered conjuncts into anchors and filters, remembering
+  # which variables are anchored so a second id(v) = expr conjunct on the same
+  # variable stays a filter.
+  @spec partition_conjuncts([Expression.t()]) :: where_split()
+  defp partition_conjuncts(expressions) do
+    initial = %{anchors: [], filters: [], anchored: MapSet.new()}
+
+    final =
+      Enum.reduce(expressions, initial, fn expression, split ->
+        case anchor_conjunct(expression) do
+          {:ok, variable, id_expression} ->
+            if MapSet.member?(split.anchored, variable) do
+              %{split | filters: split.filters ++ [expression]}
+            else
+              %{
+                split
+                | anchors: split.anchors ++ [{:anchor, variable, {:node_id, id_expression}}],
+                  anchored: MapSet.put(split.anchored, variable)
+              }
+            end
+
+          :none ->
+            %{split | filters: split.filters ++ [expression]}
+        end
+      end)
+
+    %{anchors: final.anchors, filters: final.filters}
+  end
+
+  # Recognizes one id(v) = expr or expr = id(v) conjunct: returns the anchored
+  # variable and the other side, or :none when the conjunct is not an anchor.
+  @spec anchor_conjunct(Expression.t()) ::
+          {:ok, String.t(), Expression.t()} | :none
+  defp anchor_conjunct(%Expression.Binary{operator: :eq, left: left, right: right}) do
+    case {id_argument_variable(left), id_argument_variable(right)} do
+      {{:ok, variable}, :error} -> {:ok, variable, right}
+      {:error, {:ok, variable}} -> {:ok, variable, left}
+      _ -> :none
+    end
+  end
+
+  defp anchor_conjunct(_expression), do: :none
+
+  # Matches an id(variable) call with exactly one variable argument.
+  @spec id_argument_variable(Expression.t()) :: {:ok, String.t()} | :error
+  defp id_argument_variable(%Expression.Function{
+         name: "id",
+         arguments: [%Expression.Variable{name: variable}]
+       }), do: {:ok, variable}
+
+  defp id_argument_variable(_expression), do: :error
+
+  # Builds the expansion steps over the pattern edges (rule 5). The expansion
+  # visit order lands with the next sg-zhn.5 commit; until then every variable
+  # the anchors did not bind is scanned in pattern order.
+  @spec expansion_steps(patterns(), where_split()) :: [Plan.step()]
+  defp expansion_steps(patterns, where) do
+    anchored_variables =
+      MapSet.new(where.anchors, fn {:anchor, variable, _anchor} -> variable end)
+
+    patterns.variable_order
+    |> Enum.reject(&MapSet.member?(anchored_variables, &1))
+    |> Enum.map(&{:anchor, &1, :scan})
+  end
+
+  # Computes every filter's insertion point (rule 6): immediately after the
+  # step that binds the last of the variables it references; a filter that
+  # references no variable goes before the first step. The MATCH labels come
+  # first (has_label filters), then the WHERE conjuncts, both in query order.
+  @spec filter_placements([Plan.step()], patterns(), [Expression.t()]) ::
+          {:ok, [{integer(), Expression.t()}]} | {:error, Error.t()}
+  defp filter_placements(base_steps, patterns, where_filters) do
+    filters = Enum.map(patterns.label_items, &has_label_filter/1) ++ where_filters
+    bindings = binding_indices(base_steps)
+
+    Enum.reduce_while(filters, {:ok, []}, fn filter_expression, {:ok, placements} ->
+      case placement_index(filter_expression, bindings) do
+        {:ok, index} -> {:cont, {:ok, placements ++ [{index, filter_expression}]}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  # Wraps one (variable, label) item into its has_label filter expression.
+  @spec has_label_filter({String.t(), String.t()}) :: Expression.t()
+  defp has_label_filter({variable, label}) do
+    %Expression.Function{
+      name: "has_label",
+      arguments: [%Expression.Variable{name: variable}, %Expression.Literal{value: label}]
+    }
+  end
+
+  # Maps each variable to the index of the step that binds it: its anchor, or
+  # the expand step that first binds it.
+  @spec binding_indices([Plan.step()]) :: %{optional(String.t()) => non_neg_integer()}
+  defp binding_indices(base_steps) do
+    base_steps
+    |> Enum.with_index()
+    |> Enum.reduce(%{}, fn
+      {{:anchor, variable, _anchor}, index}, bindings ->
+        Map.put(bindings, variable, index)
+
+      {{:expand, _from, _direction, _edge_type, to_variable}, index}, bindings ->
+        if Map.has_key?(bindings, to_variable) do
+          bindings
+        else
+          Map.put(bindings, to_variable, index)
+        end
+
+      {_other, _index}, bindings ->
+        bindings
+    end)
+  end
+
+  # Returns the insertion point for one filter, or an error naming the
+  # variable no step binds.
+  @spec placement_index(Expression.t(), %{optional(String.t()) => non_neg_integer()}) ::
+          {:ok, integer()} | {:error, Error.t()}
+  defp placement_index(filter_expression, bindings) do
+    variables = expression_variables(filter_expression)
+
+    if MapSet.size(variables) == 0 do
+      {:ok, -1}
+    else
+      Enum.reduce_while(MapSet.to_list(variables), {:ok, -1}, fn variable, {:ok, latest} ->
+        case Map.fetch(bindings, variable) do
+          {:ok, index} -> {:cont, {:ok, max(latest, index)}}
+          :error -> {:halt, unbound_filter_variable(variable)}
+        end
+      end)
+    end
+  end
+
+  @spec unbound_filter_variable(String.t()) :: {:error, Error.t()}
+  defp unbound_filter_variable(variable) do
+    {:error,
+     Error.new(:unsupported, "filter references unbound variable #{variable}",
+       details: %{variable: variable}
+     )}
+  end
+
+  # Collects the variable names one expression references.
+  @spec expression_variables(Expression.t()) :: MapSet.t(String.t())
+  defp expression_variables(%Expression.Variable{name: name}), do: MapSet.new([name])
+  defp expression_variables(%Expression.Property{base: base}), do: expression_variables(base)
+
+  defp expression_variables(%Expression.Function{arguments: arguments}) do
+    Enum.reduce(arguments, MapSet.new(), fn argument, variables ->
+      MapSet.union(variables, expression_variables(argument))
+    end)
+  end
+
+  defp expression_variables(%Expression.Binary{left: left, right: right}),
+    do: MapSet.union(expression_variables(left), expression_variables(right))
+
+  defp expression_variables(%Expression.Not{operand: operand}), do: expression_variables(operand)
+
+  defp expression_variables(%Expression.IsNull{operand: operand}),
+    do: expression_variables(operand)
+
+  defp expression_variables(%Expression.Literal{}), do: MapSet.new()
+  defp expression_variables(%Expression.Parameter{}), do: MapSet.new()
+
+  # Inserts the filters into the steps: each at its computed index (immediately
+  # after the binding step), a no-variable filter before the first step.
+  @spec insert_filters([Plan.step()], [{integer(), Expression.t()}]) :: [Plan.step()]
+  defp insert_filters(base_steps, placements) do
+    by_index =
+      Enum.group_by(placements, fn {index, _expression} -> index end, fn {_index, expression} ->
+        {:filter, expression}
+      end)
+
+    before_first = Map.get(by_index, -1, [])
+
+    middle =
+      base_steps
+      |> Enum.with_index()
+      |> Enum.flat_map(fn {step, index} -> [step | Map.get(by_index, index, [])] end)
+
+    before_first ++ middle
+  end
 
   # Lowers every MATCH clause's pattern parts (rule 3 of section 10.5): the
   # edges in text order, the variables in first-appearance order, and the
