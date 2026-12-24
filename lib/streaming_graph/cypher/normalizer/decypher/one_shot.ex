@@ -229,16 +229,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     final =
       Enum.reduce(expressions, initial, fn expression, split ->
         case anchor_conjunct(expression) do
-          {:ok, variable, id_expression} ->
-            if MapSet.member?(split.anchored, variable) do
-              %{split | filters: split.filters ++ [expression]}
-            else
-              %{
-                split
-                | anchors: split.anchors ++ [{:anchor, variable, {:node_id, id_expression}}],
-                  anchored: MapSet.put(split.anchored, variable)
-              }
-            end
+          {:ok, anchor} ->
+            add_anchor_conjunct(split, anchor, expression)
 
           :none ->
             %{split | filters: split.filters ++ [expression]}
@@ -248,14 +240,34 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     %{anchors: final.anchors, filters: final.filters}
   end
 
-  # Recognizes one id(v) = expr or expr = id(v) conjunct: returns the anchored
-  # variable and the other side, or :none when the conjunct is not an anchor.
+  # Adds one id(v) = expr conjunct: an anchor when v has no anchor yet, a
+  # filter otherwise (rule 4).
+  @spec add_anchor_conjunct(
+          %{anchors: [term()], filters: [term()], anchored: MapSet.t(String.t())},
+          {:anchor, String.t(), Expression.t()},
+          Expression.t()
+        ) :: %{anchors: [term()], filters: [term()], anchored: MapSet.t(String.t())}
+  defp add_anchor_conjunct(split, {:anchor, variable, id_expression}, full_expression) do
+    if MapSet.member?(split.anchored, variable) do
+      %{split | filters: split.filters ++ [full_expression]}
+    else
+      %{
+        split
+        | anchors: split.anchors ++ [{:anchor, variable, {:node_id, id_expression}}],
+          anchored: MapSet.put(split.anchored, variable)
+      }
+    end
+  end
+
+  # Recognizes one id(v) = expr or expr = id(v) conjunct: returns the anchor
+  # step shape for the variable and the other side, or :none when the
+  # conjunct is not an anchor.
   @spec anchor_conjunct(Expression.t()) ::
-          {:ok, String.t(), Expression.t()} | :none
+          {:ok, {:anchor, String.t(), Expression.t()}} | :none
   defp anchor_conjunct(%Expression.Binary{operator: :eq, left: left, right: right}) do
     case {id_argument_variable(left), id_argument_variable(right)} do
-      {{:ok, variable}, :error} -> {:ok, variable, right}
-      {:error, {:ok, variable}} -> {:ok, variable, left}
+      {{:ok, variable}, :error} -> {:ok, {:anchor, variable, right}}
+      {:error, {:ok, variable}} -> {:ok, {:anchor, variable, left}}
       _ -> :none
     end
   end
@@ -280,7 +292,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   @spec expansion_steps(patterns(), where_split()) :: [Plan.step()]
   defp expansion_steps(patterns, where) do
     initial_bound = anchored_variables(where.anchors)
-    expand_pass(patterns.edges, patterns.variable_order, [], initial_bound)
+
+    expand_pass(patterns.edges, patterns.variable_order, %{steps: [], bound: initial_bound})
   end
 
   @spec anchored_variables([Plan.step()]) :: MapSet.t(String.t())
@@ -289,13 +302,16 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   end
 
   # One pass over the pending edges in text order; recursion continues until
-  # every edge is lowered and every variable is bound.
-  @spec expand_pass([Pattern.edge()], [String.t()], [Plan.step()], MapSet.t(String.t())) ::
-          [Plan.step()]
-  defp expand_pass(pending_edges, variable_order, steps_so_far, bound) do
+  # every edge is lowered and every variable is bound. The state carries the
+  # steps lowered so far and the bound variables.
+  @spec expand_pass([Pattern.edge()], [String.t()], %{
+          steps: [Plan.step()],
+          bound: MapSet.t(String.t())
+        }) :: [Plan.step()]
+  defp expand_pass(pending_edges, variable_order, state) do
     {pass_steps, bound_after_pass, remaining} =
-      Enum.reduce(pending_edges, {[], bound, []}, fn edge,
-                                                     {steps_acc, bound_acc, remaining_acc} ->
+      Enum.reduce(pending_edges, {[], state.bound, []}, fn edge,
+                                                           {steps_acc, bound_acc, remaining_acc} ->
         case expand_for_edge(edge, bound_acc) do
           {:bind, step, variable} ->
             {steps_acc ++ [step], MapSet.put(bound_acc, variable), remaining_acc}
@@ -308,35 +324,38 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
         end
       end)
 
-    progress? = pass_steps != []
+    state_after_pass = %{steps: state.steps ++ pass_steps, bound: bound_after_pass}
     unbound = Enum.reject(variable_order, &MapSet.member?(bound_after_pass, &1))
 
     cond do
       remaining == [] and unbound == [] ->
-        steps_so_far ++ pass_steps
+        state_after_pass.steps
 
-      progress? ->
-        expand_pass(remaining, variable_order, steps_so_far ++ pass_steps, bound_after_pass)
+      pass_steps != [] ->
+        expand_pass(remaining, variable_order, state_after_pass)
 
       true ->
-        # No edge can make progress while unbound variables remain: scan the
-        # first unbound variable in pattern order. An edge left pending by a
-        # no-progress pass has two unbound endpoints, so :none cannot happen
-        # here; the catch-all keeps the function total.
-        case unbound do
-          [variable | _rest] ->
-            next_steps = steps_so_far ++ pass_steps ++ [{:anchor, variable, :scan}]
+        expand_pass(remaining, variable_order, scan_unbound(state_after_pass, unbound))
+    end
+  end
 
-            expand_pass(
-              remaining,
-              variable_order,
-              next_steps,
-              MapSet.put(bound_after_pass, variable)
-            )
+  # Scans the first unbound variable in pattern order (rule 5 fallback): no
+  # edge can make progress while unbound variables remain. An edge left
+  # pending by a no-progress pass has two unbound endpoints, so an empty
+  # unbound list cannot happen here; the catch-all keeps the function total.
+  @spec scan_unbound(%{steps: [Plan.step()], bound: MapSet.t(String.t())}, [String.t()]) ::
+          %{steps: [Plan.step()], bound: MapSet.t(String.t())}
+  defp scan_unbound(state, unbound) do
+    case unbound do
+      [variable | _rest] ->
+        %{
+          state
+          | steps: state.steps ++ [{:anchor, variable, :scan}],
+            bound: MapSet.put(state.bound, variable)
+        }
 
-          [] ->
-            steps_so_far ++ pass_steps
-        end
+      [] ->
+        state
     end
   end
 
@@ -426,13 +445,21 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     if MapSet.size(variables) == 0 do
       {:ok, -1}
     else
-      Enum.reduce_while(MapSet.to_list(variables), {:ok, -1}, fn variable, {:ok, latest} ->
-        case Map.fetch(bindings, variable) do
-          {:ok, index} -> {:cont, {:ok, max(latest, index)}}
-          :error -> {:halt, unbound_filter_variable(variable)}
-        end
-      end)
+      latest_binding_index(variables, bindings)
     end
+  end
+
+  # The largest binding index among the variables, or an error naming the
+  # first variable no step binds.
+  @spec latest_binding_index(MapSet.t(String.t()), %{optional(String.t()) => non_neg_integer()}) ::
+          {:ok, integer()} | {:error, Error.t()}
+  defp latest_binding_index(variables, bindings) do
+    Enum.reduce_while(MapSet.to_list(variables), {:ok, -1}, fn variable, {:ok, latest} ->
+      case Map.fetch(bindings, variable) do
+        {:ok, index} -> {:cont, {:ok, max(latest, index)}}
+        :error -> {:halt, unbound_filter_variable(variable)}
+      end
+    end)
   end
 
   @spec unbound_filter_variable(String.t()) :: {:error, Error.t()}
