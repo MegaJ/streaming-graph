@@ -75,6 +75,11 @@ defmodule StreamingGraph.CypherTest do
       assert "text.urlencode" in names
       assert catalog.strict
     end
+
+    test "default_catalog/0 declares idFrom with the 1 to 16 argument arity" do
+      assert %{min_args: 1, max_args: 16} =
+               Cypher.default_catalog().functions |> Enum.find(&(&1.name == "idFrom"))
+    end
   end
 
   describe "standing query lowering" do
