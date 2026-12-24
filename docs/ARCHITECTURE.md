@@ -32,7 +32,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 ### 1.3 Toolchain
 
 - Elixir >= 1.20.5, OTP >= 29.
-- Dependencies: `jason` (JSON), `stream_data` (property tests, test only), plus the existing Elixir Vibe quality stack (`mix ci`; Dialyzer excluded). A Rust toolchain is needed to build the parser Port (section 10).
+- Dependencies: `jason` (JSON), `stream_data` (property tests, test only), plus the existing Elixir Vibe quality stack (`mix ci`; Dialyzer excluded). A Rust toolchain is needed to build the `decypher` parser Port (section 10). `decypher` is the only parser; the `Cypher.Parser` behaviour is the seam for replacing it, and no fallback parser is maintained (GitHub #88).
 - No persistence in the MVP. Everything is in memory.
 
 ---
@@ -72,7 +72,12 @@ A default-suite test ingests synthetic endpoint and network events (section 14.3
 | child requirement | "Be connected by an edge of this direction and type to a node that satisfies this child subpattern." |
 | root subpattern | The subpattern at the top of the tree. Its answer is the standing query's answer. |
 | subscription | A node asking a neighbor to keep it informed of that neighbor's answer to a subpattern. |
-| one-shot query | An ad hoc query that runs once and returns rows. |
+| one-shot query | Any query served by the one-shot executor (section 9): lowered into a plan and run centrally, as opposed to a standing query, which is registered and evaluated incrementally by the nodes (section 8). The uses differ in how often they run: ad hoc queries are run and discarded; ingest queries run once per record of a stream; enrichment queries run once per match. All three are lowered once per invocation, and the plan is reused. |
+| plan | The lowered form of a one-shot query: an ordered list of steps that transform bindings (section 9.3). |
+| binding | One assignment of query variables to node ids while a query runs (section 9.1). The executor's currency between steps; bindings are transient and discarded when the query ends. |
+| row | A result row: the `%{column => value}` map a projection hands to the caller (section 9.1). Nothing in the graph stores rows; state lives in nodes. |
+| anchor | The node id a variable is bound to before any expansion, from an `id(v) = ...` conjunct, or every live node (a scan). |
+| conjunct | One of the `AND`-joined conditions of a `WHERE` clause. `WHERE a = 1 AND b = 2` has two conjuncts. |
 | IR | Intermediate representation: normalized data between the parsed AST and the executors. |
 | quiescence | No protocol message is in flight or being handled anywhere. Used by tests. |
 
@@ -118,7 +123,7 @@ StreamingGraph.Application
 ├── StreamingGraph.StandingQueryRegistry (ETS table, read-only for nodes)
 ├── StreamingGraph.StandingQueryManager  (GenServer)
 ├── StreamingGraph.InFlightCounter       (:counters ref, for quiescence)
-└── StreamingGraph.IngestSupervisor      (Task.Supervisor)
+└── StreamingGraph.TaskSupervisor         (Task.Supervisor; standing-query output delivery, section 11.2)
 ```
 
 - **One GenServer per node**, started lazily on first message by `NodeRouter`. Starting races are handled by `start_link` returning `{:error, {:already_started, pid}}`.
@@ -226,13 +231,25 @@ Because operations are set-like (add to a map, add to a set), applying them in a
 
 There is no cross-node transaction. For a short time only one endpoint may hold its half-edge. Section 8.4 explains why standing queries stay correct anyway.
 
+Two entry points deliver these operations:
+
+- `NodeRouter.create_edge(source_id, edge_type, target_id)` is asynchronous (two casts). Use it when the caller does not need to know when the edge exists.
+- `NodeRouter.apply_edge(source_id, edge_type, target_id)` is synchronous: each half-edge is a direct write batch sent with `GenServer.call`, and the function returns `:ok` only after both endpoints applied theirs. The one-shot executor uses it, so a query (and therefore an ingest) returns only after its edges exist.
+
 ---
 
 ## 7. Values
 
 Cypher values map to Elixir terms: `null` is `nil`, booleans, integers, floats, strings (binaries), lists, maps (string keys). A node reference in a query binding is its 16-byte node id. `id(node)` returns the node id; `strId(node)` returns its string form. JSON input (via `Jason`) already yields maps with string keys, which is the shape of `$that`.
 
-Comparisons follow Cypher semantics where practical: comparing against `null` yields `null`; strings compare lexicographically; numbers numerically. The sample time fields may be numbers or ISO strings. **Inspect the generated data and make `<` work for both before building on it** (see open question in section 16).
+Evaluation rules, implemented in `Cypher.Values` and `OneShot.Expression` (sections 9 and 10.6):
+
+- **Missing property** is `null`. **Missing parameter** is an error, not data: the evaluator returns `{:error, {:missing_parameter, name}}`.
+- **Three-valued logic.** A comparison or arithmetic operation with `null` yields `null`. `AND`, `OR`, `XOR`, and `NOT` follow Cypher: `null AND false` is `false`, `null OR true` is `true`, otherwise `null` propagates. `WHERE` keeps a binding only when the predicate is `true`.
+- **Comparisons** (`=`, `<>`, `<`, `<=`, `>`, `>=`): two numbers compare numerically (integers and floats are interchangeable), two strings lexicographically, two booleans with `false < true`. Any other combination of types yields `null`, never an error.
+- **Node ids.** A 16-byte node id equals its string form under `=` and `<>`: the string is parsed with `NodeId.parse/1`, and a string that is not a node id is simply not equal.
+- **`+`**: two numbers add; two strings concatenate; a string and a number or boolean concatenate using the operand's text form (Neo4j's manual documents the same implicit `toString()` conversion); anything with `null` is `null`. Other arithmetic operators are tier 2.
+- **Time values.** Sample `time` fields may be numbers or ISO-8601 strings. The comparison rules make `<` work for either, as long as one ingest stream uses one type consistently. Synthetic data uses integers.
 
 ---
 
@@ -242,7 +259,7 @@ Comparisons follow Cypher semantics where practical: comparing against `null` yi
 
 - Pattern must be **tree-shaped or linear**. No cycles.
 - Edges must be directed, have exactly one type, not be aliased to a variable, and not be variable-length.
-- `WHERE` supports only: comparisons of a property to a literal (`=`; extend to the others later), `IS NULL`, `IS NOT NULL`, regex match, and label checks from the pattern. Anything else is rejected with `{:error, {:unsupported_in_standing_query, description}}`.
+- `WHERE` supports only: comparisons of a property to a literal (`=`; extend to the others later), `IS NULL`, `IS NOT NULL`, regex match, and label checks from the pattern. Anything else is rejected with `{:error, %Cypher.Error{kind: :unsupported, message: description}}` (errors are described in section 10.1).
 - Must `RETURN DISTINCT id(variable)` (or `strId(variable)`) of exactly one variable. That variable is the **root** of the compiled tree.
 
 ### 8.2 Compiled form
@@ -460,43 +477,101 @@ A node "participates" in its root subpattern always, and in any other subpattern
 
 ## 9. One-shot queries
 
-Same parse and plan front end as standing queries (section 10), different executor.
+One-shot queries use the same parser as standing queries (section 10), but they have their own lowering, IR, and executor. The lowering reads the decypher AST and emits two different things:
+
+- **`Expression` structs (section 10.6)** are the IR for a single scalar value: `$that.pid`, `n.time < 5`, `` `text.urlencode`(...) ``. They know nothing about bindings or steps.
+- **The plan (section 9.3)** is the IR for the whole query: which variables bind to which node ids, which pattern edges must exist between bound nodes, which predicates hold, and what is written. Its `filter` and write steps contain `Expression` structs; the relationship goes one way.
+
+The decypher AST is neither of those: it is the parser's output, and only the lowering modules read it. The standing-query normalizer emits `StandingQuery` structs for the distributed evaluator (section 8) instead. What the two lowerings share is the parser and the path, node, and relationship lowering (sg-zhn.4) — not the expression lowering.
 
 ### 9.1 Model
 
-**Pull-based and stateless**: start at anchor nodes, expand along edges by asking nodes for their snapshot, build rows of variable bindings, then run the remaining clauses over the rows.
+**Pull-based and stateless.** The executor's currency is the **binding**: one assignment of query variables to node ids, a plain map like `%{"file" => id, "write_event" => id}`. Execution starts from one empty binding — no variables bound — and builds bindings up: anchoring binds a variable to a node id, expanding binds a neighbor along a half-edge, filtering drops bindings whose expressions are not `true`, and the final **projection** turns each surviving binding into the output the caller sees, one result row (`%{column => value}`) per answer. Rows exist only at that boundary: nothing in the graph stores rows, because state lives in nodes — a binding is a transient value the executor carries between steps and discards when the query ends. (Cypher's specification calls these intermediate results records; we say bindings.)
 
-Shared with the standing-query engine (put these in one module): `predicate_holds?/2` and `neighbor_ids/3`. Everything else differs.
+Worked example, the enrichment query of section 10.2 with one match. Anchoring produces the single binding `%{"file" => <matched file id>}`. Expanding along the file's `EVENT` half-edges binds `write_event`, `read_event`, and `delete_event`; each expansion extends every binding once per matching half-edge, so the binding set becomes the cartesian product of the choices, and the chain through `process` and `send_event` extends each binding further. The time filters drop the combinations that do not hold, the `CREATE` writes the `NEXT` edges of each surviving binding, and the projection yields one `%{"url" => ...}` result row per surviving binding.
+
+Every step maps each input binding to zero or more output bindings, so anchors and expands can produce cartesian products.
+
+Node state is read with `NodeRouter.get_node_snapshot/1` through a **per-query snapshot cache**: the first read of a node in a query fetches its state, later reads in the same query reuse it. Anchoring computes an id and reads nothing; a node process starts on the first read or write. Shared with the standing-query engine: `Evaluator.predicate_holds?/2` and `Evaluator.neighbor_ids/3` are the only functions that interpret `NodeState`.
 
 ### 9.2 Anchoring
 
-- **Anchored:** a vertex constrained by `id(variable) = <expression>` (typically `idFrom(...)` or a parameter). Fast.
-- **Unanchored:** a vertex with no id constraint requires scanning every live node (`Registry.select/2`). Allowed, but emit a `Logger.warning` and note that it does not scale.
-- `CALL recentNodes(count)` and `CALL recentNodeIds(count)` (sample recently touched nodes) are later work; they matter for the UI.
+- **Anchored:** a `WHERE` conjunct `id(variable) = <expression>` (either operand order) binds the variable to the node id the expression evaluates to. The expression may yield a 16-byte id or a string-form id.
+- **Multiple anchors.** Every id-conjunct becomes its own anchor step (section 10.5), so a query can anchor any number of variables, and anchors on different variables accumulate into the same binding. Both ingest queries anchor three variables (section 10.2); the enrichment query anchors one.
+- **Unanchored:** a variable with no id conjunct is bound by expanding from an already-bound neighbor along a pattern edge (section 10.5). A variable that is neither anchored nor reachable this way is a **scan**: every live node id from `NodeRegistry.list_node_ids/0` is bound in turn. Scans are allowed but log one `Logger.warning` per query execution, because they do not scale. (A scan covers only reified nodes; GitHub #96 tracks extending it to ids that should logically exist but have no node process yet.)
+- `CALL recentNodes(count)` and `CALL recentNodeIds(count)` are later work.
 
-### 9.3 Operators (IR to execution)
+### 9.3 Plan IR and operators
 
-| Operator | Behavior |
+```elixir
+defmodule StreamingGraph.OneShot.Plan do
+  @moduledoc false
+  defstruct steps: [], columns: []
+
+  @type binding :: %{optional(String.t()) => term()}
+  @type anchor :: {:node_id, StreamingGraph.Cypher.Expression.t()} | :scan
+
+  @type step ::
+          {:anchor, variable :: String.t(), anchor()}
+          | {:expand, from_variable :: String.t(), direction, edge_type :: String.t(),
+             to_variable :: String.t()}
+          | {:filter, StreamingGraph.Cypher.Expression.t()}
+          | {:set_property, variable :: String.t(), property_key :: String.t(),
+             StreamingGraph.Cypher.Expression.t()}
+          | {:set_label, variable :: String.t(), label :: String.t()}
+          | {:create_edge, source_variable :: String.t(), edge_type :: String.t(),
+             target_variable :: String.t()}
+          | {:project, [{alias :: String.t() | nil, StreamingGraph.Cypher.Expression.t()}],
+             distinct? :: boolean()}
+end
+```
+
+| Step | Behavior |
 |---|---|
-| `Anchor` | Bind a variable to the node id(s) computed from an expression, or to every node (scan). |
-| `Expand` | From a bound variable, follow half-edges of a given direction and type to bind another variable. |
-| `CheckEdge` | Both endpoints already bound: verify the half-edge exists. (This is how cycles work in one-shot queries.) |
-| `Filter` | Evaluate a boolean expression per row. Cross-variable predicates such as `e1.time < e2.time` run here. |
-| `SetProperty` / `SetLabel` | Emit write operations to nodes. |
-| `CreateEdge` | Emit two `add_half_edge` operations per edge. Idempotent. |
-| `With` / `Return` / `Distinct` | Project rows, evaluate expressions, deduplicate. |
+| `anchor` | Evaluate the id expression once; every binding gains the variable, and anchors on different variables accumulate into one binding. A `:scan` anchor produces one binding per live node id and logs a warning. |
+| `expand` | For each binding, read the `from_variable` snapshot and follow half-edges of the given direction and type (direction is from `from_variable`'s point of view). If `to_variable` is unbound, emit one binding per neighbor; if it is already bound, keep the binding only when the half-edge to that node exists. That second case is the cycle check. |
+| `filter` | Keep the bindings where the expression evaluates to `true`. |
+| `set_property`, `set_label` | Write operations applied per section 9.5. Bindings are unchanged. |
+| `create_edge` | For each binding, create the edge with `NodeRouter.apply_edge/3`. Bindings are unchanged. |
+| `project` | Turn each binding into a result row: evaluate every item and pair it with its column name. A node value stays a 16-byte node id. `distinct?` removes duplicate rows. |
 
-A multi-node `MATCH (a), (b), (c) WHERE id(a) = ... AND id(b) = ... AND id(c) = ...` is three independent anchors producing a cartesian product of single-node bindings.
+`columns` lists the output column names in order: the alias when present, otherwise the variable name, otherwise the expression's source text.
 
-### 9.4 Semantics to follow
+For an ingest query (section 10.2), where every variable is anchored, the plan reduces to a declarative mapping from record to writes. The endpoint ingest query lowers to, in shorthand (`idFrom(...)` and `$that.pid` here stand for the `Expression` structs of section 10.6):
 
-- Reads in a `MATCH` see the state when the node was bound; later `SET`s in the same query are not guaranteed visible. (The public docs describe this; one release note suggests newer versions behave differently. Not needed for the MVP. See section 16.)
-- `CREATE` of an edge between two **bound** nodes is idempotent set-add. `CREATE (n)` of an unbound node picks a random id each time; support it later.
-- `MERGE` is out of scope. Quine-style code addresses nodes with `idFrom` instead.
+```
+%{
+  bindings: %{
+    "process" => idFrom("process", $that.pid),
+    "event" => idFrom("endpoint_event", $that),
+    "object" => idFrom("object", $that.object)
+  },
+  writes: [
+    %{node: "process", labels: ["Process"], properties: %{"pid" => $that.pid}},
+    %{node: "event", labels: ["EndpointEvent"],
+      properties: %{"type" => $that.event_type, "time" => $that.time}},
+    %{node: "object", labels: [], properties: %{"data" => $that.object}}
+  ],
+  edges: [
+    {:create_edge, "process", "EVENT", "event"},
+    {:create_edge, "event", "EVENT", "object"}
+  ]
+}
+```
+
+The struct is built once from the query text; the executor's fixed algorithm turns each binding into an id computation and each write into `NodeRouter.apply_write_operations/2` or `apply_edge/3` calls, once per record. Nothing is generated per record. The same plan struct also serves ad hoc queries, where walking order matters and the `expand` steps carry it.
+
+### 9.4 Semantics
+
+- Reads see the state a node had when it was first read in the query (the snapshot cache). Writes issued by the same query are not visible to its later reads. (The public docs describe the same rule; see section 16.)
+- `CREATE` of an edge between two **bound** variables is an idempotent set-add. `CREATE` of a node (a pattern node that is not a bound variable, or one carrying labels or a property map) is rejected as unsupported in tier 0.
+- Result-row order is unspecified; callers must not depend on it.
+- Relationship uniqueness (Cypher forbids matching one relationship twice in a row) is not enforced: one edge may serve two `expand` steps of the same binding. Tree-shaped tier-0 queries are unaffected.
+- Self-loops are allowed, as in standing queries.
 
 ### 9.5 Writes during a query
 
-**Direct** write operations from the executor are batched per node and sent with `GenServer.call`, so the executor knows they were applied before it returns. The ack also confirms that any cascades the writes triggered have been registered. Standing-query cascades themselves are cast-based and continue asynchronously; they are never part of the executor's call tree.
+Each `set_property` or `set_label` step first evaluates its expression for every binding (reads). Consecutive `set_property` and `set_label` steps are then merged, so one `SET` clause costs one batch per node instead of one per item. The executor groups the resulting operations by node id **in binding order** and sends one direct write batch per node with `NodeRouter.apply_write_operations/2`. The executor continues once every batch is applied. The ack confirms that any standing-query cascades the writes triggered have been dispatched. Cascades are casts and continue asynchronously; they are never part of the executor's call tree. `create_edge` steps call `NodeRouter.apply_edge/3` once per binding, which is also synchronous.
 
 ---
 
@@ -510,15 +585,20 @@ So we prefer an **existing parser** to produce the AST, and we write only the lo
 
 ### 10.1 Pipeline
 
+We do not define a complete Cypher AST of our own. The parser adapter returns the parser-native AST (`%Cypher.Parsed{}` holds the decypher JSON AST), and small lowering modules read exactly the shapes tier 0 needs and emit **our IR structs**. Anything a lowering module cannot represent must fail with `kind: :unsupported`; silently dropping a construct is a bug.
+
 ```
 query text
-  -> Cypher.Parser (behaviour, see M5a) -> AST            (our own structs)
-  -> Cypher.Planner                     -> IR             (normalized: pattern graph + predicates + projections)
-  -> StandingQuery.Compiler             -> compiled tree  (section 8)
-  -> OneShot.Executor                   -> rows           (section 9)
+  -> Cypher.parse/2                            -> %Cypher.Parsed{}    (decypher AST via the Port)
+  -> Cypher.parse_and_lower_standing_query/2   -> %StandingQuery{}    (section 8)
+  -> Cypher.parse_and_lower_one_shot_query/2   -> %OneShot.Plan{}     (sections 9.3 and 10.5)
+  -> StandingQuery.Manager.register/2          (section 8.7)
+  -> OneShot.Executor.run/2                    -> rows (section 9)
 ```
 
-Parse results are `{:ok, ast}` or `{:error, %Cypher.ParseError{line: ..., column: ..., message: ...}}`. Unsupported grammar must fail with `{:error, {:unsupported_syntax, description}}`, never silently misparse. **Parse once, cache the plan.** Ingest queries run per record; never re-parse per record.
+Every failure is `{:error, %Cypher.Error{}}`. `kind` is `:syntax` (the parser, with a byte span), `:semantic` (the parser's analysis against the function catalog, or a runtime error such as a missing parameter or an unknown function), `:unsupported` (lowering or execution met a construct outside the supported tier), `:port`, `:invalid_utf8`, or `:internal`. **Lower once, reuse the result.** Ingest lowers its query once per call and enrichment queries are lowered once at registration; `run_query/3` lowers on every call.
+
+Each lowering module maps one AST kind to one IR kind: `Normalizer.Decypher.Expression` (expressions), `Normalizer.Decypher.Pattern` (paths, nodes, relationships), `Normalizer.Decypher` (standing queries), and `Normalizer.Decypher.OneShot` (plans). CI rejects duplicated code (`ex_dna --max-clones 0`), so new lowering reuses these modules instead of copying them.
 
 ### 10.2 Tier 0: the syntax the MVP needs
 
@@ -574,7 +654,7 @@ WHERE id(file) = $that.fileId
   AND read_event.time < send_event.time
 CREATE (write_event)-[:NEXT]->(read_event)-[:NEXT]->(send_event)-[:NEXT]->(delete_event)
 WITH file, process, destination,
-     "http://localhost/#" + text.urlencode("id(file)='" + strId(file) + "'") AS url
+     "http://localhost/#" + `text.urlencode`("id(file)='" + strId(file) + "'") AS url
 RETURN url
 ```
 
@@ -583,6 +663,8 @@ Construct checklist for tier 0:
 - Clauses: `MATCH` (comma-separated patterns, unlabeled nodes, directed typed edges in both directions, chains), `WHERE` (`AND`, `=`, `<`, `IS NULL`), `SET` (comma-separated property and label items), `CREATE` (edge chains between bound variables), `WITH`, `RETURN [DISTINCT] ... [AS alias]`.
 - Expressions: string and number literals, `$parameter`, property access (`$that.pid`, `event.type`), nested property access on parameters, string/number `+`, function calls with dotted names (`text.urlencode`), comparison operators, `id(variable)`, `strId(variable)`, `idFrom(...)`, `id(variable) = "uuid-string"`.
 - Case-insensitive keywords; whitespace and line breaks anywhere between tokens.
+
+Two notes on the checklist. First, decypher 0.6.1 parses a dotted function name only in its backtick-quoted form (`` `text.urlencode`(...) ``); the unquoted form is tracked as GitHub #75, so tier-0 queries and fixtures use the backticks. Second, `idFrom` accepts 1 to 16 arguments (section 4.1), and the default function catalog must declare exactly that arity.
 
 ### 10.3 Tiers after tier 0
 
@@ -599,6 +681,55 @@ Quine-specific features are almost entirely **function and procedure names** (`i
 - `SET x:Label` and `SET x.key = value` become write operations.
 - Parameters `$name` are resolved from the `parameters` map passed to the executor.
 
+### 10.5 Lowering rules for one-shot queries
+
+The one-shot lowering (`Normalizer.Decypher.OneShot`) turns one query into a `OneShot.Plan` deterministically:
+
+1. **Clause order.** A single-part query is its `clauses` followed by its `RETURN`, if any. A multi-part query is each part's clauses followed by that part's `WITH`, then the final part's clauses and `RETURN`. Lowering walks them in that order and appends steps as it goes. `WITH` and `RETURN` both become a `project` step; a `WHERE` attached to `WITH` becomes a `filter` after it.
+2. **Supported clauses.** `MATCH` (not `OPTIONAL`), `WHERE` on `MATCH` and on `WITH`, `SET`, `CREATE`, `WITH`, and `RETURN [DISTINCT]`. Every other clause (`UNWIND`, `MERGE`, `DELETE`, `REMOVE`, `CALL`, `ORDER BY`, `SKIP`, `LIMIT`, `RETURN *`, `FOREACH`, unions) is `:unsupported`.
+3. **Patterns.** Every node in a `MATCH` or `CREATE` pattern must be named; an anonymous node is `:unsupported`. Labels in a `MATCH` pattern (`(n:Process)`) become the filter `has_label(n, "Process")`. Property maps in patterns (`(n {a: 1})`), relationship variables, untyped or undirected relationships, and variable-length relationships are `:unsupported`. Each relationship becomes an edge `{left, right, direction_from_left, edge_type}` in the text order of its path.
+4. **Anchors.** The `WHERE` conjuncts of a `MATCH` are split: each conjunct `id(v) = expr` or `expr = id(v)` whose variable `v` has no anchor yet becomes `{:anchor, v, {:node_id, expr}}`. All remaining conjuncts become `filter` steps.
+5. **Expand order.** After the anchors, the edges are visited in text order, again and again. The first time an edge is visited with at least one bound endpoint it is lowered to exactly one `expand` step: with one bound endpoint the step binds the other endpoint; with both bound it only checks the edge. Edges are visited until every edge is lowered and every variable is bound. If no edge can make progress while unbound variables remain, the first unbound variable in pattern order gets `{:anchor, variable, :scan}` and the loop continues.
+6. **Filter placement.** Each `filter` is placed immediately after the step that binds the last variable it references. A filter that references no variable is placed before the first anchor.
+7. **SET.** `SET v:Label` becomes `{:set_label, v, "Label"}` and `SET v.key = expr` becomes `{:set_property, v, "key", expr}`. Any other `SET` form is `:unsupported`.
+8. **CREATE.** Every node must already be bound. Each relationship becomes `{:create_edge, source, edge_type, target}` in path order.
+9. **Projections.** The items of a `WITH` or `RETURN` become one `project` step; `DISTINCT` sets `distinct?`. Expressions outside section 10.2 are `:unsupported`.
+
+Worked example, the enrichment query (it exercises every rule below: anchoring on a parameter, multi-hop expands, cross-variable filters, `CREATE`, and projection; section 16 item 13 covers how its lowered form is used): `file` is anchored by `id(file) = $that.fileId`. The first pass expands from `file` to `write_event`, `read_event`, and `delete_event`, then from `delete_event` to `process`, from `process` to `send_event`, and from `send_event` to `destination`. The second pass expands from `write_event` to `writer`. The time predicates become filters placed after `send_event` is bound, the `CREATE` becomes three `create_edge` steps, and the `WITH` plus `RETURN` become two `project` steps.
+
+### 10.6 Expression IR
+
+Lowering turns decypher expression nodes into these structs — the value layer of the one-shot IR; the plan (section 9.3) is the query layer that embeds them in its filter and write steps:
+
+```elixir
+defmodule StreamingGraph.Cypher.Expression do
+  @moduledoc false
+
+  @type t ::
+          __MODULE__.Literal.t()
+          | __MODULE__.Parameter.t()
+          | __MODULE__.Variable.t()
+          | __MODULE__.Property.t()
+          | __MODULE__.Function.t()
+          | __MODULE__.Binary.t()
+          | __MODULE__.Not.t()
+          | __MODULE__.IsNull.t()
+end
+
+%Expression.Literal{value: term()}                # string, number, boolean, null
+%Expression.Parameter{name: String.t()}            # $that
+%Expression.Variable{name: String.t()}             # file
+%Expression.Property{base: t(), key: String.t()}   # $that.pid, event.time
+%Expression.Function{name: String.t(), arguments: [t()]}
+%Expression.Binary{operator: operator, left: t(), right: t()}
+%Expression.Not{operand: t()}
+%Expression.IsNull{operand: t(), negated: boolean()}
+
+# operator: :add | :and | :or | :xor | :eq | :neq | :lt | :lte | :gt | :gte
+```
+
+Rules: a chained comparison (`a < b < c`) is `:unsupported` in tier 0. `IS NULL` lowers to `IsNull` with `negated: false` and `IS NOT NULL` to `negated: true`. A property lookup whose base is a variable reads that node's property (missing is `null`); one whose base is a parameter or another property reads the map. Function names are spelled as written, dots included (`text.urlencode`).
+
 ---
 
 ## 11. Ingest and outputs
@@ -606,73 +737,107 @@ Quine-specific features are almost entirely **function and procedure names** (`i
 ### 11.1 Ingest
 
 ```elixir
-StreamingGraph.ingest_ndjson_file(path, ingest_query_text, options)
+StreamingGraph.ingest_ndjson_file(path, ingest_query_text, options \\ []) ::
+  {:ok, StreamingGraph.Ingest.summary()} | {:error, StreamingGraph.Cypher.Error.t() | term()}
 ```
 
-- Parse the ingest query once. Stream the file, decode each line with `Jason`, run the plan with `%{"that" => decoded_record}`.
-- Use `Task.async_stream/3` with `max_concurrency` and `ordered: false`. Correctness must not depend on record order.
-- The call returns after every record's writes have been applied. Use `wait_for_quiescence/1` in tests to wait for standing-query cascades.
-- Malformed JSON lines are counted and logged, not fatal.
+- The query is lowered **once per invocation**, and one invocation serves one ingest stream — in M6 a stream is one file and one invocation is one call of this function. Every record of the stream reuses the plan (section 9.3): nothing is lowered per record, and the plan depends only on the query text, never on the records' shape. The library keeps no plan cache, so an application that runs the same ingest against many streams lowers once per stream; an application that wants to lower once and reuse the plan across streams holds the plan itself and passes it to the records-based entry point (milestone not settled). Each line is decoded with `Jason` and run with `%{parameter_name => decoded_record}` as the parameters; `parameter_name` defaults to `"that"`. Returned rows are discarded.
+- Lines are processed with `Task.async_stream/3` (`ordered: false`; `:max_concurrency` defaults to `System.schedulers_online/0`). Correctness must not depend on record order: write operations are set-like (section 6), so any order and any number of duplicates converge to the same state.
+- Options: `:max_concurrency`, `:parameter_name`, and the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
+- **Many streams at once.** Concurrent calls are independent callers that lower their own queries and send write batches to the shared graph, so calls with different files or different queries interleave safely. Standing queries are global to the graph, so one match may be completed by records from several streams.
+- **Per-stream state.** In M6 the library keeps none: one call is one complete pass over one file, and the only recovery is running it again — correct, because write operations are set-like (section 6), so a replay converges to the same state. A stream that must resume rather than replay needs per-stream state (at least a read pointer): a Kafka consumer tracks its watermark so it knows where to read after a restart, a file follower starts at a byte offset. In M6 the caller owns that state. A library-owned stateful source is a later milestone, together with the non-file sources themselves; the MVP supports NDJSON files only.
+- The call returns only after every record's writes have been applied, because the executor's writes are synchronous (section 9.5). Standing-query cascades may still be running; `Testing.wait_for_quiescence/1` waits for them.
+- Blank lines are skipped. Malformed JSON lines are counted and logged with their line number; they are not fatal. A record whose plan fails (a missing parameter, for example) is logged with its line number and counted as failed; it does not abort the ingest.
+- The summary is `%{records: n, applied: n, malformed_lines: n, failed: n}`: `records` counts decoded lines, `applied` the records whose plan ran without error.
 
 ### 11.2 Standing query outputs
 
 ```elixir
-StreamingGraph.register_standing_query(%{
-  name: "exfiltration-detection",
-  query: standing_query_text,
-  mode: :distinct_id,
-  outputs: [
-    %{
-      name: "stolen-data",
-      enrichment_query: enrichment_query_text,   # optional
-      parameter_name: "that",                    # optional, default "that"
-      destination: {:callback, fn row -> ... end}
-    }
-  ]
-})
+{:ok, standing_query_id} =
+  StreamingGraph.register_standing_query(%{
+    name: "exfiltration-detection",
+    query: standing_query_text,
+    mode: :distinct_id,
+    outputs: [
+      %{
+        name: "stolen-data",
+        enrichment_query: enrichment_query_text,   # optional
+        parameter_name: "that",                    # optional, default "that"
+        destination: {:callback, fn row -> ... end}
+      }
+    ]
+  })
 ```
 
-On a match: build `%{"fileId" => node_id}`, run the enrichment query (if any) with it bound to `parameter_name`, and send each resulting row to the destination.
+- `query` is lowered once with `Cypher.parse_and_lower_standing_query/2` at registration. An optional `enrichment_query` is also lowered once at registration, into the shared `Expression` IR (section 10.6) plus the pattern, filters, and projections it needs. `mode` must be `:distinct_id`. The `standing_query_id` is the query's `name` (a stable id provider is tracked separately as sg-jj9).
+- On a match the manager records it and invokes its `on_match` callback; `register_standing_query/1` builds that callback from the outputs. **Enrichment and delivery never run in the manager process.** For each output the callback starts a task under `StreamingGraph.TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/1` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task calls the destination callback with every row and decrements the counter in an `after` block.
+- An error in an enrichment query or in a destination callback is logged with the standing-query and output names. It never crashes the manager and never stops the other outputs.
+- `{:callback, fun}` is the only destination in the MVP; the shape leaves room for others.
 
 ---
 
 ## 12. Public API (MVP)
 
 ```elixir
-StreamingGraph.start_link(options \\ [])
-StreamingGraph.run_query(query_text, parameters \\ %{}, options \\ []) :: {:ok, [row]} | {:error, reason}
-StreamingGraph.register_standing_query(definition) :: {:ok, standing_query_id} | {:error, reason}
-StreamingGraph.ingest_ndjson_file(path, ingest_query_text, options \\ [])
+StreamingGraph.run_query(query_text, parameters \\ %{}, options \\ []) ::
+  {:ok, [row]} | {:error, StreamingGraph.Cypher.Error.t()}
+StreamingGraph.register_standing_query(definition) ::
+  {:ok, StandingQuery.standing_query_id()}
+  | {:error, StreamingGraph.Cypher.Error.t() | {:invalid_definition, description}}
+StreamingGraph.ingest_ndjson_file(path, ingest_query_text, options \\ []) ::
+  {:ok, StreamingGraph.Ingest.summary()} | {:error, StreamingGraph.Cypher.Error.t() | term()}
 StreamingGraph.Testing.wait_for_quiescence(timeout_in_milliseconds \\ 5_000)
 ```
+
+- A `row` is a map of column name to Cypher value (section 9.1); a node value is its 16-byte node id.
+- `parameters` is a map of `String.t() => term()`. `options` are the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
+- `definition` is the map shown in section 11.2. A malformed definition (an unknown mode, a missing name, or an output without a destination) returns `{:error, {:invalid_definition, description}}`.
+- Starting the engine is not part of this API: the application supervision tree does it (section 5).
 
 ---
 
 ## 13. Module layout
 
+Modules marked *M6* are added by the M6 slices (section 15); the rest exist.
+
 ```
-lib/streaming_graph.ex                         public API
+lib/streaming_graph.ex                         public API (section 12)
 lib/streaming_graph/application.ex
-lib/streaming_graph/node_id.ex                 idFrom, canonical encoding, string form
+lib/streaming_graph/node_id.ex                 idFrom values, canonical encoding, string form
 lib/streaming_graph/node.ex                    GenServer
 lib/streaming_graph/node_state.ex
-lib/streaming_graph/node_router.ex
+lib/streaming_graph/node_registry.ex
+lib/streaming_graph/node_router.ex             send_to_node/2, get_node_snapshot/1, apply_write_operations/2, create_edge/3, apply_edge/3 (M6)
+lib/streaming_graph/half_edge.ex
 lib/streaming_graph/write_operations.ex        apply_write_operation/2
 lib/streaming_graph/standing_query.ex          structs
-lib/streaming_graph/standing_query/compiler.ex
-lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, build_notification_messages/3
+lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, build_notification_messages/3, predicate_holds?/2, neighbor_ids/3
 lib/streaming_graph/standing_query/manager.ex
 lib/streaming_graph/standing_query/registry.ex
-lib/streaming_graph/cypher/parser.ex           Cypher.Parser behaviour; decypher Port implementation
-lib/streaming_graph/cypher/ast.ex
-lib/streaming_graph/cypher/planner.ex          AST -> IR
-lib/streaming_graph/cypher/functions.ex        idFrom, id, strId, text.urlencode, ...
-lib/streaming_graph/one_shot/executor.ex
-lib/streaming_graph/one_shot/expression.ex     expression evaluation
-lib/streaming_graph/ingest.ex
+lib/streaming_graph/standing_query/patterns.ex hand-built patterns for tests
+lib/streaming_graph/standing_query/output.ex   per-match enrichment and delivery (M6, section 11.2)
+lib/streaming_graph/cypher.ex                  parse, validate, parse_and_lower_standing_query/2, parse_and_lower_one_shot_query/2 (M6), default catalog
+lib/streaming_graph/cypher/parser.ex           Cypher.Parser behaviour
+lib/streaming_graph/cypher/parser/decypher_port.ex   Port adapter for tools/cypher_ast_port
+lib/streaming_graph/cypher/parsed.ex
+lib/streaming_graph/cypher/error.ex
+lib/streaming_graph/cypher/expression.ex       expression IR structs (M6, section 10.6)
+lib/streaming_graph/cypher/values.ex           comparison, `+`, three-valued logic (M6, section 7)
+lib/streaming_graph/cypher/functions.ex        id, strId, idFrom, text.urlencode (M6)
+lib/streaming_graph/cypher/normalizer/standing_query.ex   Normalizer.StandingQuery behaviour
+lib/streaming_graph/cypher/normalizer/one_shot.ex         Normalizer.OneShot behaviour (M6)
+lib/streaming_graph/cypher/normalizer/decypher.ex                 standing-query lowering
+lib/streaming_graph/cypher/normalizer/decypher/expression.ex      expression lowering (M6)
+lib/streaming_graph/cypher/normalizer/decypher/pattern.ex         path, node, and relationship lowering (M6)
+lib/streaming_graph/cypher/normalizer/decypher/one_shot.ex        plan lowering (M6, section 10.5)
+lib/streaming_graph/one_shot/plan.ex           plan IR (M6, section 9.3)
+lib/streaming_graph/one_shot/expression.ex     expression evaluation against a binding (M6)
+lib/streaming_graph/one_shot/executor.ex       step execution (M6, section 9)
+lib/streaming_graph/ingest.ex                  ingest_ndjson_file/3 (M6, section 11.1)
 lib/streaming_graph/testing.ex                 quiescence, helpers
 test/support/batch_matcher.ex                  brute-force oracle (section 14.2)
-test/support/synthetic_endpoint_data.ex        data generator (section 14.3)
+test/support/synthetic_apt_data.ex             write-operation fixture generator (M3 and M4 tests)
+test/support/synthetic_apt_records.ex          NDJSON record generator (M6, section 14.3)
 SOURCES.md
 LICENSE                                        MIT
 ```
@@ -685,7 +850,10 @@ LICENSE                                        MIT
 
 - `NodeId`: determinism, argument-order sensitivity, type sensitivity (`1`, `1.0`, `"1"`), map key order independence, 16-argument limit, string round trip.
 - Write operations: idempotence, and property tests that any permutation and any duplication of an operation list yields the same state.
-- Parser: one test per construct in section 10.2, asserting the AST. Planner: assert the IR and the compiled standing-query tree for the exfiltration pattern (the structure in section 8.2).
+- Expression lowering: one test per construct in section 10.2 asserting the `Expression` struct, and one per rejected construct.
+- Values: `stream_data` property tests for every rule in section 7.
+- Lowering: the standing-query lowering produces the exfiltration tree of section 8.2, and the one-shot lowering produces the exact plans for the three one-shot queries of section 10.2.
+- Executor, ingest, and outputs: one test per rule in sections 9, 11.1, and 11.2 (anchor, scan, expand, cycle check, filter placement, write batching, order independence, malformed lines, enrichment, callback isolation).
 - Standing-query validation: each unsupported construct returns the documented error.
 
 ### 14.2 Correctness oracle for standing queries
@@ -708,6 +876,8 @@ The published sample data is the primary end-to-end acceptance fixture, but it i
 - Endpoint events: `pid`, `event_type` in {WRITE, READ, DELETE, SEND, SPAWN, RECEIVE}, `time`, `object` (a file path or an address).
 - Network events: `src_ip`, `src_port`, `dst_ip`, `dst_port`, `proto`, `time`, `detail`.
 - Mostly benign noise, plus **one** planted exfiltration sequence (write by one process, read by another, delete by the reader, send by the reader), in shuffled positions.
+
+The default suite gets its records from `StreamingGraph.Testing.SyntheticAptRecords` (test/support): it returns endpoint and network records in that shape with integer times, reports the planted file's object path, and renders the records as NDJSON lines. `SyntheticAptData` (write operations) stays for the M3 and M4 tests.
 
 Assertions: exactly one match (for the synthetic data, the planted file); the enrichment output contains the expected `NEXT` edges and a URL string. Run the same assertion against the fetched published sample data (`@tag :external_data`, excluded by default, needs network) and expect exactly one match.
 
@@ -737,7 +907,39 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 
 **M5b. Cypher front end tier 0 and planner.** `Cypher.Parser` behaviour with the selected implementation; lowering into our own AST structs; planner producing the same IR as M3/M4. *Done when:* all four example queries parse; the compiled standing query equals the hand-built one from M3.
 
-**M6. One-shot executor and ingest.** Anchors, expand, filter, set, create, with, return; `ingest_ndjson_file`; outputs with enrichment. *Done when:* the MVP acceptance in section 2.3 passes end to end from Cypher text.
+**M6. One-shot executor and ingest.** The MVP acceptance in section 2.3 passes end to end from Cypher text. It lands as small steps, one pull request each; the design is in sections 7, 9, 10, and 11.
+
+- **M6.1. Spec.** This document extended for one-shot plans, values, ingest, and outputs.
+- **M6.2. Expression IR and lowering.** `Cypher.Expression` structs and `Normalizer.Decypher.Expression`. *Done when:* every tier-0 expression construct lowers to the documented struct and each rejected construct returns `kind: :unsupported`.
+- **M6.3. Values, functions, evaluator.** `Cypher.Values`, `Cypher.Functions`, `OneShot.Expression`, and the `idFrom` catalog arity. *Done when:* the property tests for section 7 pass and the enrichment query's `url` expression evaluates against a hand-built binding.
+- **M6.4. Shared pattern lowering.** Path, node, and relationship lowering moved into `Normalizer.Decypher.Pattern` with no behavior change. *Done when:* the existing standing-query tests pass unchanged.
+- **M6.5. Plan IR and read-only lowering.** `OneShot.Plan`, the `Normalizer.OneShot` behaviour, and the lowering of `MATCH`, `WHERE`, and `RETURN`. *Done when:* anchoring, scan, expand order, cycle check, filter placement, and projection each have a test.
+- **M6.6. Write clauses and multi-part lowering.** `SET`, `CREATE`, and `WITH`. *Done when:* both ingest queries and the enrichment query lower to the exact documented plans.
+- **M6.7. Executor read path.** Anchor, expand, filter, and project steps, and `run_query/3`. *Done when:* queries against a hand-written graph return the expected rows and scans warn.
+- **M6.8. Executor write path.** `anchor`, `filter`, the write steps, and `NodeRouter.apply_edge/3`. *Done when:* one record of each ingest query builds the expected graph and a second run changes nothing.
+- **M6.9. Ingest.** `ingest_ndjson_file/3`. *Done when:* shuffled and duplicated lines produce the same graph, malformed lines are counted, and the query is lowered once per call.
+- **M6.10. Outputs with enrichment.** `register_standing_query/1`, `StandingQuery.Output`, and `TaskSupervisor`. *Done when:* a match runs the enrichment query and delivers its rows outside the manager process, and callback errors are isolated.
+- **M6.11. Acceptance from Cypher text.** Synthetic NDJSON records and the section 2.3 test in the default suite.
+- **M6.12. Published sample data (can be deferred).** `mix streaming_graph.fetch_sample_data` and the `@tag :external_data` acceptance test.
+
+The ingest path does not depend on the read path: M6.8 is gated by M6.6 alone, M6.9 (ingest) by M6.8, and M6.7 (read path) runs in parallel with M6.6/M6.8 or later. M6.10 needs both M6.7 and M6.9.
+
+```mermaid
+graph LR
+  s["M6.1 spec"] --> e["M6.2 expression IR"]
+  s --> p["M6.4 pattern lowering"]
+  e --> v["M6.3 values + evaluator"]
+  v --> r["M6.5 plan IR + read lowering"]
+  p --> r
+  r --> w["M6.6 write + multipart lowering"]
+  r --> x["M6.7 executor read path"]
+  w --> y["M6.8 executor write path"]
+  y --> i["M6.9 ingest"]
+  i --> o["M6.10 outputs + enrichment"]
+  x --> o
+  o --> a["M6.11 acceptance from Cypher"]
+  a --> f["M6.12 sample data (deferrable)"]
+```
 
 **M7 (post-MVP).** Tiers 1-3 of the parser, persistence, historical queries, an HTTP API compatible with a graph exploration UI, `MULTIPLE_VALUES` mode.
 
@@ -747,13 +949,17 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 
 1. **Root with no local predicates.** In the exfiltration pattern the root (file) has no predicate, so every node subscribes to all its neighbors. Mitigations to evaluate later: root the tree at the most selective vertex and route the result back to the returned variable; cache neighbor properties; skip subscriptions whose child predicates obviously fail.
 2. **Re-emission semantics.** Should a root that flips `true -> false -> true` emit a second match? Check the public standing-query docs and decide; document it.
-3. **Same-query visibility.** The public Cypher-differences page says `MATCH` does not see later updates in the same query; an older release note says ad hoc queries now reflect `SET`/`REMOVE` made during the query. Decide per the newest docs and verify against a local run if possible. Not needed for the MVP.
-4. **Time values.** Determine whether sample `time` fields are numbers or ISO strings and implement comparison accordingly.
+3. **Same-query visibility.** For the MVP a query reads each node once (section 9.4), so its own writes are invisible to it. The public Cypher-differences page describes the same rule, while an older release note says ad hoc queries reflect `SET` made during the query. Verify against a local run when one is available.
+4. **String `+` number.** Section 7 converts the non-string operand to text, matching the Neo4j manual. Quine's public pages do not state the behavior; confirm against a local run when one is available and record the result in `SOURCES.md`.
 5. **Memory growth.** No eviction without persistence. Acceptable for the MVP; a node-sleep design is needed before real workloads.
 6. **Stale property overwrites.** Last-write-wins can be regressed by replays of older records for mutable properties. Not an issue for the immutable data in the MVP.
-7. **Relationship uniqueness.** Cypher forbids reusing one relationship twice within a match; existence-checking subscriptions are looser. Irrelevant for the exfiltration pattern, but write a test documenting the difference.
+7. **Relationship uniqueness.** Cypher forbids reusing one relationship twice within a match; neither the one-shot executor nor existence-checking subscriptions enforce it. Irrelevant for tree-shaped patterns, but write a test documenting the difference.
 8. **Self-loops.** Allowed. A node may hold a half-edge to itself, and a candidate neighbor may be the same node as the subscriber/parent when local half-edges make it one; the protocol does not special-case this (Quine allows self-loops). Keep it in mind for evaluation/witness tests.
-8. **Non-monotonic changes.** Property overwrites and (later) deletions can retract answers; retraction of emitted matches is unspecified.
+9. **Non-monotonic changes.** Property overwrites and (later) deletions can retract answers; retraction of emitted matches is unspecified.
+10. **Scans are expensive.** A scan visits every live node on each execution, so an unanchored variable costs work proportional to the graph. Ingest queries anchor every variable; ad hoc queries should too.
+11. **Reads can create empty nodes.** Reading a node that was never written starts an empty node process for it, the same effect as the snapshot loop in GitHub #69. A query does this whenever it reads an anchored node that does not exist yet, for example `MATCH (n) WHERE id(n) = idFrom("process", 1) RETURN n.pid`. A scan does not, because it visits only live nodes. Empty node processes hold no data but stay registered until they exit. The mirror image is a scan's blind spot (GitHub #96): an id that should logically exist — a future record will write to it, but nothing has reified it yet — is invisible to a scan until a node process exists. For the MVP a scan covers the reified nodes the registry knows; extending scans to un-reified ids is future work.
+12. **Ingest completion.** `ingest_ndjson_file/3` returns when the records' writes are applied, but standing-query cascades are only observable through the global in-flight counter. Batch-scoped completion (sg-3gj) replaces that counter later; the ingest API shape does not depend on it.
+13. **Enrichment IR.** The enrichment task reuses the executor's step vocabulary (anchors, expands, filters, projections, section 9.3) and the shared `Expression` IR, but it is a single fan-out read from the matched node, not a general query execution. Whether the enrichment query lowers into an `OneShot.Plan` walked by the task or into a dedicated struct is settled when the outputs slice (sg-zhn.10) is implemented; the mechanism is the same either way.
 
 ---
 
