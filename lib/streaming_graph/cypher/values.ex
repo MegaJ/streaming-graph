@@ -79,6 +79,39 @@ defmodule StreamingGraph.Cypher.Values do
   def gte(left, right), do: ordering_holds?(compare(left, right), [:gt, :eq])
 
   @doc """
+  Three-valued `AND` (docs/ARCHITECTURE.md section 7): `false` dominates, so
+  `null AND false` is `false`; `true AND true` is `true`; everything else with
+  a null or non-boolean operand is null.
+  """
+  @spec logical_and(value(), value()) :: boolean_or_null()
+  def logical_and(left, right),
+    do: three_valued_and(to_boolean_operand(left), to_boolean_operand(right))
+
+  @doc """
+  Three-valued `OR`: `true` dominates, so `null OR true` is `true`;
+  `false OR false` is `false`; everything else with a null or non-boolean
+  operand is null.
+  """
+  @spec logical_or(value(), value()) :: boolean_or_null()
+  def logical_or(left, right),
+    do: three_valued_or(to_boolean_operand(left), to_boolean_operand(right))
+
+  @doc """
+  Three-valued `XOR`: null propagates, and two booleans differ exactly when
+  the result is `true`.
+  """
+  @spec logical_xor(value(), value()) :: boolean_or_null()
+  def logical_xor(left, right),
+    do: three_valued_xor(to_boolean_operand(left), to_boolean_operand(right))
+
+  @doc """
+  Three-valued `NOT`: null stays null, booleans negate, and any other operand
+  is treated as unknown and yields null.
+  """
+  @spec logical_not(value()) :: boolean_or_null()
+  def logical_not(value), do: three_valued_not(to_boolean_operand(value))
+
+  @doc """
   Addition: two numbers add, two strings concatenate, and a string plus a
   number or boolean (in either order) concatenates the operand's text form.
   Anything with null is null; any other combination yields null, never an
@@ -117,6 +150,33 @@ defmodule StreamingGraph.Cypher.Values do
   # operator, keeping null propagation.
   defp ordering_holds?(nil, _expected_orderings), do: nil
   defp ordering_holds?(ordering, expected_orderings), do: ordering in expected_orderings
+
+  # Classifies an operand of the three-valued logic operators: the boolean it
+  # is, or null when it is null or not a boolean (unknown).
+  defp to_boolean_operand(value) when is_boolean(value), do: value
+  defp to_boolean_operand(_value), do: nil
+
+  # The AND row of the three-valued truth table.
+  defp three_valued_and(false, _other), do: false
+  defp three_valued_and(_other, false), do: false
+  defp three_valued_and(true, true), do: true
+  defp three_valued_and(_left, _right), do: nil
+
+  # The OR row of the three-valued truth table.
+  defp three_valued_or(true, _other), do: true
+  defp three_valued_or(_other, true), do: true
+  defp three_valued_or(false, false), do: false
+  defp three_valued_or(_left, _right), do: nil
+
+  # The XOR row of the three-valued truth table: null propagates, two known
+  # booleans differ exactly when the result is true.
+  defp three_valued_xor(nil, _other), do: nil
+  defp three_valued_xor(_other, nil), do: nil
+  defp three_valued_xor(left, right), do: left != right
+
+  # Three-valued negation: null stays null, booleans negate.
+  defp three_valued_not(nil), do: nil
+  defp three_valued_not(value), do: not value
 
   # The text form of a number or boolean operand for concatenation: integers
   # plainly, floats in their round-trip rendering, booleans as the Cypher

@@ -213,6 +213,78 @@ defmodule StreamingGraph.Cypher.ValuesTest do
     end
   end
 
+  describe "three-valued logic" do
+    @operand_values [true, false, nil]
+
+    property "the three-valued truth table holds for and, or, xor, and not" do
+      check all(
+              left <- StreamData.member_of(@operand_values),
+              right <- StreamData.member_of(@operand_values),
+              max_runs: 100
+            ) do
+        assert Values.logical_and(left, right) == expected_and(left, right)
+        assert Values.logical_or(left, right) == expected_or(left, right)
+        assert Values.logical_xor(left, right) == expected_xor(left, right)
+        assert Values.logical_not(left) == expected_not(left)
+        assert Values.logical_not(right) == expected_not(right)
+      end
+    end
+
+    property "and, or, and xor are commutative over every value" do
+      check all(
+              left <- CypherValueGenerators.value(),
+              right <- CypherValueGenerators.value(),
+              max_runs: @runs
+            ) do
+        assert Values.logical_and(left, right) == Values.logical_and(right, left)
+        assert Values.logical_or(left, right) == Values.logical_or(right, left)
+        assert Values.logical_xor(left, right) == Values.logical_xor(right, left)
+      end
+    end
+
+    property "false dominates and, true dominates or, whatever the other operand" do
+      check all(value <- CypherValueGenerators.value(), max_runs: @runs) do
+        assert Values.logical_and(false, value) == false
+        assert Values.logical_and(value, false) == false
+        assert Values.logical_or(true, value) == true
+        assert Values.logical_or(value, true) == true
+      end
+    end
+
+    test "non-boolean operands count as unknown in the three-valued logic" do
+      assert Values.logical_and(5, false) == false
+      assert Values.logical_and(5, true) == nil
+      assert Values.logical_or("text", true) == true
+      assert Values.logical_or("text", false) == nil
+      assert Values.logical_xor([1], true) == nil
+      assert Values.logical_not("text") == nil
+      assert Values.logical_not(0) == nil
+      assert Values.logical_not(%{}) == nil
+    end
+
+    # The AND row of the three-valued truth table.
+    defp expected_and(false, _right), do: false
+    defp expected_and(_left, false), do: false
+    defp expected_and(true, true), do: true
+    defp expected_and(_left, _right), do: nil
+
+    # The OR row of the three-valued truth table.
+    defp expected_or(true, _right), do: true
+    defp expected_or(_left, true), do: true
+    defp expected_or(false, false), do: false
+    defp expected_or(_left, _right), do: nil
+
+    # The XOR row of the three-valued truth table: null propagates, two known
+    # booleans differ exactly when the result is true.
+    defp expected_xor(nil, _right), do: nil
+    defp expected_xor(_left, nil), do: nil
+    defp expected_xor(left, right), do: left != right
+
+    # The NOT row of the three-valued truth table.
+    defp expected_not(nil), do: nil
+    defp expected_not(value), do: not value
+  end
+
   # The text form of a number or boolean, mirroring the Values implementation
   # contract (integers plainly, floats round-trip, booleans as keywords).
   defp text_form(value) when is_integer(value), do: Integer.to_string(value)
