@@ -378,6 +378,98 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.ExpressionTest do
     end
   end
 
+  describe "tier-0 ingest and enrichment query expressions" do
+    @tier0_fixture_names [
+      "tier0_ingest_endpoint_event",
+      "tier0_ingest_network_event",
+      "tier0_enrichment_query"
+    ]
+
+    @expression_structs [
+      Expression.Literal,
+      Expression.Parameter,
+      Expression.Variable,
+      Expression.Property,
+      Expression.Function,
+      Expression.Binary,
+      Expression.Not,
+      Expression.IsNull
+    ]
+
+    for fixture_name <- @tier0_fixture_names do
+      test "every WHERE and WITH expression of #{fixture_name} lowers successfully" do
+        lowered_expressions = lower_fixture_expressions(unquote(fixture_name))
+
+        assert lowered_expressions != []
+
+        assert Enum.all?(lowered_expressions, fn
+                 {:ok, expression} ->
+                   is_struct(expression) and expression.__struct__ in @expression_structs
+
+                 _ ->
+                   false
+               end)
+      end
+    end
+
+    test "the enrichment query lowers its WHERE conjunct and every WITH item" do
+      assert length(lower_fixture_expressions("tier0_enrichment_query")) == 5
+    end
+  end
+
+  # Lowers the WHERE expression of every MATCH clause and the expression of
+  # every WITH item in one fixture's AST, in query order.
+  defp lower_fixture_expressions(fixture_name) do
+    fixture_name
+    |> fixture_ast()
+    |> Map.fetch!("statements")
+    |> List.first()
+    |> Map.fetch!("body")
+    |> Map.fetch!("SingleQuery")
+    |> Map.fetch!("kind")
+    |> clause_expressions()
+    |> Enum.map(&DecypherExpression.lower/1)
+  end
+
+  # Reads the AST embedded in one tier-0 fixture's port response JSON.
+  defp fixture_ast(fixture_name) do
+    "test/fixtures/cypher_ast_port/#{fixture_name}.json"
+    |> File.read!()
+    |> Jason.decode!()
+    |> Map.fetch!("ast")
+  end
+
+  # Collects every WHERE expression and WITH item expression from a query's
+  # SinglePart or MultiPart kind, in query order.
+  defp clause_expressions(%{"SinglePart" => %{"clauses" => clauses}}),
+    do: collect_match_where_expressions(clauses)
+
+  defp clause_expressions(%{"MultiPart" => %{"parts" => parts, "final_part" => final_part}}) do
+    Enum.flat_map(parts ++ List.wrap(final_part), fn
+      part when is_map(part) ->
+        collect_match_where_expressions(Map.get(part, "clauses", [])) ++
+          collect_with_expressions(Map.get(part, "with"))
+
+      _ ->
+        []
+    end)
+  end
+
+  # Returns the WHERE expression of every MATCH clause in a clause list.
+  defp collect_match_where_expressions(clauses) do
+    Enum.flat_map(clauses, fn
+      %{"Reading" => %{"Match" => %{"where_clause" => where}}} when where != nil -> [where]
+      _ -> []
+    end)
+  end
+
+  # Returns the expression of every WITH item.
+  defp collect_with_expressions(nil), do: []
+
+  defp collect_with_expressions(%{"items" => items}) do
+    Enum.map(items, &Map.fetch!(&1, "expression"))
+  end
+
   # Parses a query and lowers the WHERE expression of its first MATCH clause.
   defp lower_where_expression(query_text) do
     {:ok, parsed} = DecypherPort.parse(query_text)
