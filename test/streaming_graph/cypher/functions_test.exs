@@ -27,6 +27,7 @@ defmodule StreamingGraph.Cypher.FunctionsTest do
     end
 
     test "values that are not node references are invalid arguments" do
+      assert {:error, {:invalid_argument, _message}} = Functions.call("id", ["hello"])
       assert {:error, {:invalid_argument, _message}} = Functions.call("id", [5])
       assert {:error, {:invalid_argument, _message}} = Functions.call("id", [true])
       assert {:error, {:invalid_argument, _message}} = Functions.call("id", [[1]])

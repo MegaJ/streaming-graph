@@ -91,6 +91,11 @@ defmodule StreamingGraph.OneShot.ExpressionTest do
       assert evaluate(chained, context) == {:ok, "TCP"}
     end
 
+    test "a property on an unbound variable is an error" do
+      assert {:error, {:unbound_variable, "file"}} =
+               evaluate(property_on(variable("file"), "type"), context())
+    end
+
     test "a property on null is null, and on another scalar is an error" do
       nil_base = property_on(%Expression.Literal{value: nil}, "key")
       number_base = property_on(%Expression.Literal{value: 5}, "key")
@@ -181,6 +186,23 @@ defmodule StreamingGraph.OneShot.ExpressionTest do
       assert evaluate(eq, context()) == {:ok, true}
       assert evaluate(lt, context()) == {:ok, true}
       assert evaluate(mixed, context()) == {:ok, nil}
+    end
+
+    test "the remaining operators map onto their Cypher value functions" do
+      five = %Expression.Literal{value: 5}
+
+      operators = [
+        {:neq, binary(:neq, five, %Expression.Literal{value: 4}), true},
+        {:lte, binary(:lte, five, %Expression.Literal{value: 5}), true},
+        {:gt, binary(:gt, five, %Expression.Literal{value: 4}), true},
+        {:gte, binary(:gte, five, %Expression.Literal{value: 4}), true},
+        {:or, binary(:or, five, %Expression.Literal{value: true}), true},
+        {:xor, binary(:xor, five, %Expression.Literal{value: true}), nil}
+      ]
+
+      for {operator, expression, expected} <- operators do
+        assert evaluate(expression, context()) == {:ok, expected}
+      end
     end
 
     test "null propagates and never raises through operators" do

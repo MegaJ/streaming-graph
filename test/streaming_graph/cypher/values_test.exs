@@ -215,6 +215,18 @@ defmodule StreamingGraph.Cypher.ValuesTest do
   end
 
   describe "node-id equality" do
+    test "same-type values compare structurally under equality" do
+      assert Values.eq(1, 1) == true
+      assert Values.eq(1, 2) == false
+      assert Values.eq(1.0, 1) == true
+      assert Values.eq(true, true) == true
+      assert Values.eq(false, true) == false
+      assert Values.eq([1, [2]], [1, [2]]) == true
+      assert Values.eq([1], [2]) == false
+      assert Values.eq(%{"a" => 1}, %{"a" => 1}) == true
+      assert Values.eq(%{"a" => 1}, %{"a" => 2}) == false
+    end
+
     property "a node id equals its own string form, in either operand order" do
       check all(node_id <- CypherValueGenerators.node_id(), max_runs: @runs) do
         string_form = NodeId.to_string(node_id)
