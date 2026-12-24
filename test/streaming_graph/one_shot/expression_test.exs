@@ -245,6 +245,106 @@ defmodule StreamingGraph.OneShot.ExpressionTest do
     end
   end
 
+  describe "the enrichment query's url expression (section 10.2)" do
+    @enrichment_query ~s"""
+    MATCH (writer)-[:EVENT]->(write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event)<-[:EVENT]-(process),
+          (file)<-[:EVENT]-(delete_event)<-[:EVENT]-(process)-[:EVENT]->(send_event)-[:EVENT]->(destination)
+    WHERE id(file) = $that.fileId
+      AND write_event.type = "WRITE" AND read_event.type = "READ"
+      AND delete_event.type = "DELETE" AND send_event.type = "SEND"
+      AND write_event.time < read_event.time
+      AND read_event.time < delete_event.time
+      AND read_event.time < send_event.time
+    CREATE (write_event)-[:NEXT]->(read_event)-[:NEXT]->(send_event)-[:NEXT]->(delete_event)
+    WITH file, process, destination,
+         "http://localhost/#" + `text.urlencode`("id(file)='" + strId(file) + "'") AS url
+    RETURN url
+    """
+
+    property "parses, lowers, and evaluates to a localhost url with the encoded string-form id" do
+      check all(node_id <- CypherValueGenerators.node_id(), max_runs: @runs) do
+        assert {:ok, url_expression} = lowered_enrichment_url_expression()
+
+        context =
+          context(
+            bindings: %{"file" => node_id},
+            get_node_snapshot: fn _node_id -> node_state(%{"type" => "WRITE"}) end
+          )
+
+        assert {:ok, url} = OneShotExpression.evaluate(url_expression, context)
+        assert String.starts_with?(url, "http://localhost/#")
+
+        encoded_id = URI.encode_www_form(NodeId.to_string(node_id))
+        assert String.contains?(url, encoded_id)
+
+        expected_suffix =
+          URI.encode_www_form("id(file)='" <> NodeId.to_string(node_id) <> "'")
+
+        assert url == "http://localhost/#" <> expected_suffix
+      end
+    end
+
+    test "the hand-built url expression evaluates the same way without the parser" do
+      node_id = NodeId.from_values(["file"])
+
+      url_expression = %Expression.Binary{
+        operator: :add,
+        left: %Expression.Literal{value: "http://localhost/#"},
+        right: %Expression.Function{
+          name: "text.urlencode",
+          arguments: [
+            %Expression.Binary{
+              operator: :add,
+              left: %Expression.Binary{
+                operator: :add,
+                left: %Expression.Literal{value: "id(file)='"},
+                right: %Expression.Function{
+                  name: "strId",
+                  arguments: [variable("file")]
+                }
+              },
+              right: %Expression.Literal{value: "'"}
+            }
+          ]
+        }
+      }
+
+      context =
+        context(
+          bindings: %{"file" => node_id},
+          get_node_snapshot: fn _node_id -> node_state(%{"type" => "WRITE"}) end
+        )
+
+      string_form = NodeId.to_string(node_id)
+
+      assert OneShotExpression.evaluate(url_expression, context) ==
+               {:ok,
+                "http://localhost/#" <>
+                  URI.encode_www_form("id(file)='" <> string_form <> "'")}
+    end
+  end
+
+  # Lowers the url expression of the enrichment query's WITH clause, the last
+  # item of the last multi-part part.
+  defp lowered_enrichment_url_expression do
+    {:ok, parsed} = StreamingGraph.Cypher.Parser.DecypherPort.parse(@enrichment_query)
+
+    parsed.ast
+    |> Map.fetch!("statements")
+    |> List.first()
+    |> Map.fetch!("body")
+    |> Map.fetch!("SingleQuery")
+    |> Map.fetch!("kind")
+    |> Map.fetch!("MultiPart")
+    |> Map.fetch!("parts")
+    |> List.last()
+    |> Map.fetch!("with")
+    |> Map.fetch!("items")
+    |> List.last()
+    |> Map.fetch!("expression")
+    |> StreamingGraph.Cypher.Normalizer.Decypher.Expression.lower()
+  end
+
   # Evaluates one expression against the plain default context.
   defp evaluate(expression, context \\ context()) do
     StreamingGraph.OneShot.Expression.evaluate(expression, context)
