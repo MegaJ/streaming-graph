@@ -394,6 +394,82 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
     end
   end
 
+  describe "projection (rule 9)" do
+    test "lowers RETURN items into one project step with distinct?" do
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
+               lower_one_shot("""
+               MATCH (n)
+               WHERE id(n) = $that.fileId
+               RETURN DISTINCT n
+               """)
+
+      assert [
+               {:anchor, "n", {:node_id, _file_id}},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], true}
+             ] = steps
+
+      assert columns == ["n"]
+    end
+
+    test "keeps DISTINCT off when RETURN is not distinct" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $that.fileId RETURN n")
+
+      assert [{:anchor, "n", {:node_id, _file_id}}, {:project, [_items], false}] = steps
+    end
+
+    test "names the column after the alias when present" do
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
+               lower_one_shot("""
+               MATCH (n)
+               WHERE id(n) = $that.fileId
+               RETURN DISTINCT id(n) AS nodeId
+               """)
+
+      assert [
+               {:anchor, "n", {:node_id, _file_id}},
+               {:project, [{"nodeId", %Expression.Function{name: "id"}}], true}
+             ] = steps
+
+      assert columns == ["nodeId"]
+    end
+
+    test "names a variable column after the variable" do
+      assert {:ok, %Plan{columns: columns}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $that.fileId RETURN n")
+
+      assert columns == ["n"]
+    end
+
+    test "names an unaliased expression column after its source text" do
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
+               lower_one_shot("""
+               MATCH (n)
+               WHERE id(n) = $that.fileId
+               RETURN strId(n)
+               """)
+
+      assert [
+               {:anchor, "n", {:node_id, _file_id}},
+               {:project,
+                [{nil, %Expression.Function{name: "strId"}}], false}
+             ] = steps
+
+      assert columns == ["strId(n)"]
+    end
+
+    test "orders several items' columns in query order" do
+      assert {:ok, %Plan{columns: columns}} =
+               lower_one_shot("""
+               MATCH (n)
+               WHERE id(n) = $that.fileId
+               RETURN n, id(n) AS ident
+               """)
+
+      assert columns == ["n", "ident"]
+    end
+  end
+
   describe "pattern rejection" do
     test "rejects an anonymous node with the shared pattern error" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
