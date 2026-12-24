@@ -17,6 +17,8 @@ defmodule StreamingGraph.Cypher.Functions do
 
   alias StreamingGraph.NodeId
 
+  require StreamingGraph.NodeId
+
   @typedoc "The result of a function call: a Cypher value or an error reason."
   @type call_result :: {:ok, term()} | {:error, error_reason()}
 
@@ -29,7 +31,7 @@ defmodule StreamingGraph.Cypher.Functions do
   @max_id_from_arguments 16
 
   # Guards.
-  defguardp node_id?(value) when is_binary(value) and byte_size(value) == 16
+  defguardp node_id?(value) when NodeId.is_node_id(value)
 
   @doc """
   Calls the function named `name` with already-evaluated `arguments`.

@@ -22,6 +22,8 @@ defmodule StreamingGraph.Cypher.Values do
 
   alias StreamingGraph.NodeId
 
+  require StreamingGraph.NodeId
+
   @typedoc """
   A Cypher value: null, boolean, number, string, list, map (string keys), or a
   node id (a 16-byte binary, which is `NodeId.t()`).
@@ -42,7 +44,7 @@ defmodule StreamingGraph.Cypher.Values do
   @type boolean_or_null :: boolean() | nil
 
   # Guards.
-  defguardp node_id?(value) when is_binary(value) and byte_size(value) == 16
+  defguardp node_id?(value) when NodeId.is_node_id(value)
 
   defguardp concats_to_text?(value) when is_number(value) or is_boolean(value)
 
