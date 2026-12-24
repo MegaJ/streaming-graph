@@ -3,7 +3,9 @@ defmodule StreamingGraph.CypherTest do
 
   alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.Cypher.Parsed
+  alias StreamingGraph.OneShot.Plan
   alias StreamingGraph.StandingQuery
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Subpattern
@@ -44,6 +46,19 @@ defmodule StreamingGraph.CypherTest do
          result_name: "aId",
          subpatterns: %{"a" => %Subpattern{subpattern_id: "a"}},
          parent_subpattern_ids: %{}
+       }}
+    end
+  end
+
+  defmodule FakeOneShotNormalizer do
+    @behaviour StreamingGraph.Cypher.Normalizer.OneShot
+
+    @impl StreamingGraph.Cypher.Normalizer.OneShot
+    def normalize_one_shot_query(%Parsed{ast: %{"fake" => true}}, options) do
+      {:ok,
+       %Plan{
+         steps: [{:anchor, "n", :scan}],
+         columns: [Keyword.get(options, :marker, "n")]
        }}
     end
   end
@@ -103,6 +118,75 @@ defmodule StreamingGraph.CypherTest do
     end
   end
 
+  describe "one-shot lowering" do
+    test "parses, validates, and lowers a read query into a plan" do
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
+               Cypher.parse_and_lower_one_shot_query(
+                 ~s|MATCH (n) WHERE id(n) = $that.fileId RETURN n|
+               )
+
+      assert steps == [
+               {:anchor, "n",
+                {:node_id,
+                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], false}
+             ]
+
+      assert columns == ["n"]
+    end
+
+    test "propagates parse errors" do
+      assert {:error, %Error{kind: :syntax}} = Cypher.parse_and_lower_one_shot_query("RETURN;")
+    end
+
+    test "propagates unsupported clause errors naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               Cypher.parse_and_lower_one_shot_query("MATCH (n) SET n.x = 1 RETURN n")
+
+      assert message =~ "SET"
+    end
+
+    test "the tier-0 standing query text lowers to a scan-only read plan returning id(file) rows" do
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
+               Cypher.parse_and_lower_one_shot_query(@tier0_standing_query)
+
+      property_expression = fn variable, key ->
+        %Expression.Property{base: %Expression.Variable{name: variable}, key: key}
+      end
+
+      type_filter = fn variable, value ->
+        %Expression.Binary{
+          operator: :eq,
+          left: property_expression.(variable, "type"),
+          right: %Expression.Literal{value: value}
+        }
+      end
+
+      assert steps == [
+               {:anchor, "write_event", :scan},
+               {:filter, type_filter.("write_event", "WRITE")},
+               {:expand, "write_event", :outgoing, "EVENT", "file"},
+               {:expand, "file", :incoming, "EVENT", "read_event"},
+               {:filter, type_filter.("read_event", "READ")},
+               {:expand, "file", :incoming, "EVENT", "delete_event"},
+               {:filter, type_filter.("delete_event", "DELETE")},
+               {:expand, "delete_event", :incoming, "EVENT", "process"},
+               {:expand, "process", :outgoing, "EVENT", "send_event"},
+               {:filter, type_filter.("send_event", "SEND")},
+               {:project,
+                [
+                  {"fileId",
+                   %Expression.Function{
+                     name: "id",
+                     arguments: [%Expression.Variable{name: "file"}]
+                   }}
+                ], true}
+             ]
+
+      assert columns == ["fileId"]
+    end
+  end
+
   describe "options injection" do
     test "parse/2 uses injected parser" do
       assert {:ok, %Parsed{parser: FakeParser}} = Cypher.parse("ok", parser: FakeParser)
@@ -124,6 +208,17 @@ defmodule StreamingGraph.CypherTest do
                )
 
       assert standing_query.root_subpattern_id == "a"
+    end
+
+    test "parse_and_lower_one_shot_query/2 uses injected parser and normalizer" do
+      assert {:ok, %Plan{columns: columns}} =
+               Cypher.parse_and_lower_one_shot_query("ok",
+                 parser: FakeParser,
+                 one_shot_normalizer: FakeOneShotNormalizer,
+                 marker: "from-options"
+               )
+
+      assert columns == ["from-options"]
     end
   end
 end
