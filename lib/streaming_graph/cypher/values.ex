@@ -1,0 +1,128 @@
+# The Cypher value layer (docs/ARCHITECTURE.md section 7). Pure functions over
+# the supported value set: null, booleans, numbers, strings, lists, maps with
+# string keys, and 16-byte node ids. Every operator implements null
+# propagation, so a null operand flows through unchanged instead of raising or
+# coercing, and a type mismatch yields null rather than an error.
+
+defmodule StreamingGraph.Cypher.Values do
+  @moduledoc """
+  Value semantics for Cypher expressions (docs/ARCHITECTURE.md section 7).
+
+  All functions are pure, total, and null-propagating: a null operand makes a
+  comparison or addition yield null, and a comparison or addition between
+  mismatched types also yields null, never an error. Ordering comparisons are
+  defined only for two numbers (numerically, integers and floats
+  interchangeable), two strings (lexicographically), and two booleans
+  (`false < true`); node ids — any 16-byte binary — are never ordered.
+
+  `OneShot.Expression` maps the expression IR's operators onto these
+  functions; the executor's `WHERE` step keeps a binding only when a predicate
+  evaluates to exactly `true`.
+  """
+
+  @typedoc """
+  A Cypher value: null, boolean, number, string, list, map (string keys), or a
+  node id (a 16-byte binary, which is `NodeId.t()`).
+  """
+  @type value ::
+          nil
+          | boolean()
+          | number()
+          | String.t()
+          | list(value())
+          | map()
+          | NodeId.t()
+
+  @typedoc "The outcome of ordering two orderable values."
+  @type ordering :: :lt | :eq | :gt
+
+  @typedoc "The result of a comparison or logic operator: a boolean, or null."
+  @type boolean_or_null :: boolean() | nil
+
+  # Guards.
+  defguardp node_id?(value) when is_binary(value) and byte_size(value) == 16
+
+  defguardp concats_to_text?(value) when is_number(value) or is_boolean(value)
+
+  @doc """
+  Three-way ordering of two values: `:lt`, `:eq`, or `:gt`, or null when
+  either operand is null or the two values are of different types.
+
+  Node ids are never ordered, so two 16-byte binaries also yield null here;
+  equality between node ids is handled by `eq/2`.
+  """
+  @spec compare(value(), value()) :: ordering() | nil
+  def compare(left, right) when is_number(left) and is_number(right), do: ordering(left, right)
+
+  def compare(left, right) when is_boolean(left) and is_boolean(right), do: ordering(left, right)
+
+  def compare(left, right) when is_binary(left) and is_binary(right),
+    do: string_ordering(left, right)
+
+  # Null operands and mismatched types are never orderable.
+  def compare(_left, _right), do: nil
+
+  @doc "Strictly less than; null when either operand is null or types mismatch."
+  @spec lt(value(), value()) :: boolean_or_null()
+  def lt(left, right), do: ordering_holds?(compare(left, right), [:lt])
+
+  @doc "Less than or equal; null when either operand is null or types mismatch."
+  @spec lte(value(), value()) :: boolean_or_null()
+  def lte(left, right), do: ordering_holds?(compare(left, right), [:lt, :eq])
+
+  @doc "Strictly greater than; null when either operand is null or types mismatch."
+  @spec gt(value(), value()) :: boolean_or_null()
+  def gt(left, right), do: ordering_holds?(compare(left, right), [:gt])
+
+  @doc "Greater than or equal; null when either operand is null or types mismatch."
+  @spec gte(value(), value()) :: boolean_or_null()
+  def gte(left, right), do: ordering_holds?(compare(left, right), [:gt, :eq])
+
+  @doc """
+  Addition: two numbers add, two strings concatenate, and a string plus a
+  number or boolean (in either order) concatenates the operand's text form.
+  Anything with null is null; any other combination yields null, never an
+  error.
+  """
+  @spec add(value(), value()) :: value()
+  def add(nil, _right), do: nil
+  def add(_left, nil), do: nil
+
+  def add(left, right) when is_number(left) and is_number(right), do: left + right
+
+  def add(left, right)
+      when is_binary(left) and is_binary(right) and not node_id?(left) and not node_id?(right),
+      do: left <> right
+
+  def add(left, right) when is_binary(left) and not node_id?(left) and concats_to_text?(right),
+    do: left <> text_form(right)
+
+  def add(left, right) when concats_to_text?(left) and is_binary(right) and not node_id?(right),
+    do: text_form(left) <> right
+
+  # Booleans, lists, maps, node ids, and mismatched pairs do not add.
+  def add(_left, _right), do: nil
+
+  # Orders two already same-typed orderable values.
+  defp ordering(left, right) when left < right, do: :lt
+  defp ordering(left, right) when left > right, do: :gt
+  defp ordering(_left, _right), do: :eq
+
+  # Two node ids (any 16-byte binary) are never ordered; every other binary
+  # pair orders lexicographically.
+  defp string_ordering(left, right) when node_id?(left) or node_id?(right), do: nil
+  defp string_ordering(left, right), do: ordering(left, right)
+
+  # Translates a three-way ordering into the boolean answer of one comparison
+  # operator, keeping null propagation.
+  defp ordering_holds?(nil, _expected_orderings), do: nil
+  defp ordering_holds?(ordering, expected_orderings), do: ordering in expected_orderings
+
+  # The text form of a number or boolean operand for concatenation: integers
+  # plainly, floats in their round-trip rendering, booleans as the Cypher
+  # keywords.
+  defp text_form(value) when is_integer(value), do: Integer.to_string(value)
+  defp text_form(value) when is_float(value), do: Float.to_string(value)
+  defp text_form(true), do: "true"
+  defp text_form(false), do: "false"
+end
