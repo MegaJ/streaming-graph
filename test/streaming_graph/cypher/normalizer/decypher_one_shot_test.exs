@@ -4,6 +4,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.Cypher.Normalizer.Decypher.OneShot
+  alias StreamingGraph.Cypher.Parsed
   alias StreamingGraph.Cypher.Parser.DecypherPort
   alias StreamingGraph.OneShot.Plan
 
@@ -562,10 +563,246 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
     end
   end
 
+  describe "malformed decypher AST rejection" do
+    test "rejects an AST without statements" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(%{})
+    end
+
+    test "rejects a UNION body" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               normalize_hand_built(%{"statements" => [%{"body" => %{"Union" => %{}}}]})
+
+      assert message =~ "UNION"
+    end
+
+    test "rejects an unrecognized query body" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(%{"statements" => [%{"body" => %{"Mystery" => %{}}}]})
+    end
+
+    test "rejects an unrecognized clause kind" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(single_part_ast(clauses: [%{"Mystery" => %{}}], body: "None"))
+    end
+
+    test "rejects a MATCH clause without a pattern" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [%{"Reading" => %{"Match" => %{"optional" => false}}}],
+                   body: "None"
+                 )
+               )
+    end
+
+    test "rejects a pattern part that is not a path" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [match_clause(pattern_parts: [%{"mystery" => 1}])],
+                   body: "None"
+                 )
+               )
+    end
+
+    test "rejects a chain that is not a relationship chain" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [match_clause(path: named_node("n") |> path_with_chains([%{}]))],
+                   body: "None"
+                 )
+               )
+    end
+
+    test "rejects a non-static label" do
+      node = named_node("n") |> Map.put("labels", [%{"Dynamic" => %{"name" => "X"}}])
+
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [
+                     match_clause(
+                       path: named_node("n") |> path_with_chains([]) |> with_start(node)
+                     )
+                   ],
+                   body: "None"
+                 )
+               )
+    end
+
+    test "rejects a MATCH clause without a where_clause key" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [match_clause(path: named_node("n") |> path_with_chains([]))],
+                   body: "None"
+                 )
+               )
+    end
+
+    test "rejects GROUP BY" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [],
+                   body: %{
+                     "Return" => %{"items" => [return_variable_item("n")], "group_by" => %{}}
+                   }
+                 )
+               )
+
+      assert message =~ "GROUP BY"
+    end
+
+    test "rejects a RETURN item without an expression" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [],
+                   body: %{"Return" => %{"items" => [%{"alias" => nil}]}}
+                 )
+               )
+    end
+
+    test "rejects a RETURN item with a malformed alias" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [],
+                   body: %{
+                     "Return" => %{
+                       "items" => [
+                         %{"expression" => variable_ast("n"), "alias" => %{"name" => 1}}
+                       ]
+                     }
+                   }
+                 )
+               )
+    end
+
+    test "halts on the first malformed RETURN item after a valid one" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [],
+                   body: %{
+                     "Return" => %{
+                       "items" => [return_variable_item("n"), %{"alias" => nil}]
+                     }
+                   }
+                 )
+               )
+
+      assert message =~ "RETURN item"
+    end
+
+    test "rejects an update-only query's missing RETURN gracefully" do
+      assert {:ok, %Plan{steps: [], columns: []}} =
+               normalize_hand_built(single_part_ast(clauses: [], body: "None"))
+    end
+  end
+
+  describe "filter placement of every expression kind" do
+    test "places NOT, IS NULL, and parameter filters and computes their variables" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (n)
+               WHERE NOT n.flag AND n.x IS NULL AND $that.mark
+               RETURN n
+               """)
+
+      assert [
+               {:filter, %Expression.Property{base: %Expression.Parameter{name: "that"}}},
+               {:anchor, "n", :scan},
+               {:filter, %Expression.Not{}},
+               {:filter, %Expression.IsNull{}},
+               {:project, [_items], false}
+             ] = steps
+    end
+
+    test "halts on a filter whose variable no step binds after a valid one" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot(~s|MATCH (n) WHERE n.x = 1 AND m.y = 2 RETURN n|)
+
+      assert message =~ "unbound variable m"
+    end
+  end
+
   # Parses a query and lowers it through the one-shot normalizer.
   defp lower_one_shot(query_text) do
     with {:ok, parsed} <- DecypherPort.parse(query_text) do
       OneShot.normalize_one_shot_query(parsed)
     end
+  end
+
+  # Wraps a hand-built AST fragment into a parsed value, the way the port
+  # adapter would produce it.
+  defp normalize_hand_built(ast) do
+    OneShot.normalize_one_shot_query(%Parsed{text: "", ast: ast, parser: DecypherPort})
+  end
+
+  # Builds a SinglePart body fragment from clauses and a body value.
+  defp single_part_ast(clauses: clauses, body: body) do
+    %{
+      "statements" => [
+        %{
+          "body" => %{
+            "SingleQuery" => %{
+              "kind" => %{"SinglePart" => %{"clauses" => clauses, "body" => body}}
+            }
+          }
+        }
+      ]
+    }
+  end
+
+  # Builds a MATCH clause fragment with optional pattern parts, a path, and a
+  # WHERE clause (omitted to exercise the missing-key path).
+  defp match_clause(opts) do
+    match = %{"optional" => false}
+
+    match =
+      if Keyword.has_key?(opts, :pattern_parts) do
+        Map.put(match, "pattern", %{"parts" => Keyword.fetch!(opts, :pattern_parts)})
+      else
+        match
+      end
+
+    match =
+      if Keyword.has_key?(opts, :path) do
+        Map.put(match, "pattern", %{"parts" => [Keyword.fetch!(opts, :path)]})
+      else
+        match
+      end
+
+    %{"Reading" => %{"Match" => match}}
+  end
+
+  # Builds a path fragment whose start node is the given one.
+  defp with_start(path, node), do: Map.put(path, "start", node)
+
+  # Builds a path fragment from a start node and chains.
+  defp path_with_chains(start_node, chains) do
+    %{"anonymous" => %{"element" => %{"Path" => %{"start" => start_node, "chains" => chains}}}}
+  end
+
+  # Builds a named pattern node fragment.
+  defp named_node(name) do
+    %{
+      "variable" => %{"name" => %{"name" => name}},
+      "labels" => [],
+      "properties" => nil,
+      "where_clause" => nil
+    }
+  end
+
+  # Builds a variable expression fragment.
+  defp variable_ast(name), do: %{"Variable" => %{"name" => %{"name" => name}}}
+
+  # Builds a RETURN item fragment over a variable expression.
+  defp return_variable_item(name) do
+    %{"expression" => variable_ast(name), "alias" => nil, "expression_text" => name}
   end
 end
