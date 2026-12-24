@@ -18,6 +18,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
 
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Normalizer.Decypher.Ast
+  alias StreamingGraph.Cypher.Normalizer.Decypher.Pattern
   alias StreamingGraph.Cypher.Parsed
   alias StreamingGraph.OneShot.Plan
 
@@ -36,6 +37,17 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     "Delete" => "DELETE",
     "Remove" => "REMOVE"
   }
+
+  @typedoc """
+  The lowered MATCH patterns: the edges in text order, the variables in
+  first-appearance order, and the (variable, label) items that become
+  has_label filters.
+  """
+  @type patterns :: %{
+          edges: [Pattern.edge()],
+          variable_order: [String.t()],
+          label_items: [{String.t(), String.t()}]
+        }
 
   @doc """
   Converts a parsed decypher one-shot query into `StreamingGraph.OneShot.Plan`.
@@ -127,13 +139,14 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # Builds the plan from the collected MATCH clauses and the RETURN clause.
   @spec lower_single_part(term(), keyword()) :: {:ok, Plan.t()} | {:error, Error.t()}
   defp lower_single_part(%{"clauses" => clauses, "body" => body}, _options) do
-    with {:ok, _matches} <- collect_match_clauses(clauses),
+    with {:ok, matches} <- collect_match_clauses(clauses),
+         {:ok, patterns} <- lower_patterns(matches),
          {:ok, return} <- return_clause(body),
          :ok <- check_return_shape(return) do
-      # The steps arrive with the lowering rules of section 10.5 in the next
-      # sg-zhn.5 commits, driven by the collected matches: patterns (rule 3),
-      # anchors (rule 4), expansion (rule 5), filter placement (rule 6), and
-      # the project step (rule 9).
+      # The anchors, expansion, filter placement, and project step arrive with
+      # the remaining lowering rules of section 10.5 in the next sg-zhn.5
+      # commits (rules 4, 5, 6, and 9).
+      _ = patterns
       {:ok, %Plan{}}
     end
   end
@@ -144,6 +157,204 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
        Error.new(:unsupported, "expected clauses and a body in the query part",
          details: %{value: other}
        )}
+
+  # Lowers every MATCH clause's pattern parts (rule 3 of section 10.5): the
+  # edges in text order, the variables in first-appearance order, and the
+  # node labels that become has_label filters. Anything a pattern can express
+  # beyond named nodes and typed directed relationships is named and rejected.
+  @spec lower_patterns([term()]) :: {:ok, patterns()} | {:error, Error.t()}
+  defp lower_patterns(matches) do
+    Enum.reduce_while(matches, {:ok, empty_patterns()}, fn match, {:ok, accumulated} ->
+      case lower_match_pattern(match) do
+        {:ok, lowered} ->
+          {:cont, {:ok, merge_patterns(accumulated, lowered)}}
+
+        {:error, _} = error ->
+          {:halt, error}
+      end
+    end)
+  end
+
+  defp empty_patterns, do: %{edges: [], variable_order: [], label_items: []}
+
+  @spec lower_match_pattern(term()) :: {:ok, patterns()} | {:error, Error.t()}
+  defp lower_match_pattern(match) do
+    with {:ok, parts} <- pattern_parts(match) do
+      lower_pattern_parts(parts)
+    end
+  end
+
+  # Returns the path parts of a MATCH clause's pattern.
+  @spec pattern_parts(term()) :: {:ok, [term()]} | {:error, Error.t()}
+  defp pattern_parts(%{"pattern" => %{"parts" => parts}}) when is_list(parts), do: {:ok, parts}
+
+  defp pattern_parts(other),
+    do: {:error, Error.new(:unsupported, "expected pattern parts", details: %{value: other})}
+
+  @spec lower_pattern_parts([term()]) :: {:ok, patterns()} | {:error, Error.t()}
+  defp lower_pattern_parts(parts) do
+    Enum.reduce_while(parts, {:ok, empty_patterns()}, fn part, {:ok, accumulated} ->
+      case lower_path_part(part) do
+        {:ok, lowered} ->
+          {:cont, {:ok, merge_patterns(accumulated, lowered)}}
+
+        {:error, _} = error ->
+          {:halt, error}
+      end
+    end)
+  end
+
+  # Lowers one path part: the node and relationship checks of rule 3, then the
+  # shared edge/variable lowering through `Normalizer.Decypher.Pattern`.
+  @spec lower_path_part(term()) :: {:ok, patterns()} | {:error, Error.t()}
+  defp lower_path_part(part) do
+    with {:ok, fragment} <- path_fragment(part),
+         {:ok, label_items, start_variable} <- check_path_nodes(fragment),
+         {:ok, path} <- Pattern.extract_path(part) do
+      ordered_variables =
+        if path.edges == [] do
+          [start_variable]
+        else
+          [start_variable | Enum.map(path.edges, fn edge -> edge.right end)]
+        end
+
+      {:ok, %{edges: path.edges, label_items: label_items, variable_order: ordered_variables}}
+    end
+  end
+
+  # Returns the start node and relationship chains of one path part.
+  @spec path_fragment(term()) :: {:ok, %{start: term(), chains: [term()]}} | {:error, Error.t()}
+  defp path_fragment(%{
+         "anonymous" => %{"element" => %{"Path" => %{"start" => start, "chains" => chains}}}
+       })
+       when is_list(chains), do: {:ok, %{start: start, chains: chains}}
+
+  defp path_fragment(other),
+    do:
+      {:error,
+       Error.new(:unsupported, "expected a simple path pattern", details: %{value: other})}
+
+  # Checks the start node and every chain's relationship and node (rule 3),
+  # collecting each node's labels as (variable, label) items and the start
+  # node's variable name.
+  @spec check_path_nodes(%{start: term(), chains: [term()]}) ::
+          {:ok, [{String.t(), String.t()}], String.t()} | {:error, Error.t()}
+  defp check_path_nodes(%{start: start, chains: chains}) do
+    nodes_and_relationships =
+      [check_node(start) | Enum.map(chains, &check_chain/1)]
+
+    Enum.reduce_while(nodes_and_relationships, {:ok, [], nil}, fn
+      {:ok, variable, label_items}, {:ok, items_so_far, first_variable} ->
+        {:cont, {:ok, items_so_far ++ label_items, first_variable || variable}}
+
+      {:error, _} = error, _acc ->
+        {:halt, error}
+    end)
+  end
+
+  # Checks one chain: the relationship extras of rule 3, then its node.
+  @spec check_chain(term()) :: {:ok, String.t(), [{String.t(), String.t()}]} | {:error, Error.t()}
+  defp check_chain(%{"relationship" => relationship, "node" => node}) do
+    with :ok <- reject_relationship_extras(relationship) do
+      check_node(node)
+    end
+  end
+
+  defp check_chain(other),
+    do:
+      {:error, Error.new(:unsupported, "expected a relationship chain", details: %{value: other})}
+
+  # Checks one pattern node: a named variable, static labels only, no property
+  # map, and no inline WHERE (rule 3).
+  @spec check_node(term()) :: {:ok, String.t(), [{String.t(), String.t()}]} | {:error, Error.t()}
+  defp check_node(node) do
+    with {:ok, variable} <- Pattern.node_variable(node),
+         {:ok, label_items} <- node_labels(node, variable),
+         :ok <- reject_node_extras(node) do
+      {:ok, variable, label_items}
+    end
+  end
+
+  # Reads a node's static labels as (variable, label) items.
+  @spec node_labels(term(), String.t()) :: {:ok, [{String.t(), String.t()}]} | {:error, Error.t()}
+  defp node_labels(node, variable) do
+    node
+    |> Map.get("labels", [])
+    |> Enum.reduce_while({:ok, []}, fn label, {:ok, items_so_far} ->
+      case static_label(label) do
+        {:ok, name} -> {:cont, {:ok, items_so_far ++ [{variable, name}]}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  @spec static_label(term()) :: {:ok, String.t()} | {:error, Error.t()}
+  defp static_label(%{"Static" => %{"name" => name}}) when is_binary(name), do: {:ok, name}
+
+  defp static_label(other),
+    do: {:error, Error.new(:unsupported, "expected a static label", details: %{label: other})}
+
+  # Rejects property maps and inline WHERE on pattern nodes (rule 3).
+  @spec reject_node_extras(term()) :: :ok | {:error, Error.t()}
+  defp reject_node_extras(%{"properties" => properties}) when not is_nil(properties),
+    do: unsupported("property maps in MATCH patterns")
+
+  defp reject_node_extras(%{"where_clause" => where_clause}) when not is_nil(where_clause),
+    do: unsupported("inline WHERE in MATCH patterns")
+
+  defp reject_node_extras(_node), do: :ok
+
+  # Rejects the relationship extras rule 3 does not support: relationship
+  # variables, variable-length relationships, property maps, and inline WHERE.
+  # Typed-relationship reading itself is delegated to `Pattern.relationship`.
+  @spec reject_relationship_extras(term()) :: :ok | {:error, Error.t()}
+  defp reject_relationship_extras(
+         %{
+           "detail" => %{
+             "variable" => variable,
+             "range" => range,
+             "properties" => properties,
+             "where_clause" => where_clause
+           }
+         } = relationship
+       ) do
+    cond do
+      variable != nil -> unsupported("relationship variables")
+      range != nil -> unsupported("variable-length relationships")
+      properties != nil -> unsupported("relationship property maps")
+      where_clause != nil -> unsupported("inline WHERE on relationships")
+      true -> check_relationship_direction_and_types(relationship)
+    end
+  end
+
+  defp reject_relationship_extras(other),
+    do:
+      {:error, Error.new(:unsupported, "expected a typed relationship", details: %{value: other})}
+
+  # Delegates direction and type reading to the shared pattern lowering, so
+  # undirected, untyped, and multi-type relationships get its errors.
+  @spec check_relationship_direction_and_types(term()) :: :ok | {:error, Error.t()}
+  defp check_relationship_direction_and_types(relationship) do
+    case Pattern.relationship(%{"relationship" => relationship}) do
+      {:ok, _edge_type, _direction} -> :ok
+      {:error, _} = error -> error
+    end
+  end
+
+  # Merges one MATCH clause's lowered pattern into the accumulated ones:
+  # edges and labels append, variables keep their first-appearance order.
+  @spec merge_patterns(patterns(), patterns()) :: patterns()
+  defp merge_patterns(accumulated, lowered) do
+    %{
+      edges: accumulated.edges ++ lowered.edges,
+      variable_order: merge_variable_order(accumulated.variable_order, lowered.variable_order),
+      label_items: accumulated.label_items ++ lowered.label_items
+    }
+  end
+
+  @spec merge_variable_order([String.t()], [String.t()]) :: [String.t()]
+  defp merge_variable_order(existing, additional),
+    do: existing ++ Enum.reject(additional, &(&1 in existing))
 
   # Returns the RETURN clause map, or nil when the query has none (for
   # example an update-only query).

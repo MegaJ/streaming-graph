@@ -96,6 +96,78 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
     end
   end
 
+  describe "pattern rejection" do
+    test "rejects an anonymous node with the shared pattern error" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:R]->() RETURN a")
+
+      assert message =~ "named node variable"
+    end
+
+    test "rejects a property map in a pattern node" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n {a: 1}) RETURN n")
+
+      assert message =~ "property maps in MATCH patterns"
+    end
+
+    test "rejects inline WHERE in a pattern node" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n WHERE n.x = 1) RETURN n")
+
+      assert message =~ "inline WHERE in MATCH patterns"
+    end
+
+    test "rejects a relationship variable" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[r:R]->(b) RETURN a")
+
+      assert message =~ "relationship variables"
+    end
+
+    test "rejects a variable-length relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:R*1..2]->(b) RETURN a")
+
+      assert message =~ "variable-length relationships"
+    end
+
+    test "rejects a relationship property map" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:R {x: 1}]->(b) RETURN a")
+
+      assert message =~ "relationship property maps"
+    end
+
+    test "rejects inline WHERE on a relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:R WHERE a.x = 1]->(b) RETURN a")
+
+      assert message =~ "inline WHERE on relationships"
+    end
+
+    test "rejects an untyped relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-->(b) RETURN a")
+
+      assert message =~ "typed relationship"
+    end
+
+    test "rejects an undirected relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:R]-(b) RETURN a")
+
+      assert message =~ "relationship direction"
+    end
+
+    test "rejects a multi-type relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:A|B]->(b) RETURN a")
+
+      assert message =~ "typed relationship"
+    end
+  end
+
   # Parses a query and lowers it through the one-shot normalizer.
   defp lower_one_shot(query_text) do
     with {:ok, parsed} <- DecypherPort.parse(query_text) do
