@@ -110,6 +110,88 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.ExpressionTest do
     end
   end
 
+  describe "function call lowering" do
+    test "lowers a function call over a variable" do
+      assert DecypherExpression.lower(%{
+               "FunctionCall" => %{
+                 "name" => [%{"name" => "id"}],
+                 "arguments" => [%{"Variable" => %{"name" => %{"name" => "file"}}}]
+               }
+             }) ==
+               {:ok,
+                %Expression.Function{
+                  name: "id",
+                  arguments: [%Expression.Variable{name: "file"}]
+                }}
+    end
+
+    test "lowers a function call with several arguments" do
+      assert DecypherExpression.lower(%{
+               "FunctionCall" => %{
+                 "name" => [%{"name" => "idFrom"}],
+                 "arguments" => [
+                   %{"Literal" => %{"String" => %{"value" => "process"}}},
+                   %{
+                     "PropertyLookup" => %{
+                       "base" => %{"Parameter" => %{"name" => %{"name" => "that"}}},
+                       "property" => %{"name" => %{"name" => "pid"}}
+                     }
+                   }
+                 ]
+               }
+             }) ==
+               {:ok,
+                %Expression.Function{
+                  name: "idFrom",
+                  arguments: [
+                    %Expression.Literal{value: "process"},
+                    %Expression.Property{
+                      base: %Expression.Parameter{name: "that"},
+                      key: "pid"
+                    }
+                  ]
+                }}
+    end
+
+    test "lowers a dotted function name into one name string" do
+      assert {:ok, %Expression.Function{name: "text.urlencode", arguments: arguments}} =
+               lower_return_expression(~s|MATCH (n) RETURN `text.urlencode`("x") AS encoded|)
+
+      assert [%Expression.Literal{value: "x"}] = arguments
+    end
+
+    test "joins function name parts with dots" do
+      assert DecypherExpression.lower(%{
+               "FunctionCall" => %{
+                 "name" => [%{"name" => "text"}, %{"name" => "urlencode"}],
+                 "arguments" => [%{"Literal" => %{"String" => %{"value" => "x"}}}]
+               }
+             }) ==
+               {:ok,
+                %Expression.Function{
+                  name: "text.urlencode",
+                  arguments: [%Expression.Literal{value: "x"}]
+                }}
+    end
+
+    test "rejects an aggregating function call with kind :unsupported" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_return_expression("MATCH (n) RETURN count(n) AS total")
+
+      assert message =~ "aggregation"
+    end
+
+    test "rejects another aggregating function call with kind :unsupported" do
+      assert {:error, %Error{kind: :unsupported}} =
+               DecypherExpression.lower(%{
+                 "FunctionCall" => %{
+                   "name" => [%{"name" => "sum"}],
+                   "arguments" => [%{"Variable" => %{"name" => %{"name" => "n"}}}]
+                 }
+               })
+    end
+  end
+
   # Parses a query and lowers the expression of one RETURN item.
   defp lower_return_expression(query_text, item_index \\ 0) do
     {:ok, parsed} = DecypherPort.parse(query_text)

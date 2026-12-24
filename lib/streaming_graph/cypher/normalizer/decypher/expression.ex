@@ -62,7 +62,74 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.Expression do
 
   def lower(%{"ListComprehension" => _} = node), do: unsupported("list comprehensions", node)
 
+  def lower(%{"FunctionCall" => %{"name" => name_parts, "arguments" => arguments}} = node) do
+    with {:ok, name} <- function_name(name_parts),
+         :ok <- reject_aggregation(name, node),
+         {:ok, lowered_arguments} <- lower_arguments(arguments) do
+      {:ok, %Expression.Function{name: name, arguments: lowered_arguments}}
+    end
+  end
+
   def lower(node), do: unsupported("expressions outside tier 0", node)
+
+  @aggregating_function_names MapSet.new([
+                                "avg",
+                                "collect",
+                                "count",
+                                "max",
+                                "min",
+                                "percentileCont",
+                                "percentileDisc",
+                                "stDev",
+                                "stDevP",
+                                "sum"
+                              ])
+
+  # Joins the decypher function name parts with dots; the port emits a dotted
+  # backtick-quoted name as one part, and a future unquoted form (#75) as
+  # several.
+  @spec function_name(term()) :: {:ok, String.t()} | {:error, Error.t()}
+  defp function_name(name_parts) when is_list(name_parts) do
+    Enum.reduce_while(name_parts, {:ok, []}, fn
+      %{"name" => part}, {:ok, parts_so_far} when is_binary(part) ->
+        {:cont, {:ok, [part | parts_so_far]}}
+
+      _, _ ->
+        {:halt, unsupported("function calls without a plain name", name_parts)}
+    end)
+    |> case do
+      {:ok, reversed_parts} -> {:ok, reversed_parts |> Enum.reverse() |> Enum.join(".")}
+      error -> error
+    end
+  end
+
+  defp function_name(other), do: unsupported("function calls without a plain name", other)
+
+  # Refuses aggregating functions at the expression layer: tier 0 has no
+  # aggregation, and the evaluator (M6.3) has no aggregate value to return.
+  @spec reject_aggregation(String.t(), term()) :: :ok | {:error, Error.t()}
+  defp reject_aggregation(name, node) do
+    if MapSet.member?(@aggregating_function_names, name) do
+      unsupported("aggregation function calls", node)
+    else
+      :ok
+    end
+  end
+
+  # Lowers one function call's arguments in order.
+  @spec lower_arguments([term()]) :: {:ok, [Expression.t()]} | {:error, Error.t()}
+  defp lower_arguments(arguments) do
+    Enum.reduce_while(arguments, {:ok, []}, fn argument, {:ok, lowered_so_far} ->
+      case lower(argument) do
+        {:ok, lowered} -> {:cont, {:ok, [lowered | lowered_so_far]}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, reversed} -> {:ok, Enum.reverse(reversed)}
+      error -> error
+    end
+  end
 
   # Builds the shared :unsupported error for a construct the tier-0 lowering
   # cannot represent; the offending AST node lands in the error details so the
