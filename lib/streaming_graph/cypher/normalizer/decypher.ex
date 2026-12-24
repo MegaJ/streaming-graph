@@ -65,6 +65,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   @behaviour StreamingGraph.Cypher.Normalizer.StandingQuery
 
   alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Cypher.Normalizer.Decypher.Pattern
   alias StreamingGraph.Cypher.Parsed
   alias StreamingGraph.StandingQuery
   alias StreamingGraph.StandingQuery.ChildSubpatternRequirement
@@ -171,7 +172,10 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     with {:ok, pattern} <- fetch_required(match_clause, "pattern", :unsupported),
          {:ok, parts} <- fetch_required(pattern, "parts", :unsupported) do
       parts
-      |> Enum.reduce_while({:ok, %{edges: [], variables: MapSet.new()}}, &accumulate_path/2)
+      |> Enum.reduce_while(
+        {:ok, %{edges: [], variables: MapSet.new()}},
+        &Pattern.accumulate_path/2
+      )
       |> case do
         {:ok, %{edges: edges, variables: variables}} ->
           {:ok, %{edges: edges, variables: MapSet.to_list(variables)}}
@@ -181,127 +185,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
       end
     end
   end
-
-  # Adds one path part's edges/variables into the accumulator.
-  # Input:  a MATCH `parts` entry (a path pattern AST fragment)
-  # Output: {:cont, {:ok, %{edges: edges, variables: variables_set}}} | {:halt, {:error, %Error{}}}
-  defp accumulate_path(part, {:ok, accumulated}) do
-    case extract_path(part) do
-      {:ok, path} ->
-        {:cont,
-         {:ok,
-          %{
-            edges: accumulated.edges ++ path.edges,
-            variables: MapSet.union(accumulated.variables, path.variables)
-          }}}
-
-      {:error, _} = error ->
-        {:halt, error}
-    end
-  end
-
-  # Extracts a simple path into edges and the variables it mentions.
-  #
-  # Input (AST fragment):
-  #   %{"anonymous" => %{"element" => %{"Path" => %{
-  #     "start" => <node "person">,
-  #     "chains" => [<relationship :KNOWS, Right, node "friend">]
-  #   }}}}
-  #
-  # Output:
-  #   {:ok,
-  #    %{edges: [%{left: "person", right: "friend", direction_from_left: :outgoing, edge_type: "KNOWS"}],
-  #      variables: #MapSet<["friend", "person"]>}}
-  defp extract_path(%{
-         "anonymous" => %{"element" => %{"Path" => %{"start" => start, "chains" => chains}}}
-       }) do
-    with {:ok, start_name} <- node_variable(start) do
-      initial = %{current: start_name, edges: [], variables: MapSet.new([start_name])}
-
-      case Enum.reduce_while(chains, {:ok, initial}, &accumulate_chain/2) do
-        {:ok, state} -> {:ok, %{edges: state.edges, variables: state.variables}}
-        error -> error
-      end
-    end
-  end
-
-  defp extract_path(other),
-    do:
-      {:error, Error.new(:unsupported, "expected simple path pattern", details: %{value: other})}
-
-  # Extends a path with one relationship chain element.
-  #
-  # Input:  chain like %{ "relationship" => <Right :KNOWS>, "node" => <"friend"> }
-  #         state %{current: "person", edges: [], variables: #MapSet<["person"]>}
-  # Output: {:cont, {:ok, %{current: "friend", edges: [edge], variables: #MapSet<["friend","person"]>}}}
-  defp accumulate_chain(chain, {:ok, state}) do
-    with {:ok, edge_type, direction} <- relationship(chain),
-         {:ok, next_name} <- node_variable(Map.get(chain, "node")) do
-      edge = %{
-        left: state.current,
-        right: next_name,
-        direction_from_left: direction,
-        edge_type: edge_type
-      }
-
-      {:cont,
-       {:ok,
-        %{
-          current: next_name,
-          edges: state.edges ++ [edge],
-          variables: MapSet.put(state.variables, next_name)
-        }}}
-    else
-      {:error, _} = error -> {:halt, error}
-    end
-  end
-
-  # Reads a node variable name from a MATCH node AST fragment.
-  #
-  # Input:  %{"variable" => %{"name" => %{"name" => "person"}}, ...}
-  # Output: {:ok, "person"} | {:error, %Error{}}
-  defp node_variable(%{"variable" => %{"name" => %{"name" => name}}}) when is_binary(name),
-    do: {:ok, name}
-
-  defp node_variable(other),
-    do:
-      {:error, Error.new(:unsupported, "expected named node variable", details: %{value: other})}
-
-  # Reads a typed relationship's edge type and direction from a chain AST fragment.
-  #
-  # Input:
-  #   %{"relationship" => %{"direction" => "Right",
-  #     "detail" => %{"types" => %{"Static" => %{"name" => "KNOWS"}}}}}
-  #
-  # Output:
-  #   {:ok, "KNOWS", :outgoing}   # Right means left -> right
-  #   {:ok, "KNOWS", :incoming}   # Left  means left <- right
-  defp relationship(%{
-         "relationship" => %{
-           "direction" => direction,
-           "detail" => %{"types" => %{"Static" => %{"name" => edge_type}}}
-         }
-       })
-       when is_binary(edge_type) do
-    case direction do
-      "Left" ->
-        {:ok, edge_type, :incoming}
-
-      "Right" ->
-        {:ok, edge_type, :outgoing}
-
-      _ ->
-        {:error,
-         Error.new(:unsupported, "unsupported relationship direction",
-           details: %{
-             direction: direction
-           }
-         )}
-    end
-  end
-
-  defp relationship(other),
-    do: {:error, Error.new(:unsupported, "expected typed relationship", details: %{value: other})}
 
   # Flattens a WHERE expression into per-variable local predicates.
   #
@@ -376,7 +259,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
       accumulator
     else
       requirement = %{
-        direction: edge_direction(edge, current),
+        direction: Pattern.edge_direction(edge, current),
         edge_type: edge.edge_type,
         child: other
       }
@@ -386,20 +269,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
         seen: MapSet.put(accumulator.seen, other),
         oriented: Map.update(accumulator.oriented, current, [requirement], &(&1 ++ [requirement]))
       }
-    end
-  end
-
-  # Returns edge direction as seen from `current` toward the other endpoint.
-  #
-  # Example: edge left="person", right="friend", direction_from_left=:outgoing
-  #   edge_direction(edge, "person") => :outgoing  (person -[:KNOWS]-> friend)
-  #   edge_direction(edge, "friend") => :incoming  (friend <-[:KNOWS]- person)
-  defp edge_direction(edge, current) do
-    case {edge.left == current, edge.direction_from_left} do
-      {true, :outgoing} -> :outgoing
-      {true, :incoming} -> :incoming
-      {false, :outgoing} -> :incoming
-      {false, :incoming} -> :outgoing
     end
   end
 
