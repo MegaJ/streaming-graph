@@ -271,17 +271,100 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
 
   defp id_argument_variable(_expression), do: :error
 
-  # Builds the expansion steps over the pattern edges (rule 5). The expansion
-  # visit order lands with the next sg-zhn.5 commit; until then every variable
-  # the anchors did not bind is scanned in pattern order.
+  # Builds the expansion steps over the pattern edges (rule 5 of section
+  # 10.5): the edges are visited in text order, again and again; the first
+  # time an edge is visited with at least one bound endpoint it is lowered to
+  # exactly one expand step. When a pass makes no progress while unbound
+  # variables remain, the first unbound variable in pattern order gets a scan
+  # anchor and the loop continues.
   @spec expansion_steps(patterns(), where_split()) :: [Plan.step()]
   defp expansion_steps(patterns, where) do
-    anchored_variables =
-      MapSet.new(where.anchors, fn {:anchor, variable, _anchor} -> variable end)
+    initial_bound = anchored_variables(where.anchors)
+    expand_pass(patterns.edges, patterns.variable_order, [], initial_bound)
+  end
 
-    patterns.variable_order
-    |> Enum.reject(&MapSet.member?(anchored_variables, &1))
-    |> Enum.map(&{:anchor, &1, :scan})
+  @spec anchored_variables([Plan.step()]) :: MapSet.t(String.t())
+  defp anchored_variables(anchors) do
+    MapSet.new(anchors, fn {:anchor, variable, _anchor} -> variable end)
+  end
+
+  # One pass over the pending edges in text order; recursion continues until
+  # every edge is lowered and every variable is bound.
+  @spec expand_pass([Pattern.edge()], [String.t()], [Plan.step()], MapSet.t(String.t())) ::
+          [Plan.step()]
+  defp expand_pass(pending_edges, variable_order, steps_so_far, bound) do
+    {pass_steps, bound_after_pass, remaining} =
+      Enum.reduce(pending_edges, {[], bound, []}, fn edge,
+                                                     {steps_acc, bound_acc, remaining_acc} ->
+        case expand_for_edge(edge, bound_acc) do
+          {:bind, step, variable} ->
+            {steps_acc ++ [step], MapSet.put(bound_acc, variable), remaining_acc}
+
+          {:check, step} ->
+            {steps_acc ++ [step], bound_acc, remaining_acc}
+
+          :none ->
+            {steps_acc, bound_acc, remaining_acc ++ [edge]}
+        end
+      end)
+
+    progress? = pass_steps != []
+    unbound = Enum.reject(variable_order, &MapSet.member?(bound_after_pass, &1))
+
+    cond do
+      remaining == [] and unbound == [] ->
+        steps_so_far ++ pass_steps
+
+      progress? ->
+        expand_pass(remaining, variable_order, steps_so_far ++ pass_steps, bound_after_pass)
+
+      true ->
+        # No edge can make progress while unbound variables remain: scan the
+        # first unbound variable in pattern order. An edge left pending by a
+        # no-progress pass has two unbound endpoints, so :none cannot happen
+        # here; the catch-all keeps the function total.
+        case unbound do
+          [variable | _rest] ->
+            next_steps = steps_so_far ++ pass_steps ++ [{:anchor, variable, :scan}]
+
+            expand_pass(
+              remaining,
+              variable_order,
+              next_steps,
+              MapSet.put(bound_after_pass, variable)
+            )
+
+          [] ->
+            steps_so_far ++ pass_steps
+        end
+    end
+  end
+
+  # Lowers one edge with at least one bound endpoint: one bound endpoint binds
+  # the other; two bound endpoints only check the edge (the cycle check).
+  @spec expand_for_edge(Pattern.edge(), MapSet.t(String.t())) ::
+          {:bind, Plan.step(), String.t()} | {:check, Plan.step()} | :none
+  defp expand_for_edge(edge, bound) do
+    left_bound = MapSet.member?(bound, edge.left)
+    right_bound = MapSet.member?(bound, edge.right)
+
+    cond do
+      left_bound and right_bound ->
+        {:check, {:expand, edge.left, edge.direction_from_left, edge.edge_type, edge.right}}
+
+      left_bound ->
+        {:bind,
+         {:expand, edge.left, Pattern.edge_direction(edge, edge.left), edge.edge_type,
+          edge.right}, edge.right}
+
+      right_bound ->
+        {:bind,
+         {:expand, edge.right, Pattern.edge_direction(edge, edge.right), edge.edge_type,
+          edge.left}, edge.left}
+
+      true ->
+        :none
+    end
   end
 
   # Computes every filter's insertion point (rule 6): immediately after the

@@ -288,6 +288,112 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
     end
   end
 
+  describe "expansion (rule 5)" do
+    test "lowers the enrichment query's MATCH pattern in edge text order" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (writer)-[:EVENT]->(write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event)<-[:EVENT]-(process),
+                     (file)<-[:EVENT]-(delete_event)<-[:EVENT]-(process)-[:EVENT]->(send_event)-[:EVENT]->(destination)
+               WHERE id(file) = $that.fileId
+                 AND write_event.type = "WRITE" AND read_event.type = "READ"
+                 AND delete_event.type = "DELETE" AND send_event.type = "SEND"
+                 AND write_event.time < read_event.time
+                 AND read_event.time < delete_event.time
+                 AND read_event.time < send_event.time
+               RETURN id(file)
+               """)
+
+      property_expression = fn variable, key ->
+        %Expression.Property{base: %Expression.Variable{name: variable}, key: key}
+      end
+
+      type_filter = fn variable, value ->
+        %Expression.Binary{
+          operator: :eq,
+          left: property_expression.(variable, "type"),
+          right: %Expression.Literal{value: value}
+        }
+      end
+
+      time_filter = fn left_variable, right_variable ->
+        %Expression.Binary{
+          operator: :lt,
+          left: property_expression.(left_variable, "time"),
+          right: property_expression.(right_variable, "time")
+        }
+      end
+
+      assert steps == [
+               {:anchor, "file",
+                {:node_id,
+                 %Expression.Property{
+                   base: %Expression.Parameter{name: "that"},
+                   key: "fileId"
+                 }}},
+               {:expand, "file", :incoming, "EVENT", "write_event"},
+               {:filter, type_filter.("write_event", "WRITE")},
+               {:expand, "file", :incoming, "EVENT", "read_event"},
+               {:filter, type_filter.("read_event", "READ")},
+               {:filter, time_filter.("write_event", "read_event")},
+               {:expand, "read_event", :incoming, "EVENT", "process"},
+               {:expand, "file", :incoming, "EVENT", "delete_event"},
+               {:filter, type_filter.("delete_event", "DELETE")},
+               {:filter, time_filter.("read_event", "delete_event")},
+               {:expand, "delete_event", :incoming, "EVENT", "process"},
+               {:expand, "process", :outgoing, "EVENT", "send_event"},
+               {:filter, type_filter.("send_event", "SEND")},
+               {:filter, time_filter.("read_event", "send_event")},
+               {:expand, "send_event", :outgoing, "EVENT", "destination"},
+               {:expand, "write_event", :incoming, "EVENT", "writer"}
+             ]
+    end
+
+    test "checks an edge with both endpoints bound instead of rebinding" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a)-[:R]->(b), (b)-[:R]->(a)
+               WHERE id(a) = $aId
+               RETURN a
+               """)
+
+      assert steps == [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:expand, "a", :outgoing, "R", "b"},
+               {:expand, "b", :outgoing, "R", "a"}
+             ]
+    end
+
+    test "scans an unreachable variable and expands from it" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a)-[:R]->(b), (c)-[:S]->(d)
+               WHERE id(a) = $aId
+               RETURN d
+               """)
+
+      assert steps == [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:expand, "a", :outgoing, "R", "b"},
+               {:anchor, "c", :scan},
+               {:expand, "c", :outgoing, "S", "d"}
+             ]
+    end
+
+    test "expands from the bound endpoint whatever side it is on" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a)-[:R]->(b)
+               WHERE id(b) = $bId
+               RETURN a
+               """)
+
+      assert steps == [
+               {:anchor, "b", {:node_id, %Expression.Parameter{name: "bId"}}},
+               {:expand, "b", :incoming, "R", "a"}
+             ]
+    end
+  end
+
   describe "pattern rejection" do
     test "rejects an anonymous node with the shared pattern error" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
