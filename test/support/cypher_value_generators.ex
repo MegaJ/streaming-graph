@@ -14,6 +14,7 @@ defmodule StreamingGraph.Testing.CypherValueGenerators do
   @max_string_bytes 15
   @max_collection_length 3
   @max_nesting_depth 2
+  @max_arguments 16
 
   @typedoc "The category of a generated value, for mixed-type properties."
   @type category :: :number | :string | :boolean | :list | :map | :node_id
@@ -59,6 +60,12 @@ defmodule StreamingGraph.Testing.CypherValueGenerators do
   def node_id do
     plain_string()
     |> StreamData.map(&NodeId.from_values([&1]))
+  end
+
+  @doc "A list of 1 to 16 supported Cypher values, as `idFrom` accepts them."
+  @spec arguments() :: StreamData.t([term()])
+  def arguments do
+    StreamData.list_of(value(), min_length: 1, max_length: @max_arguments)
   end
 
   # Bounded recursion so generated values terminate quickly.
