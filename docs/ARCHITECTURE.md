@@ -685,7 +685,13 @@ Quine-specific features are almost entirely **function and procedure names** (`i
 
 The one-shot lowering (`Normalizer.Decypher.OneShot`) turns one query into a `OneShot.Plan` deterministically:
 
-1. **Clause order.** A single-part query is its `clauses` followed by its `RETURN`, if any. A multi-part query is each part's clauses followed by that part's `WITH`, then the final part's clauses and `RETURN`. Lowering walks them in that order and appends steps as it goes. `WITH` and `RETURN` both become a `project` step; a `WHERE` attached to `WITH` becomes a `filter` after it.
+1. **Clause order.** A single-part query is its `clauses` followed by its `RETURN`, if any. A multi-part query is each part's clauses followed by that part's `WITH`, then the final part's clauses and `RETURN`. Lowering walks them in that order and appends steps as it goes. `WITH` and `RETURN` both become a `project` step; a `WHERE` attached to `WITH` becomes a `filter` after it. For example, this two-part query
+
+   ```
+   MATCH (n) WITH n.x AS y MATCH (m) WHERE id(m) = $id RETURN m
+   ```
+
+   has two parts: the first is `MATCH (n)` with `WITH n.x AS y`, and the final part is `MATCH (m)` with `RETURN m`. Lowering appends, in order: a scan anchor for `n`, a `project` step for `y`, an anchor for `m` from its id conjunct, and the final `project` step for `m`.
 2. **Supported clauses.** `MATCH` (not `OPTIONAL`), `WHERE` on `MATCH` and on `WITH`, `SET`, `CREATE`, `WITH`, and `RETURN [DISTINCT]`. Every other clause (`UNWIND`, `MERGE`, `DELETE`, `REMOVE`, `CALL`, `ORDER BY`, `SKIP`, `LIMIT`, `RETURN *`, `FOREACH`, unions) is `:unsupported`.
 3. **Patterns.** Every node in a `MATCH` or `CREATE` pattern must be named; an anonymous node is `:unsupported`. Labels in a `MATCH` pattern (`(n:Process)`) become the filter expression `%Expression.HasLabel{variable: "n", label: "Process"}` — a dedicated struct, not a catalog-function call (section 10.6). Property maps in patterns (`(n {a: 1})`), relationship variables, untyped or undirected relationships, and variable-length relationships are `:unsupported`. Each relationship becomes an edge `{left, right, direction_from_left, edge_type}` in the text order of its path.
 4. **Anchors.** The `WHERE` conjuncts of a `MATCH` are split: each conjunct `id(v) = expr` or `expr = id(v)` whose variable `v` has no anchor yet becomes `{:anchor, v, {:node_id, expr}}`. All remaining conjuncts become `filter` steps.
