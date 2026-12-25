@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-25T05:12:28Z",
   "created": "2026-12-25T05:11:57Z",
   "description": "Decision from PR #116 review (has_label thread): state-level built-ins (labels in MATCH, and later labels(n)/properties(n)/keys(n)) get dedicated expression IR structs instead of fake catalog-function calls; the pure catalog keeps meaning 'user-callable value-level function'; user-defined state-reading functions (post-MVP) read only through the context's node-snapshot cache. Amend ARCHITECTURE.md rule 3 (section 10.5), section 10.6, and the section 9.3 filter step row; PR #116 code aligns separately.",
   "id": "sg-rds",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Amend spec: dedicated expression structs for state-level built-ins",
   "type": "task",
-  "updated_at": "2026-12-25T05:12:05Z"
+  "updated_at": "2026-12-25T05:12:28Z"
 }
