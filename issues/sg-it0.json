@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T07:54:41Z",
+  "description": "mint 1.11.0 currently carries multiple EEF CVEs (EEF-CVE-2026-134902, EEF-CVE-2026-144982 CRITICAL, EEF-CVE-2026-144881, EEF-CVE-2026-143856, EEF-CVE-2026-142018, EEF-CVE-2026-140329 — see osv.dev). Bump mint or evaluate the advisories, then re-enable the ex_check :hex_audit tool in .check.exs so advisories gate CI.",
+  "id": "sg-it0",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Address mint security advisories, then enable ex_check hex_audit gate",
+  "type": "task",
+  "updated_at": "2026-12-25T07:54:41Z"
+}
