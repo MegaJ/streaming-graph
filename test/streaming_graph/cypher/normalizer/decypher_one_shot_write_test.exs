@@ -521,6 +521,34 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       assert steps == expected_steps
     end
 
+    test "chains a filtered, patterned MATCH into a later MATCH without a WITH" do
+      # The first MATCH contributes its expand and places its WHERE filter
+      # right after the step binding `event` (rule 6); the second MATCH then
+      # contributes another expand from the same binding, all in one plan.
+      expected_steps = [
+        {:anchor, "file", :scan},
+        {:expand, "file", :outgoing, "EVENT", "event"},
+        {:filter,
+         %Expression.Binary{
+           operator: :lt,
+           left: %Expression.Property{base: %Expression.Variable{name: "event"}, key: "time"},
+           right: %Expression.Parameter{name: "before"}
+         }},
+        {:expand, "event", :outgoing, "WHO", "process"},
+        {:project, [{nil, %Expression.Variable{name: "process"}}], false}
+      ]
+
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
+               DecypherFragments.lower_one_shot(
+                 "MATCH (file)-[:EVENT]->(event) WHERE event.time < $before " <>
+                   "MATCH (event)-[:WHO]->(process) RETURN process"
+               )
+
+      assert steps == expected_steps
+
+      assert columns == ["process"]
+    end
+
     test "creates an edge between reads without a WITH and reads again" do
       expected_steps = [
         {:anchor, "n", :scan},
