@@ -62,9 +62,13 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
       end
     end
 
+    # Both sides return the same column name, so the analyzer passes the
+    # query; the normalizer still rejects the UNION.
     test "rejects a UNION naming the construct" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot("MATCH (n) RETURN n UNION MATCH (m) RETURN m")
+               DecypherFragments.lower_one_shot(
+                 "MATCH (n) RETURN n AS x UNION MATCH (m) RETURN m AS x"
+               )
 
       assert message =~ "UNION"
     end

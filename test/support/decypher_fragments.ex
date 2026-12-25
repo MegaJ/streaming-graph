@@ -18,10 +18,13 @@ defmodule StreamingGraph.Testing.DecypherFragments do
   # Parses a query and lowers it through the one-shot normalizer — parse and
   # lower only, skipping the port's analyze step. The public
   # `StreamingGraph.Cypher.parse_and_lower_one_shot_query/2` runs analyze in
-  # between, and the analyzer rejects several constructs before the normalizer
-  # sees them (it reports `MATCH (a) ... CREATE (a)` as "variable redeclared",
-  # CALL as "unknown procedure", a dynamic label as "unresolved variable"),
-  # which would hide the normalizer's own rejections these tests pin.
+  # between. Most fixtures are analyzer-valid, so skipping analyze changes
+  # nothing for them; the rest deliberately pin the normalizer's own rule
+  # message for input the analyzer also rejects — a WHERE over a variable a
+  # later MATCH binds, a LET projection, a label or a property map on a bound
+  # CREATE node, and an undirected or untyped CREATE relationship — where the
+  # analyzer's semantic message would hide the pinned one. (Hand-built ASTs
+  # cannot run analyze at all: they have no query text.)
   def lower_one_shot(query_text) do
     with {:ok, parsed} <- DecypherPort.parse(query_text) do
       OneShot.normalize_one_shot_query(parsed)
