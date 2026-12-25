@@ -442,6 +442,121 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
     end
   end
 
+  # The composition without a WITH: a query with no `WITH` is one part whose
+  # clauses run in source order, so a read clause may follow a write clause
+  # with no intervening `WITH`. Each write clause flushes the pending MATCH
+  # material first (rules 5 and 6), and a later MATCH contributes pending
+  # material again; the final flush and the RETURN project close the plan.
+  describe "composition without WITH (rule 1)" do
+    test "lowers write-then-read without a WITH into one chained plan" do
+      expected_steps = [
+        {:anchor, "n", :scan},
+        {:set_property, "n", "x", %Expression.Literal{value: 1}},
+        {:anchor, "m", :scan},
+        {:expand, "m", :outgoing, "R", "k"},
+        {:project, [{nil, id_of("k")}], false}
+      ]
+
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
+               DecypherFragments.lower_one_shot(
+                 "MATCH (n) SET n.x = 1 MATCH (m)-[:R]->(k) RETURN id(k)"
+               )
+
+      assert steps == expected_steps
+
+      assert columns == ["id(k)"]
+    end
+
+    test "lowers two MATCH clauses without a WITH into one plan" do
+      expected_steps = [
+        {:anchor, "n", :scan},
+        {:anchor, "m", :scan},
+        {:expand, "m", :outgoing, "R", "k"},
+        {:project, [{nil, id_of("k")}], false}
+      ]
+
+      assert {:ok, %Plan{steps: steps}} =
+               DecypherFragments.lower_one_shot("MATCH (n) MATCH (m)-[:R]->(k) RETURN id(k)")
+
+      assert steps == expected_steps
+    end
+
+    test "lowers read-write-read-write chains without a WITH into one plan" do
+      expected_steps = [
+        {:anchor, "n", :scan},
+        {:set_property, "n", "x", %Expression.Literal{value: 1}},
+        {:anchor, "m", :scan},
+        {:expand, "m", :outgoing, "R", "k"},
+        {:set_property, "k", "y", %Expression.Literal{value: 2}},
+        {:project, [{nil, %Expression.Variable{name: "m"}}], false}
+      ]
+
+      assert {:ok, %Plan{steps: steps}} =
+               DecypherFragments.lower_one_shot(
+                 "MATCH (n) SET n.x = 1 MATCH (m)-[:R]->(k) SET k.y = 2 RETURN m"
+               )
+
+      assert steps == expected_steps
+    end
+
+    test "places a later MATCH's WHERE filter after its own bindings" do
+      expected_steps = [
+        {:anchor, "n", :scan},
+        {:set_property, "n", "x", %Expression.Literal{value: 1}},
+        {:anchor, "m", :scan},
+        {:filter,
+         %Expression.Binary{
+           operator: :eq,
+           left: %Expression.Property{base: %Expression.Variable{name: "m"}, key: "b"},
+           right: %Expression.Property{base: %Expression.Variable{name: "n"}, key: "x"}
+         }},
+        {:project, [{nil, %Expression.Variable{name: "m"}}], false}
+      ]
+
+      assert {:ok, %Plan{steps: steps}} =
+               DecypherFragments.lower_one_shot(
+                 "MATCH (n) SET n.x = 1 MATCH (m) WHERE m.b = n.x RETURN m"
+               )
+
+      assert steps == expected_steps
+    end
+
+    test "creates an edge between reads without a WITH and reads again" do
+      expected_steps = [
+        {:anchor, "n", :scan},
+        {:anchor, "n2", :scan},
+        {:set_property, "n", "x", %Expression.Literal{value: 1}},
+        {:create_edge, "n", "R", "n2"},
+        {:anchor, "m", :scan},
+        {:project, [{nil, %Expression.Variable{name: "m"}}], false}
+      ]
+
+      assert {:ok, %Plan{steps: steps}} =
+               DecypherFragments.lower_one_shot(
+                 "MATCH (n), (n2) SET n.x = 1 CREATE (n)-[:R]->(n2) MATCH (m) RETURN m"
+               )
+
+      assert steps == expected_steps
+    end
+
+    test "keeps the WITH composition lowering with writes in its parts" do
+      expected_steps = [
+        {:anchor, "n", :scan},
+        {:set_property, "n", "x", %Expression.Literal{value: 1}},
+        {:project, [{nil, %Expression.Variable{name: "n"}}], false},
+        {:anchor, "m", :scan},
+        {:project, [{nil, %Expression.Variable{name: "m"}}], false}
+      ]
+
+      assert {:ok, %Plan{steps: steps}} =
+               DecypherFragments.lower_one_shot(
+                 "MATCH (n) SET n.x = 1 WITH n MATCH (m) RETURN m"
+               )
+
+      assert steps == expected_steps
+    end
+  end
+
   describe "documented queries (section 10.2)" do
     test "lowers the endpoint-event ingest query to its documented plan" do
       expected_steps = [
@@ -599,4 +714,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
   # Builds <left> + <right>.
   defp add(left, right), do: %Expression.Binary{operator: :add, left: left, right: right}
+
+  # Builds id(<variable>).
+  defp id_of(name),
+    do: %Expression.Function{name: "id", arguments: [%Expression.Variable{name: name}]}
 end
