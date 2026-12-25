@@ -6,9 +6,10 @@
   "description": "Add Dependabot config for mix, github-actions, and npm deps. Add workflow to auto-merge Dependabot PRs when CI passes. Address vulnerable transitive deps (hpax/mint) if possible.",
   "id": "sg-mfc",
   "labels": [],
+  "parent": "sg-7fg",
   "priority": 2,
   "status": "in_progress",
   "title": "Set up Dependabot and auto-merge for dependency updates",
   "type": "task",
-  "updated_at": "2026-12-15T11:35:17Z"
+  "updated_at": "2026-12-25T10:08:24Z"
 }
