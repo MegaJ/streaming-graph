@@ -82,6 +82,22 @@ defmodule StreamingGraph.OneShot.Executor do
     end
   end
 
+  # Filters one binding: the binding is kept when the expression is exactly
+  # true, and dropped (nil) otherwise.
+  @spec filtered_binding(Plan.binding(), Expression.t(), t()) ::
+          {:ok, Plan.binding() | nil} | {:error, Error.t()}
+  defp filtered_binding(binding, expression, execution) do
+    context = binding_context(binding, execution)
+
+    with {:ok, holds} <- evaluated_expression(expression, context) do
+      if holds == true do
+        {:ok, binding}
+      else
+        {:ok, nil}
+      end
+    end
+  end
+
   # Expands one binding along the step's half-edges, from `from_variable`'s
   # point of view.
   @spec expand_binding(
@@ -148,6 +164,15 @@ defmodule StreamingGraph.OneShot.Executor do
   # binding, one output binding per input binding (section 9.3).
   defp execute_step({:anchor, variable, {:node_id, id_expression}}, bindings, execution) do
     map_while_ok(bindings, &anchor_binding(&1, {variable, id_expression}, execution))
+  end
+
+  # A filter keeps the bindings whose expression evaluates to `true`; a false
+  # or null (unknown) expression drops the binding (section 9.3).
+  defp execute_step({:filter, expression}, bindings, execution) do
+    with {:ok, filtered} <-
+           map_while_ok(bindings, &filtered_binding(&1, expression, execution)) do
+      {:ok, Enum.reject(filtered, &is_nil/1)}
+    end
   end
 
   # An expand follows the from-node's half-edges (section 9.3): with the target

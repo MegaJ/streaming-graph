@@ -268,12 +268,109 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
+  describe "filtering (section 9.3)" do
+    test "a filter keeps the bindings whose expression is true" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, binary(:eq, parameter("kind"), literal("file"))},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id, "kind" => "file"}) ==
+               {:ok, [%{"file" => @file_id}]}
+    end
+
+    test "a filter drops the bindings whose expression is false, leaving no survivors" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, binary(:eq, parameter("kind"), literal("other"))},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id, "kind" => "file"}) == {:ok, []}
+    end
+
+    test "a filter drops the bindings whose expression is unknown (null)" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, binary(:eq, literal(1), literal("a"))},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, []}
+    end
+
+    test "a filter whose evaluation fails fails the query as a semantic error" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, binary(:eq, parameter("missing"), literal("x"))},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert {:error,
+              %Error{
+                kind: :semantic,
+                details: %{reason: {:missing_parameter, "missing"}}
+              }} = Executor.run(plan, %{"fileId" => @file_id})
+    end
+
+    test "a HasLabel filter reads the bound node's labels" do
+      labeled = NodeId.from_values(["executor-test", "labeled"])
+      :ok = NodeRouter.apply_write_operations(labeled, [{:add_label, "Process"}])
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:filter, %Expression.HasLabel{variable: "n", label: "Process"}},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert Executor.run(plan, %{"nId" => labeled}) == {:ok, [%{"n" => labeled}]}
+
+      unlabeled_plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:filter, %Expression.HasLabel{variable: "n", label: "Endpoint"}},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert Executor.run(unlabeled_plan, %{"nId" => labeled}) == {:ok, []}
+    end
+  end
+
   defp parameter(name), do: %Expression.Parameter{name: name}
 
   defp variable(name), do: %Expression.Variable{name: name}
 
   defp property_on(variable_name, key),
     do: %Expression.Property{base: variable(variable_name), key: key}
+
+  defp literal(value), do: %Expression.Literal{value: value}
+
+  defp binary(operator, left, right),
+    do: %Expression.Binary{operator: operator, left: left, right: right}
 
   defp plan_with_columns(steps, columns), do: %Plan{steps: steps, columns: columns}
 
