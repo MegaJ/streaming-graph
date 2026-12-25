@@ -89,6 +89,9 @@ defmodule StreamingGraph.Cypher do
         %{name: "idFrom", min_args: 1, max_args: 16},
         %{name: "strId", min_args: 1, max_args: 1},
         %{name: "text.urlencode", min_args: 1, max_args: 1}
+      ],
+      procedures: [
+        %{name: "recentNodes", min_args: 1, max_args: 1}
       ]
     }
   end
