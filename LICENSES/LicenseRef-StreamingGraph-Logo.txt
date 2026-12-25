@@ -1,0 +1,11 @@
+Streaming Graph Logo License
+
+The "streaming graph" name and logo are trademarks of Jenweil Yang.
+
+Permission is granted to use the logo, unmodified, solely to refer to the
+streaming graph project (e.g. in documentation, articles, blog posts, or
+package listings).
+
+You may not use the logo as part of another product's branding, modify it,
+or use it in any way that implies endorsement by the streaming graph
+project. All other rights reserved.
