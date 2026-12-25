@@ -32,6 +32,10 @@ defmodule StreamingGraph.MixProject do
       docs: [
         main: "readme",
         logo: "logos/streaming-graph-logo.png",
+        # Copy the logos directory into the doc output so the README's
+        # repo-relative <img>/<source> paths resolve in `doc/` (file://,
+        # and on a future hexdocs) exactly as they do on GitHub.
+        assets: %{"logos" => "logos"},
         extras: ["README.md"]
       ]
     ]
