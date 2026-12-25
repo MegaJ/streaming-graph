@@ -40,7 +40,7 @@ jobs:
             ${{ runner.os }}-beam-${{ steps.setup-beam.outputs.otp-version }}-${{ steps.setup-beam.outputs.elixir-version }}-mix-
 
       - name: Set up Rust toolchain (M5a cypher_ast_port spike)
-        uses: dtolnay/rust-toolchain@1.94.0
+        uses: dtolnay/rust-toolchain@1.120.0
         with:
           components: rustfmt
 
