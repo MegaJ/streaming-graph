@@ -31,19 +31,25 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
 
   Example, this two-part query:
 
-      MATCH (n) WITH n.x AS y MATCH (m) WHERE id(m) = $id RETURN m
+      MATCH (file)
+      WHERE id(file) = $that.fileId
+      WITH file
+      MATCH (writer)-[:EVENT]->(file)
+      RETURN writer
 
   lowers to the steps
 
       [
-        {:anchor, "n", :scan},
-        {:project, [{"y", n.x}], false},
-        {:anchor, "m", {:node_id, $id}},
-        {:project, [{nil, m}], false}
+        {:anchor, "file", {:node_id, $that.fileId}},
+        {:project, [{nil, file}], false},
+        {:expand, "file", :incoming, "EVENT", "writer"},
+        {:project, [{nil, writer}], false}
       ]
 
-  where `n.x` and `$id` stand for the lowered property and parameter
-  expressions.
+  where `$that.fileId` stands for the lowered parameter expression. The parts
+  chain through the `WITH`: the second part's expand starts from the `file`
+  binding the first part produced, so the first part cannot be optimized
+  away.
   """
 
   @behaviour StreamingGraph.Cypher.Normalizer.OneShot
