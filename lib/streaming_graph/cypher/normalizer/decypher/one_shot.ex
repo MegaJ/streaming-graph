@@ -250,7 +250,12 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     do: {:error, Error.new(:unsupported, "expected a WITH clause", details: %{value: other})}
 
   # Lowers a WITH clause's WHERE (rule 1): the conjuncts become filter steps
-  # right after the WITH's project step.
+  # right after the WITH's project step. In
+  #
+  #     MATCH (n) WITH n WHERE n.x = 1 RETURN n
+  #
+  # the WHERE narrows what the WITH projected, so `n.x = 1` becomes a filter
+  # between the two project steps.
   @spec with_where_filters(term()) :: {:ok, [Plan.step()]} | {:error, Error.t()}
   defp with_where_filters(%{"where_clause" => nil}), do: {:ok, []}
 
