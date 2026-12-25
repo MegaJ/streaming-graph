@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T07:50:08Z",
+  "description": "Add ex_check (only [:dev, :test], runtime: false) and rework the mix ci alias: compile --warnings-as-errors first, then mix check (format, usage_rules.sync --check, deps.audit, coveralls, credo --strict, sobelow in parallel), then ex_dna --max-clones 0 and reach.check --arch --smells sequentially after the batch. ex_dna and reach stay as alias steps so mix ci remains the single entry point for agents and CI. Record any workflow frictions found during adoption in the PR description.",
+  "id": "sg-b9t",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Run mix ci quality tools in parallel with ex_check",
+  "type": "task",
+  "updated_at": "2026-12-25T07:50:08Z"
+}
