@@ -8,14 +8,112 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
   alias StreamingGraph.Cypher.Parser.DecypherPort
   alias StreamingGraph.OneShot.Plan
 
-  describe "unsupported clause rejection" do
-    test "rejects SET naming the construct" do
-      assert {:error, %Error{kind: :unsupported, message: message}} =
-               lower_one_shot("MATCH (n) SET n.x = 1 RETURN n")
+  describe "SET clauses (rule 7)" do
+    test "lowers a property assignment into a set_property step" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $id SET n.x = 1 RETURN n")
 
-      assert message =~ "SET"
+      assert steps == [
+               {:anchor, "n", {:node_id, %Expression.Parameter{name: "id"}}},
+               {:set_property, "n", "x", %Expression.Literal{value: 1}},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], false}
+             ]
     end
 
+    test "lowers a label item into a set_label step" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $id SET n:Person RETURN n")
+
+      assert steps == [
+               {:anchor, "n", {:node_id, %Expression.Parameter{name: "id"}}},
+               {:set_label, "n", "Person"},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], false}
+             ]
+    end
+
+    test "lowers SET items in item order" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $id SET n.y = 1, n:Person RETURN n")
+
+      assert [
+               {:anchor, "n", {:node_id, %Expression.Parameter{name: "id"}}},
+               {:set_property, "n", "y", %Expression.Literal{value: 1}},
+               {:set_label, "n", "Person"},
+               {:project, [_items], false}
+             ] = steps
+    end
+
+    test "lowers each label of a multi-label item into its own set_label step" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $id SET n:A:B RETURN n")
+
+      assert [
+               {:anchor, "n", {:node_id, %Expression.Parameter{name: "id"}}},
+               {:set_label, "n", "A"},
+               {:set_label, "n", "B"},
+               {:project, [_items], false}
+             ] = steps
+    end
+
+    test "rejects an increment assignment naming the form" do
+      set_item = %{
+        "Property" => %{
+          "property" => property_lookup_ast("n", "x"),
+          "value" => %{"Literal" => %{"Number" => %{"value" => %{"Integer" => 1}}}},
+          "operator" => "Add"
+        }
+      }
+
+      match = %{
+        "optional" => false,
+        "where_clause" => nil,
+        "pattern" => %{"parts" => [named_node("n") |> path_with_chains([])]}
+      }
+
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [
+                     %{"Reading" => %{"Match" => match}},
+                     set_clause([set_item])
+                   ],
+                   body: %{"Return" => %{"items" => [return_variable_item("n")], "star" => false}}
+                 )
+               )
+
+      assert message =~ "operator other than ="
+    end
+
+    test "rejects assigning a variable" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $id SET n = {x: 1} RETURN n")
+
+      assert message =~ "assign a variable"
+    end
+
+    test "rejects a dynamic property key" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $id SET n[$key] = 1 RETURN n")
+
+      assert message =~ "dynamic property key"
+    end
+
+    test "rejects a dynamic label" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $id SET n:$(e) RETURN n")
+
+      assert message =~ "static label"
+    end
+
+    test "rejects setting a property on a non-variable expression" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $id SET n.a.b = 1 RETURN n")
+
+      assert message =~ "not variables"
+    end
+  end
+
+  describe "unsupported clause rejection" do
     test "rejects CREATE naming the construct" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
                lower_one_shot("MATCH (n) CREATE (n)-[:R]->(m) RETURN n")
@@ -793,6 +891,19 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
 
   # Builds a variable expression fragment.
   defp variable_ast(name), do: %{"Variable" => %{"name" => %{"name" => name}}}
+
+  # Builds a property lookup expression fragment over a variable.
+  defp property_lookup_ast(variable, key) do
+    %{
+      "PropertyLookup" => %{
+        "base" => variable_ast(variable),
+        "property" => %{"name" => %{"name" => key}}
+      }
+    }
+  end
+
+  # Builds a SET clause fragment over its items.
+  defp set_clause(items), do: %{"Updating" => %{"Set" => %{"items" => items}}}
 
   # Builds a RETURN item fragment over a variable expression.
   defp return_variable_item(name) do
