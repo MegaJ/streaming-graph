@@ -1,0 +1,244 @@
+# The one-shot executor (docs/ARCHITECTURE.md sections 9.1 to 9.4). It walks a
+# lowered plan's steps over bindings: execution starts from one empty binding
+# and every step maps each input binding to zero or more output bindings. The
+# final projection turns each surviving binding into the result row the caller
+# sees; runtime evaluation errors surface as `%Cypher.Error{kind: :semantic}`.
+
+defmodule StreamingGraph.OneShot.Executor do
+  @moduledoc """
+  Executes a lowered one-shot plan (docs/ARCHITECTURE.md section 9).
+
+  The executor's currency is the binding: one assignment of query variables to
+  node ids. It starts from one empty binding and walks the plan's steps; every
+  step maps each input binding to zero or more output bindings, and the plan's
+  final `project` step turns each surviving binding into one result row
+  (`%{column => value}`). Zero surviving bindings yield an empty row list.
+  Result-row order is unspecified. Node state is read through the expression
+  context's node-snapshot lookup, and runtime errors — a missing parameter, an
+  unknown function, an id expression that is not a node id — fail the query
+  with `%StreamingGraph.Cypher.Error{kind: :semantic}`.
+  """
+
+  alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Cypher.Expression
+  alias StreamingGraph.NodeId
+  alias StreamingGraph.NodeRouter
+  alias StreamingGraph.OneShot.Expression, as: OneShotExpression
+  alias StreamingGraph.OneShot.Plan
+
+  require StreamingGraph.NodeId
+
+  @typedoc "One result row: output column name to Cypher value."
+  @type row :: %{optional(String.t()) => term()}
+
+  @typedoc "Query parameter values by name (`$that` and friends)."
+  @type parameters :: %{optional(String.t()) => term()}
+
+  defstruct [:plan, :context_template]
+
+  @typedoc "Per-query execution state: the plan and the shared evaluation template."
+  @type t :: %__MODULE__{plan: Plan.t(), context_template: OneShotExpression.Context.t()}
+
+  @doc """
+  Runs a lowered plan against the graph, returning one row per surviving
+  binding, or a `%StreamingGraph.Cypher.Error{}`.
+  """
+  @spec run(Plan.t(), parameters()) :: {:ok, [row()]} | {:error, Error.t()}
+  def run(%Plan{} = plan, parameters) when is_map(parameters) do
+    execution = %__MODULE__{
+      plan: plan,
+      context_template: %OneShotExpression.Context{
+        parameters: parameters,
+        get_node_snapshot: &NodeRouter.get_node_snapshot/1
+      }
+    }
+
+    case execute_steps(plan.steps, [%{}], execution) do
+      {:ok, bindings} -> {:ok, output_rows(bindings, plan)}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  # Walks the steps over the bindings. Zero survivors end the execution early;
+  # every later step would map an empty binding list to itself.
+  @spec execute_steps([Plan.step()], [Plan.binding()], t()) ::
+          {:ok, [Plan.binding()]} | {:error, Error.t()}
+  defp execute_steps([], bindings, _execution), do: {:ok, bindings}
+
+  defp execute_steps(_steps, [], _execution), do: {:ok, []}
+
+  defp execute_steps([{:project, items, _distinct?} | rest], bindings, execution) do
+    with {:ok, columns} <- project_columns(items, execution, rest == []),
+         {:ok, rows} <- project_rows(bindings, {items, columns}, execution) do
+      execute_steps(rest, rows, execution)
+    end
+  end
+
+  defp execute_steps([step | rest], bindings, execution) do
+    with {:ok, bindings} <- execute_step(step, bindings, execution) do
+      execute_steps(rest, bindings, execution)
+    end
+  end
+
+  # An anchor evaluates the id expression and gains the variable on every
+  # binding, one output binding per input binding (section 9.3).
+  defp execute_step({:anchor, variable, {:node_id, id_expression}}, bindings, execution) do
+    map_while_ok(bindings, &anchor_binding(&1, {variable, id_expression}, execution))
+  end
+
+  # Write steps are M6.8 (sg-zhn.8); the M6.5 read-only lowering never emits
+  # them, so reaching one here means a plan asked for writes the executor does
+  # not implement yet.
+  defp execute_step(
+         {:set_property, _variable, _property_key, _expression},
+         _bindings,
+         _execution
+       ), do: {:error, Error.new(:unsupported, "write steps are not executed until M6.8")}
+
+  defp execute_step({:set_label, _variable, _label}, _bindings, _execution),
+    do: {:error, Error.new(:unsupported, "write steps are not executed until M6.8")}
+
+  defp execute_step({:create_edge, _source, _edge_type, _target}, _bindings, _execution),
+    do: {:error, Error.new(:unsupported, "write steps are not executed until M6.8")}
+
+  # Anchors one binding: the expression's value must be a 16-byte node id or a
+  # string-form id (section 9.2).
+  @spec anchor_binding(Plan.binding(), {String.t(), Expression.t()}, t()) ::
+          {:ok, Plan.binding()} | {:error, Error.t()}
+  defp anchor_binding(binding, {variable, id_expression}, execution) do
+    context = binding_context(binding, execution)
+
+    with {:ok, value} <- evaluated_expression(id_expression, context),
+         {:ok, node_id} <- anchor_node_id(value) do
+      {:ok, Map.put(binding, variable, node_id)}
+    end
+  end
+
+  @spec anchor_node_id(term()) :: {:ok, NodeId.t()} | {:error, Error.t()}
+  defp anchor_node_id(node_id) when NodeId.is_node_id(node_id), do: {:ok, node_id}
+
+  defp anchor_node_id(value) when is_binary(value) do
+    case NodeId.parse(value) do
+      {:ok, node_id} -> {:ok, node_id}
+      {:error, :invalid_node_id} -> {:error, not_a_node_id_error(value)}
+    end
+  end
+
+  defp anchor_node_id(value), do: {:error, not_a_node_id_error(value)}
+
+  @spec not_a_node_id_error(term()) :: Error.t()
+  defp not_a_node_id_error(value) do
+    semantic_error(
+      {:not_a_node_id, value},
+      "the anchor expression did not evaluate to a node id"
+    )
+  end
+
+  # The plan's output is the rows of its final project step; a plan without a
+  # projection (an update-only query) yields no rows.
+  @spec output_rows([Plan.binding()], Plan.t()) :: [row()]
+  defp output_rows(bindings, %Plan{steps: steps}) do
+    case List.last(steps) do
+      {:project, _items, _distinct?} -> bindings
+      _other -> []
+    end
+  end
+
+  # The final project names its columns from plan.columns (the alias when
+  # present, otherwise the variable name, otherwise the expression's source
+  # text); an intermediate project names each item by its alias or the bare
+  # variable it projects — the plan IR carries no source text for it.
+  @spec project_columns([Plan.step()], t(), boolean()) ::
+          {:ok, [String.t()]} | {:error, Error.t()}
+  defp project_columns(_items, %__MODULE__{plan: %Plan{columns: columns}}, true),
+    do: {:ok, columns}
+
+  defp project_columns(items, _execution, false), do: item_column_names(items)
+
+  @spec item_column_names([{String.t() | nil, Expression.t()}]) ::
+          {:ok, [String.t()]} | {:error, Error.t()}
+  defp item_column_names(items) do
+    map_while_ok(items, &item_column_name/1)
+  end
+
+  @spec item_column_name({String.t() | nil, Expression.t()}) ::
+          {:ok, String.t()} | {:error, Error.t()}
+  defp item_column_name({nil, %Expression.Variable{name: name}}), do: {:ok, name}
+
+  defp item_column_name({alias_name, _expression}) when is_binary(alias_name),
+    do: {:ok, alias_name}
+
+  defp item_column_name({nil, _expression}),
+    do:
+      {:error, Error.new(:unsupported, "a project item without an alias must be a bare variable")}
+
+  @spec project_rows([Plan.binding()], {[Plan.step()], [String.t()]}, t()) ::
+          {:ok, [row()]} | {:error, Error.t()}
+  defp project_rows(bindings, {items, columns}, execution) do
+    map_while_ok(bindings, &project_row(&1, {items, columns}, execution))
+  end
+
+  @spec project_row(Plan.binding(), {[Plan.step()], [String.t()]}, t()) ::
+          {:ok, row()} | {:error, Error.t()}
+  defp project_row(binding, {items, columns}, execution) do
+    context = binding_context(binding, execution)
+
+    with {:ok, values} <-
+           map_while_ok(items, fn {_alias, expression} ->
+             evaluated_expression(expression, context)
+           end) do
+      {:ok, columns |> Enum.zip(values) |> Map.new()}
+    end
+  end
+
+  # Evaluates one expression, failing the query on a runtime evaluation error.
+  @spec evaluated_expression(Expression.t(), OneShotExpression.Context.t()) ::
+          {:ok, term()} | {:error, Error.t()}
+  defp evaluated_expression(expression, context) do
+    case OneShotExpression.evaluate(expression, context) do
+      {:ok, value} -> {:ok, value}
+      {:error, reason} -> {:error, semantic_error(reason)}
+    end
+  end
+
+  # Maps every element through `fun`, stopping at the first error.
+  @spec map_while_ok([term()], (term() -> {:ok, term()} | {:error, Error.t()})) ::
+          {:ok, [term()]} | {:error, Error.t()}
+  defp map_while_ok(elements, fun) do
+    Enum.reduce_while(elements, {:ok, []}, fn element, {:ok, mapped} ->
+      case fun.(element) do
+        {:ok, value} -> {:cont, {:ok, mapped ++ [value]}}
+        {:error, _error} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  @spec binding_context(Plan.binding(), t()) :: OneShotExpression.Context.t()
+  defp binding_context(binding, execution) do
+    %{execution.context_template | bindings: binding}
+  end
+
+  @spec semantic_error(term()) :: Error.t()
+  defp semantic_error(reason), do: semantic_error(reason, format_reason(reason))
+
+  @spec semantic_error(term(), String.t()) :: Error.t()
+  defp semantic_error(reason, message) do
+    Error.new(:semantic, "one-shot query evaluation failed: " <> message,
+      details: %{reason: reason}
+    )
+  end
+
+  @spec format_reason(term()) :: String.t()
+  defp format_reason({:missing_parameter, name}), do: "missing parameter $" <> name
+  defp format_reason({:unbound_variable, name}), do: "unbound variable " <> name
+  defp format_reason({:unknown_function, name}), do: "unknown function " <> name
+
+  defp format_reason({:invalid_argument, message}) when is_binary(message), do: message
+
+  defp format_reason({:invalid_property_access, message}) when is_binary(message), do: message
+
+  defp format_reason({:not_a_node_id, value}),
+    do: "the value is not a node id: " <> inspect(value)
+
+  defp format_reason(reason), do: inspect(reason)
+end
