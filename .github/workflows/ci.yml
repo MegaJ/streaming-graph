@@ -18,7 +18,7 @@ jobs:
       STREAMING_GRAPH_ORACLE_MAX_RUNS: "1000"
       STREAMING_GRAPH_ORACLE_MAX_NODES: "5"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Elixir and Erlang/OTP
         id: setup-beam
