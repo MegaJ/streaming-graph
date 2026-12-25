@@ -21,7 +21,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     :ok
   end
 
-  describe "anchoring (section 9.2)" do
+  describe "anchoring" do
     test "an anchor binds the variable to the id expression's node id" do
       plan =
         plan_with_columns(
@@ -113,7 +113,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  describe "projection (section 9.3)" do
+  describe "projection" do
     test "an intermediate project renames a variable for later steps" do
       plan =
         plan_with_columns(
@@ -146,7 +146,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  describe "write steps (M6.8)" do
+  describe "write steps" do
     test "a write step is rejected until the write path lands" do
       plan =
         plan_with_columns(
@@ -162,7 +162,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  describe "expanding (section 9.3)" do
+  describe "expanding" do
     test "an expand discovers one binding per matching half-edge" do
       event_a = NodeId.from_values(["executor-test", "event-a"])
       event_b = NodeId.from_values(["executor-test", "event-b"])
@@ -271,7 +271,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  describe "filtering (section 9.3)" do
+  describe "filtering" do
     test "a filter keeps the bindings whose expression is true" do
       plan =
         plan_with_columns(
@@ -363,7 +363,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  describe "scanning (sections 9.2 and 9.3)" do
+  describe "scanning" do
     test "a scan binds every live node id" do
       NodeRouter.get_node_snapshot(@file_id)
       NodeRouter.get_node_snapshot(@other_id)
@@ -446,7 +446,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  describe "snapshot cache (section 9.4)" do
+  describe "snapshot cache" do
     test "a node read twice in one query is fetched from NodeRouter once" do
       event = NodeId.from_values(["executor-test", "cached-event"])
       :ok = NodeRouter.apply_write_operations(@file_id, [{:add_label, "File"}])
@@ -471,7 +471,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  describe "distinct projection (section 9.3)" do
+  describe "distinct projection" do
     test "DISTINCT removes duplicate rows" do
       event_a = NodeId.from_values(["executor-test", "distinct-a"])
       event_b = NodeId.from_values(["executor-test", "distinct-b"])
@@ -505,7 +505,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  describe "the enrichment-style pattern end to end (section 10.2)" do
+  describe "the enrichment-style pattern end to end" do
     @enrichment_style_query ~s"""
     MATCH (writer)-[:EVENT]->(write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event)<-[:EVENT]-(process),
           (file)<-[:EVENT]-(delete_event)<-[:EVENT]-(process)-[:EVENT]->(send_event)-[:EVENT]->(destination)
@@ -537,7 +537,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  describe "acceptance against a hand-written graph (section 15, M6.7)" do
+  describe "acceptance against a hand-written graph" do
     test "a scan query warns and returns every live node" do
       NodeRouter.get_node_snapshot(@file_id)
       NodeRouter.get_node_snapshot(@other_id)
@@ -562,9 +562,10 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  # Builds the exfiltration fixture of section 10.2 around @file_id: a planted
+  # Builds the exfiltration fixture around @file_id: a planted
   # write/read/delete/send chain. `include_delete_edge?` controls whether the
-  # process holds the EVENT half-edge to delete_event — the E6 check.
+  # process holds the EVENT half-edge to delete_event; without that half-edge
+  # no binding can complete the whole pattern, so the query matches nothing.
   defp build_exfiltration_graph(include_delete_edge?: include_delete_edge?) do
     writer = NodeId.from_values(["executor-test", "writer"])
     write_event = NodeId.from_values(["executor-test", "write-event"])
@@ -663,7 +664,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  describe "run_query (section 12)" do
+  describe "run_query" do
     test "runs a lowered query against the graph and returns its rows" do
       :ok = NodeRouter.apply_write_operations(@file_id, [{:add_label, "Process"}])
 

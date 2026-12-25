@@ -1,6 +1,10 @@
 defmodule StreamingGraph do
   @moduledoc """
-  Public API of the streaming graph engine (docs/ARCHITECTURE.md section 12).
+  The public API of the streaming graph engine.
+
+  Today the module exposes `run_query/3`, the one-shot Cypher entry point;
+  the other public entry points (standing-query registration, ingest) land
+  in later slices and will appear here as they do.
   """
 
   alias StreamingGraph.Cypher
@@ -16,7 +20,7 @@ defmodule StreamingGraph do
   Returns one row per surviving binding — a map of output column name to
   Cypher value, where a node value is its 16-byte node id — or an error when
   the query cannot be parsed or lowered, or fails at runtime. Row order is
-  unspecified (docs/ARCHITECTURE.md section 9.4).
+  unspecified; callers must not depend on it.
 
   `parameters` is a map of `String.t()` to value for the query's `$name`
   parameters; `options` are the `StreamingGraph.Cypher` injection options.

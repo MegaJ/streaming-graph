@@ -1,4 +1,4 @@
-# The one-shot executor (docs/ARCHITECTURE.md sections 9.1 to 9.4). It walks a
+# The one-shot executor. It walks a lowered plan's steps over bindings:
 # lowered plan's steps over bindings: execution starts from one empty binding
 # and every step maps each input binding to zero or more output bindings. The
 # final projection turns each surviving binding into the result row the caller
@@ -6,7 +6,7 @@
 
 defmodule StreamingGraph.OneShot.Executor do
   @moduledoc """
-  Executes a lowered one-shot plan (docs/ARCHITECTURE.md section 9).
+  Executes a lowered one-shot plan.
 
   The executor's currency is the binding: one assignment of query variables to
   node ids. It starts from one empty binding and walks the plan's steps; every
@@ -68,7 +68,7 @@ defmodule StreamingGraph.OneShot.Executor do
   @cache_table_options [:set, :private, read_concurrency: true]
 
   # Runs the query with a per-query snapshot cache, so every read in the query
-  # sees the state a node had when it was first read (section 9.4). The cache
+  # sees the state a node had when it was first read in that query. The cache
   # lives in a private ETS table owned by the calling process, because the
   # context's lookup closure must fill it while expressions evaluate.
   @spec with_snapshot_cache((term() -> {:ok, [row()]} | {:error, Error.t()})) ::
@@ -163,7 +163,7 @@ defmodule StreamingGraph.OneShot.Executor do
 
   # Reads the from-node's snapshot through the context's node-snapshot lookup
   # and returns the neighbor ids reachable through half-edges of the given
-  # direction and type, shared with the standing-query evaluator (section 9.1).
+  # direction and type, shared with the standing-query evaluator.
   @spec neighbor_node_ids(NodeId.t(), {Plan.direction(), String.t()}, t()) ::
           MapSet.t(NodeId.t())
   defp neighbor_node_ids(node_id, {direction, edge_type}, execution) do
@@ -180,7 +180,7 @@ defmodule StreamingGraph.OneShot.Executor do
 
   # With `to_variable` unbound, one output binding per matching half-edge; with
   # it already bound, the binding survives only when the half-edge to that node
-  # exists (section 9.3, the cycle check).
+  # exists (the cycle check).
   @spec discovered_bindings(Plan.binding(), MapSet.t(NodeId.t()), String.t()) ::
           [Plan.binding()]
   defp discovered_bindings(binding, neighbors, to_variable) do
@@ -201,13 +201,13 @@ defmodule StreamingGraph.OneShot.Executor do
   end
 
   # An anchor evaluates the id expression and gains the variable on every
-  # binding, one output binding per input binding (section 9.3).
+  # binding, one output binding per input binding.
   defp execute_step({:anchor, variable, {:node_id, id_expression}}, bindings, execution) do
     map_while_ok(bindings, &anchor_binding(&1, {variable, id_expression}, execution))
   end
 
   # A filter keeps the bindings whose expression evaluates to `true`; a false
-  # or null (unknown) expression drops the binding (section 9.3).
+  # or null (unknown) expression drops the binding.
   defp execute_step({:filter, expression}, bindings, execution) do
     with {:ok, filtered} <-
            map_while_ok(bindings, &filtered_binding(&1, expression, execution)) do
@@ -215,7 +215,7 @@ defmodule StreamingGraph.OneShot.Executor do
     end
   end
 
-  # An expand follows the from-node's half-edges (section 9.3): with the target
+  # An expand follows the from-node's half-edges: with the target
   # variable unbound it discovers one binding per matching half-edge; with it
   # already bound the binding survives only when the half-edge to that node
   # exists — the cycle check.
@@ -232,9 +232,9 @@ defmodule StreamingGraph.OneShot.Executor do
     end
   end
 
-  # A scan binds every live node id in turn (section 9.2): one output binding
-  # per live node per input binding, with one warning per executed scan because
-  # scans only cover reified nodes and do not scale.
+  # A scan binds every live node id in turn: one output binding per live node
+  # per input binding, with one warning per executed scan because scans only
+  # cover reified nodes and do not scale.
   defp execute_step({:anchor, variable, :scan}, bindings, _execution) do
     Logger.warning(
       "one-shot query scan: binding every live node id to variable " <>
@@ -249,9 +249,8 @@ defmodule StreamingGraph.OneShot.Executor do
      )}
   end
 
-  # Write steps are M6.8 (sg-zhn.8); the M6.5 read-only lowering never emits
-  # them, so reaching one here means a plan asked for writes the executor does
-  # not implement yet.
+  # The read-only lowering never emits write steps, so reaching one here means
+  # a plan asked for writes the executor does not implement yet.
   defp execute_step(
          {:set_property, _variable, _property_key, _expression},
          _bindings,
@@ -265,7 +264,7 @@ defmodule StreamingGraph.OneShot.Executor do
     do: {:error, Error.new(:unsupported, "write steps are not executed until M6.8")}
 
   # Anchors one binding: the expression's value must be a 16-byte node id or a
-  # string-form id (section 9.2).
+  # string-form id.
   @spec anchor_binding(Plan.binding(), {String.t(), Expression.t()}, t()) ::
           {:ok, Plan.binding()} | {:error, Error.t()}
   defp anchor_binding(binding, {variable, id_expression}, execution) do
@@ -343,8 +342,8 @@ defmodule StreamingGraph.OneShot.Executor do
     end
   end
 
-  # `distinct?` removes duplicate rows (section 9.3); row order is unspecified,
-  # so the first occurrence kept by Enum.uniq is arbitrary.
+  # `distinct?` removes duplicate rows; row order is unspecified, so the first
+  # occurrence kept by Enum.uniq is arbitrary.
   @spec distinct_rows([row()], boolean()) :: [row()]
   defp distinct_rows(rows, false), do: rows
   defp distinct_rows(rows, true), do: Enum.uniq(rows)
