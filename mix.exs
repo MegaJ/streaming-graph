@@ -9,14 +9,35 @@ defmodule StreamingGraph.MixProject do
 
     [
       app: :streaming_graph,
-      version: "0.1.0",
+      version: "0.0.0-dev",
       elixir: @minimum_elixir_requirement,
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
       test_coverage: [tool: ExCoveralls],
       deps: deps(),
       aliases: aliases(),
-      usage_rules: usage_rules()
+      usage_rules: usage_rules(),
+
+      # Documentation pipeline (preview locally via `mix docs`; publishing to
+      # hex.pm is intentionally deferred — see docs/process.md).
+      description:
+        "A clean-room reimagining of a streaming graph engine on the BEAM: " <>
+          "data arrives as a stream, nodes are processes, and standing queries " <>
+          "fire as soon as a pattern completes.",
+      source_url: "https://github.com/MegaJ/streaming-graph",
+      package: [
+        licenses: ["MIT"],
+        links: %{"GitHub" => "https://github.com/MegaJ/streaming-graph"}
+      ],
+      docs: [
+        main: "readme",
+        logo: "logos/streaming-graph-logo.png",
+        # Copy the logos directory into the doc output so the README's
+        # repo-relative <img>/<source> paths resolve in `doc/` (file://,
+        # and on a future hexdocs) exactly as they do on GitHub.
+        assets: %{"logos" => "logos"},
+        extras: ["README.md"]
+      ]
     ]
   end
 
@@ -99,7 +120,10 @@ defmodule StreamingGraph.MixProject do
       {:telemetry, "~> 1.0"},
       {:jason, "~> 1.4"},
       {:stream_data, "~> 1.0", only: :test},
-      {:excoveralls, "~> 0.18", only: :test}
+      {:excoveralls, "~> 0.18", only: :test},
+      # Documentation generation (`mix docs`, `mix hex.build`). Dev-only and
+      # never a runtime dependency of the engine.
+      {:ex_doc, "~> 0.40", only: :dev, runtime: false}
     ]
   end
 
