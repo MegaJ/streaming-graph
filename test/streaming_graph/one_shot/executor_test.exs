@@ -8,7 +8,6 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.NodeId
-  alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.OneShot.Executor
   alias StreamingGraph.OneShot.Plan
@@ -161,6 +160,20 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
       assert message =~ "bare variable"
     end
+
+    test "an intermediate bare-variable project item names its column with the variable" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:project, [{nil, variable("n")}], false},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert Executor.run(plan, %{"nId" => @file_id}) == {:ok, [%{"n" => @file_id}]}
+    end
   end
 
   describe "write steps" do
@@ -176,6 +189,100 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
       assert {:error, %Error{kind: :unsupported, message: message}} = Executor.run(plan, %{})
       assert message =~ "M6.8"
+    end
+
+    test "a set_property step is rejected until the write path lands" do
+      plan =
+        plan_with_columns(
+          [
+            {:set_property, "n", "kind", literal("file")},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert {:error, %Error{kind: :unsupported, message: message}} = Executor.run(plan, %{})
+      assert message =~ "M6.8"
+    end
+
+    test "a create_edge step is rejected until the write path lands" do
+      plan =
+        plan_with_columns(
+          [
+            {:create_edge, "n", "EVENT", "other"},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert {:error, %Error{kind: :unsupported, message: message}} = Executor.run(plan, %{})
+      assert message =~ "M6.8"
+    end
+  end
+
+  describe "plans without a projection" do
+    test "a plan whose final step is not a project yields no rows" do
+      plan = %Plan{steps: [{:anchor, "file", {:node_id, parameter("fileId")}}], columns: []}
+
+      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, []}
+    end
+  end
+
+  describe "semantic error messages" do
+    test "an unknown function names the function in the message" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, %Expression.Function{name: "nope", arguments: []}},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert {:error, %Error{kind: :semantic, message: message} = error} =
+               Executor.run(plan, %{"fileId" => @file_id})
+
+      assert message =~ "unknown function nope"
+      assert error.details.reason == {:unknown_function, "nope"}
+    end
+
+    test "an invalid function argument carries the function's message" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, %Expression.Function{name: "id", arguments: [literal(5)]}},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert {:error, %Error{kind: :semantic, message: message} = error} =
+               Executor.run(plan, %{"fileId" => @file_id})
+
+      assert message =~ "id expects a node reference"
+      assert error.details.reason == {:invalid_argument, "id expects a node reference"}
+    end
+
+    test "property access on a value without properties fails as a semantic error" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, %Expression.Property{base: literal(5), key: "kind"}},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert {:error, %Error{kind: :semantic, message: message} = error} =
+               Executor.run(plan, %{"fileId" => @file_id})
+
+      assert message =~ "property access"
+
+      assert error.details.reason ==
+               {:invalid_property_access, "property access on a value without properties"}
     end
   end
 
