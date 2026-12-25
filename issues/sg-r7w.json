@@ -2,6 +2,7 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-25T01:25:52Z",
   "created": "2026-12-25T01:22:49Z",
   "description": "",
   "id": "sg-r7w",
@@ -13,8 +14,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Add ExDoc documentation pipeline (mix docs + mix hex.build, no publish)",
   "type": "task",
-  "updated_at": "2026-12-25T01:25:48Z"
+  "updated_at": "2026-12-25T01:25:52Z"
 }
