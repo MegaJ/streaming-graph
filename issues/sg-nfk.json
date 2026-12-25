@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-25T02:08:44Z",
   "created": "2026-12-25T02:05:58Z",
   "description": "",
   "id": "sg-nfk",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Change version placeholder to 0.0.0-dev (pre-alpha, nothing rendered as 0.1.0)",
   "type": "task",
-  "updated_at": "2026-12-25T02:06:01Z"
+  "updated_at": "2026-12-25T02:08:44Z"
 }
