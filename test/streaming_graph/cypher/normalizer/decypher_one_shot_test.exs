@@ -276,14 +276,99 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
     end
   end
 
-  describe "unsupported clause rejection" do
-    test "rejects a multi-part query naming WITH" do
-      assert {:error, %Error{kind: :unsupported, message: message}} =
+  describe "WITH and multi-part queries (rule 1)" do
+    test "chains a multi-part query into one plan with a project step per projection" do
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
                lower_one_shot("MATCH (n) WITH n AS m RETURN m")
 
-      assert message =~ "WITH"
+      assert steps == [
+               {:anchor, "n", :scan},
+               {:project, [{"m", %Expression.Variable{name: "n"}}], false},
+               {:project, [{nil, %Expression.Variable{name: "m"}}], false}
+             ]
+
+      assert columns == ["m"]
     end
 
+    test "chains three parts into one plan" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (n)
+               WITH n AS a
+               MATCH (m)
+               WITH a, m AS b
+               RETURN b
+               """)
+
+      assert steps == [
+               {:anchor, "n", :scan},
+               {:project, [{"a", %Expression.Variable{name: "n"}}], false},
+               {:anchor, "m", :scan},
+               {:project,
+                [{nil, %Expression.Variable{name: "a"}}, {"b", %Expression.Variable{name: "m"}}],
+                false},
+               {:project, [{nil, %Expression.Variable{name: "b"}}], false}
+             ]
+    end
+
+    test "sets distinct? on the WITH project only" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (n) WITH DISTINCT n RETURN n")
+
+      assert [
+               {:anchor, "n", :scan},
+               {:project, [_items], true},
+               {:project, [_return_items], false}
+             ] = steps
+    end
+
+    test "lowers a WHERE attached to WITH into a filter after the project" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot(~s|MATCH (n) WITH n WHERE n.x = 1 RETURN n|)
+
+      assert [
+               {:anchor, "n", :scan},
+               {:project, [_items], false},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "n"}, key: "x"},
+                  right: %Expression.Literal{value: 1}
+                }},
+               {:project, [_return_items], false}
+             ] = steps
+    end
+
+    test "rejects WITH * naming the form" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) WITH * RETURN n")
+
+      assert message =~ "WITH *"
+    end
+
+    test "rejects WITH written as LET naming the form" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) LET n = m RETURN n")
+
+      assert message =~ "LET"
+    end
+
+    test "rejects ORDER BY on WITH naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) WITH n ORDER BY n.x RETURN n")
+
+      assert message =~ "ORDER BY"
+    end
+
+    test "still rejects unsupported clauses after a WITH" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) WITH n DELETE n RETURN n")
+
+      assert message =~ "DELETE"
+    end
+  end
+
+  describe "unsupported clause rejection" do
     test "rejects DELETE naming the construct" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
                lower_one_shot("MATCH (n) DELETE n")

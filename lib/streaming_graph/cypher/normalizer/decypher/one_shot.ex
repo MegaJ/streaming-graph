@@ -8,10 +8,11 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   standing-query normalizer through `Normalizer.Decypher.Pattern`, and
   expression lowering through `Normalizer.Decypher.Expression`.
 
-  In this slice (M6.6) the lowering supports single-part queries made of
-  `MATCH`, `WHERE`, `SET`, `CREATE`, and `RETURN [DISTINCT]`; multi-part
-  queries (`WITH`) are named and rejected until their unit lands. Nothing a
-  rule in section 10.5 cannot represent is dropped silently.
+  In this slice (M6.6) the lowering supports single-part and multi-part
+  queries made of `MATCH`, `WHERE`, `SET`, `CREATE`, `WITH`, and
+  `RETURN [DISTINCT]` (section 10.5 rules 1 to 9). Every other clause is named
+  and rejected with `kind: :unsupported`; nothing a rule in section 10.5
+  cannot represent is dropped silently.
   """
 
   @behaviour StreamingGraph.Cypher.Normalizer.OneShot
@@ -81,11 +82,23 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   end
 
   # Dispatches on the query body kind (rule 1 of section 10.5): a SinglePart
-  # is one part followed by its RETURN, if any. Multi-part queries and unions
-  # are named and rejected until their units land.
+  # is one part followed by its RETURN, if any; a MultiPart lowers each
+  # part's clauses and WITH, then the final part, into one plan. Unions and
+  # unrecognized bodies are named and rejected.
   @spec lower_query(term()) :: {:ok, Plan.t()} | {:error, Error.t()}
   defp lower_query(%{"SingleQuery" => %{"kind" => %{"SinglePart" => part}}}),
     do: lower_final_part(part, empty_state())
+
+  defp lower_query(%{
+         "SingleQuery" => %{
+           "kind" => %{"MultiPart" => %{"parts" => parts, "final_part" => final}}
+         }
+       })
+       when is_list(parts) do
+    with {:ok, state} <- lower_with_parts(parts, empty_state()) do
+      lower_final_part(final, state)
+    end
+  end
 
   defp lower_query(%{"SingleQuery" => %{"kind" => %{"MultiPart" => _}}}),
     do: unsupported("WITH clauses")
@@ -115,21 +128,27 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   @spec construct_name(map(), String.t()) :: String.t()
   defp construct_name(names, key), do: Map.get(names, key, key)
 
-  # Checks a RETURN clause's shape; ORDER BY, SKIP, LIMIT, GROUP BY, and
-  # RETURN * are named and rejected. The items lower into the project step.
-  @spec check_return_shape(term()) :: :ok | {:error, Error.t()}
-  defp check_return_shape(%{"star" => true}), do: unsupported("RETURN *")
+  # Checks a RETURN or WITH clause's shape; the star and LET forms, ORDER BY,
+  # SKIP, LIMIT, and GROUP BY are named and rejected. The items lower into the
+  # project step.
+  @spec check_projection_shape(term(), String.t()) :: :ok | {:error, Error.t()}
+  defp check_projection_shape(%{"let_clause" => true}, _name), do: unsupported("LET clauses")
 
-  defp check_return_shape(%{"group_by" => group_by}) when not is_nil(group_by),
+  defp check_projection_shape(%{"star" => true}, name), do: unsupported("#{name} *")
+
+  defp check_projection_shape(%{"group_by" => group_by}, _name) when not is_nil(group_by),
     do: unsupported("GROUP BY")
 
-  defp check_return_shape(%{"order" => order}) when not is_nil(order), do: unsupported("ORDER BY")
+  defp check_projection_shape(%{"order" => order}, _name) when not is_nil(order),
+    do: unsupported("ORDER BY")
 
-  defp check_return_shape(%{"skip" => skip}) when not is_nil(skip), do: unsupported("SKIP")
+  defp check_projection_shape(%{"skip" => skip}, _name) when not is_nil(skip),
+    do: unsupported("SKIP")
 
-  defp check_return_shape(%{"limit" => limit}) when not is_nil(limit), do: unsupported("LIMIT")
+  defp check_projection_shape(%{"limit" => limit}, _name) when not is_nil(limit),
+    do: unsupported("LIMIT")
 
-  defp check_return_shape(_return), do: :ok
+  defp check_projection_shape(_return, _name), do: :ok
 
   # Lowers the final part of a query (rule 1): its clauses in order, then its
   # RETURN, if any, as the last project step.
@@ -138,7 +157,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     with {:ok, state} <- lower_clauses(clauses, state),
          {:ok, state} <- flush_pending(state),
          {:ok, return} <- return_clause(body),
-         :ok <- check_return_shape(return),
+         :ok <- check_projection_shape(return, "RETURN"),
          {:ok, project, columns} <- project_step(return) do
       {:ok, %Plan{steps: append_step(state.steps, project), columns: columns}}
     end
@@ -150,6 +169,71 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
        Error.new(:unsupported, "expected clauses and a body in the query part",
          details: %{value: other}
        )}
+
+  # Lowers each intermediate part (rule 1): its clauses in order, then its
+  # WITH as a project step with any WHERE filters right after it.
+  @spec lower_with_parts([term()], state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_with_parts(parts, state) do
+    Enum.reduce_while(parts, {:ok, state}, fn part, {:ok, state} ->
+      case lower_with_part(part, state) do
+        {:ok, state} -> {:cont, {:ok, state}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  @spec lower_with_part(term(), state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_with_part(%{"clauses" => clauses, "with" => with_clause}, state) do
+    with {:ok, state} <- lower_clauses(clauses, state),
+         {:ok, state} <- flush_pending(state),
+         {:ok, project} <- with_project(with_clause),
+         {:ok, filters} <- with_where_filters(with_clause) do
+      {:ok, %{state | steps: append_step(state.steps, project) ++ filters}}
+    end
+  end
+
+  defp lower_with_part(other, _state),
+    do:
+      {:error,
+       Error.new(:unsupported, "expected a query part with a WITH clause",
+         details: %{value: other}
+       )}
+
+  # Lowers a WITH clause into its project step (rule 9): the items lower like
+  # RETURN items and DISTINCT sets distinct?.
+  @spec with_project(term()) :: {:ok, Plan.step()} | {:error, Error.t()}
+  defp with_project(%{"items" => items} = with_clause) when is_list(items) do
+    with :ok <- check_projection_shape(with_clause, "WITH"),
+         {:ok, items, _columns} <- lower_return_items(items) do
+      {:ok, {:project, items, Map.get(with_clause, "distinct", false)}}
+    end
+  end
+
+  defp with_project(other),
+    do: {:error, Error.new(:unsupported, "expected a WITH clause", details: %{value: other})}
+
+  # Lowers a WITH clause's WHERE (rule 1): the conjuncts become filter steps
+  # right after the WITH's project step.
+  @spec with_where_filters(term()) :: {:ok, [Plan.step()]} | {:error, Error.t()}
+  defp with_where_filters(%{"where_clause" => nil}), do: {:ok, []}
+
+  defp with_where_filters(%{"where_clause" => where_clause}) do
+    where_clause
+    |> Ast.flatten_and()
+    |> Enum.reduce_while({:ok, []}, fn conjunct, {:ok, filters_so_far} ->
+      case DecypherExpression.lower(conjunct) do
+        {:ok, expression} ->
+          {:cont, {:ok, filters_so_far ++ [{:filter, expression}]}}
+
+        {:error, _} = error ->
+          {:halt, error}
+      end
+    end)
+  end
+
+  defp with_where_filters(other),
+    do:
+      {:error, Error.new(:unsupported, "expected a WITH WHERE clause", details: %{value: other})}
 
   # Walks one part's clauses in query order (rule 1), appending steps as it
   # goes: a MATCH lowers its pattern and WHERE conjuncts, and a SET or CREATE
