@@ -13,6 +13,7 @@ defmodule StreamingGraph.Cypher.Expression do
           | Parameter.t()
           | Variable.t()
           | Property.t()
+          | HasLabel.t()
           | Function.t()
           | Binary.t()
           | Not.t()
@@ -54,6 +55,18 @@ defmodule StreamingGraph.Cypher.Expression do
     @type t :: %__MODULE__{base: StreamingGraph.Cypher.Expression.t(), key: String.t()}
 
     defstruct base: nil, key: nil
+  end
+
+  defmodule HasLabel do
+    @moduledoc false
+
+    @typedoc """
+    Label check on a named pattern node (`(n:Process)`), a state-level construct
+    the evaluator resolves through the context's node-snapshot lookup.
+    """
+    @type t :: %__MODULE__{variable: String.t(), label: String.t()}
+
+    defstruct variable: nil, label: nil
   end
 
   defmodule Function do

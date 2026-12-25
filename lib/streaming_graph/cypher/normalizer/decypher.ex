@@ -65,6 +65,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   @behaviour StreamingGraph.Cypher.Normalizer.StandingQuery
 
   alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Cypher.Normalizer.Decypher.Ast
   alias StreamingGraph.Cypher.Normalizer.Decypher.Pattern
   alias StreamingGraph.Cypher.Parsed
   alias StreamingGraph.StandingQuery
@@ -80,7 +81,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   def normalize_standing_query(%Parsed{ast: ast}, options \\ []) when is_map(ast) do
     with {:ok, single_part} <- single_part(ast),
          {:ok, match_clause} <- match_clause(single_part),
-         {:ok, where_expression} <- fetch_required(match_clause, "where_clause", :unsupported),
+         {:ok, where_expression} <- Ast.fetch_required(match_clause, "where_clause", :unsupported),
          {:ok, return_clause} <- return_clause(single_part),
          {:ok, %{edges: edges, variables: variables}} <-
            extract_edges_and_variables(match_clause),
@@ -138,12 +139,10 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   end
 
   defp single_part(ast) do
-    with {:ok, statements} <- fetch_required(ast, "statements", :unsupported),
-         [statement] <- statements,
-         {:ok, body} <- fetch_required(statement, "body", :unsupported),
-         {:ok, single_query} <- fetch_required(body, "SingleQuery", :unsupported),
-         {:ok, kind} <- fetch_required(single_query, "kind", :unsupported),
-         {:ok, single_part} <- fetch_required(kind, "SinglePart", :unsupported) do
+    with {:ok, body} <- Ast.single_statement_body(ast),
+         {:ok, single_query} <- Ast.fetch_required(body, "SingleQuery", :unsupported),
+         {:ok, kind} <- Ast.fetch_required(single_query, "kind", :unsupported),
+         {:ok, single_part} <- Ast.fetch_required(kind, "SinglePart", :unsupported) do
       {:ok, single_part}
     else
       _ ->
@@ -169,8 +168,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     do: {:error, Error.new(:unsupported, "expected RETURN clause", details: %{value: other})}
 
   defp extract_edges_and_variables(match_clause) do
-    with {:ok, pattern} <- fetch_required(match_clause, "pattern", :unsupported),
-         {:ok, parts} <- fetch_required(pattern, "parts", :unsupported) do
+    with {:ok, pattern} <- Ast.fetch_required(match_clause, "pattern", :unsupported),
+         {:ok, parts} <- Ast.fetch_required(pattern, "parts", :unsupported) do
       parts
       |> Enum.reduce_while(
         {:ok, %{edges: [], variables: MapSet.new()}},
@@ -191,8 +190,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
   # Input:  a decypher WHERE AST expression (possibly nested BinaryOp/And)
   # Output: {:ok, %{"friend" => [{:property_equals, "name", "Alice"}]}} | {:error, %Error{}}
   defp extract_predicates(expression) do
-    expression
-    |> flatten_and()
+    Ast.flatten_and(expression)
     |> Enum.reduce_while({:ok, %{}}, fn expression, {:ok, accumulated_predicates} ->
       case predicate(expression) do
         {:ok, %{variable: variable, predicate: predicate}} ->
@@ -271,15 +269,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
       }
     end
   end
-
-  # Flattens nested AND nodes into a list of conjuncts.
-  #
-  # Input:  %{"BinaryOp" => %{"op" => "And", "lhs" => <cmp1>, "rhs" => <cmp2>}}
-  # Output: [<cmp1>, <cmp2>]
-  defp flatten_and(%{"BinaryOp" => %{"op" => "And", "lhs" => lhs, "rhs" => rhs}}),
-    do: flatten_and(lhs) ++ flatten_and(rhs)
-
-  defp flatten_and(other), do: [other]
 
   # Converts one supported WHERE comparison into a local predicate tuple.
   #
@@ -361,11 +350,4 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     do: {:error, Error.new(:unsupported, "RETURN expression must be id(variable)")}
 
   defp infer_root(_edges, result_variable), do: {:ok, result_variable}
-
-  defp fetch_required(map, key, kind) when is_map(map) do
-    case Map.fetch(map, key) do
-      {:ok, value} -> {:ok, value}
-      :error -> {:error, Error.new(kind, "missing #{key} in decypher AST", details: %{key: key})}
-    end
-  end
 end

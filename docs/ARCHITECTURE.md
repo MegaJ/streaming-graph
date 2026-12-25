@@ -530,7 +530,7 @@ end
 |---|---|
 | `anchor` | Evaluate the id expression once; every binding gains the variable, and anchors on different variables accumulate into one binding. A `:scan` anchor produces one binding per live node id and logs a warning. |
 | `expand` | For each binding, read the `from_variable` snapshot and follow half-edges of the given direction and type (direction is from `from_variable`'s point of view). If `to_variable` is unbound, emit one binding per neighbor; if it is already bound, keep the binding only when the half-edge to that node exists. That second case is the cycle check. |
-| `filter` | Keep the bindings where the expression evaluates to `true`. |
+| `filter` | Keep the bindings where the expression evaluates to `true`. State-level structs (`Property`, `HasLabel`) read through the context's node-snapshot lookup; only `Function` structs dispatch to the pure catalog (section 10.6). |
 | `set_property`, `set_label` | Write operations applied per section 9.5. Bindings are unchanged. |
 | `create_edge` | For each binding, create the edge with `NodeRouter.apply_edge/3`. Bindings are unchanged. |
 | `project` | Turn each binding into a result row: evaluate every item and pair it with its column name. A node value stays a 16-byte node id. `distinct?` removes duplicate rows. |
@@ -687,15 +687,54 @@ The one-shot lowering (`Normalizer.Decypher.OneShot`) turns one query into a `On
 
 1. **Clause order.** A single-part query is its `clauses` followed by its `RETURN`, if any. A multi-part query is each part's clauses followed by that part's `WITH`, then the final part's clauses and `RETURN`. Lowering walks them in that order and appends steps as it goes. `WITH` and `RETURN` both become a `project` step; a `WHERE` attached to `WITH` becomes a `filter` after it.
 2. **Supported clauses.** `MATCH` (not `OPTIONAL`), `WHERE` on `MATCH` and on `WITH`, `SET`, `CREATE`, `WITH`, and `RETURN [DISTINCT]`. Every other clause (`UNWIND`, `MERGE`, `DELETE`, `REMOVE`, `CALL`, `ORDER BY`, `SKIP`, `LIMIT`, `RETURN *`, `FOREACH`, unions) is `:unsupported`.
-3. **Patterns.** Every node in a `MATCH` or `CREATE` pattern must be named; an anonymous node is `:unsupported`. Labels in a `MATCH` pattern (`(n:Process)`) become the filter `has_label(n, "Process")`. Property maps in patterns (`(n {a: 1})`), relationship variables, untyped or undirected relationships, and variable-length relationships are `:unsupported`. Each relationship becomes an edge `{left, right, direction_from_left, edge_type}` in the text order of its path.
+3. **Patterns.** Every node in a `MATCH` or `CREATE` pattern must be named; an anonymous node is `:unsupported`. Labels in a `MATCH` pattern (`(n:Process)`) become the filter expression `%Expression.HasLabel{variable: "n", label: "Process"}` — a dedicated struct, not a catalog-function call (section 10.6). Property maps in patterns (`(n {a: 1})`), relationship variables, untyped or undirected relationships, and variable-length relationships are `:unsupported`. Each relationship becomes an edge `{left, right, direction_from_left, edge_type}` in the text order of its path.
 4. **Anchors.** The `WHERE` conjuncts of a `MATCH` are split: each conjunct `id(v) = expr` or `expr = id(v)` whose variable `v` has no anchor yet becomes `{:anchor, v, {:node_id, expr}}`. All remaining conjuncts become `filter` steps.
-5. **Expand order.** After the anchors, the edges are visited in text order, again and again. The first time an edge is visited with at least one bound endpoint it is lowered to exactly one `expand` step: with one bound endpoint the step binds the other endpoint; with both bound it only checks the edge. Edges are visited until every edge is lowered and every variable is bound. If no edge can make progress while unbound variables remain, the first unbound variable in pattern order gets `{:anchor, variable, :scan}` and the loop continues.
+5. **Expand order.** After the anchors, lowering repeats passes over the not-yet-lowered edges in pattern-text order. In a pass, an edge is lowered to exactly one `expand` step the first time it is visited with at least one bound endpoint: with one bound endpoint the step discovers the other endpoint's binding (one binding per matching half-edge); with both endpoints bound it only checks the edge. An edge that cannot run yet waits for the next pass. A pass that lowers nothing ends the loop; if unbound variables remain, the first one in pattern order gets `{:anchor, variable, :scan}` and lowering continues. The sweep is `O(passes x edges)` — quadratic in the worst case, acceptable for tier-0 patterns; a ready-queue worklist keyed by text order is the planned optimization (GitHub issue #128, after the MVP) and produces the same plan.
 6. **Filter placement.** Each `filter` is placed immediately after the step that binds the last variable it references. A filter that references no variable is placed before the first anchor.
 7. **SET.** `SET v:Label` becomes `{:set_label, v, "Label"}` and `SET v.key = expr` becomes `{:set_property, v, "key", expr}`. Any other `SET` form is `:unsupported`.
 8. **CREATE.** Every node must already be bound. Each relationship becomes `{:create_edge, source, edge_type, target}` in path order.
 9. **Projections.** The items of a `WITH` or `RETURN` become one `project` step; `DISTINCT` sets `distinct?`. Expressions outside section 10.2 are `:unsupported`.
 
-Worked example, the enrichment query (it exercises every rule below: anchoring on a parameter, multi-hop expands, cross-variable filters, `CREATE`, and projection; section 16 item 13 covers how its lowered form is used): `file` is anchored by `id(file) = $that.fileId`. The first pass expands from `file` to `write_event`, `read_event`, and `delete_event`, then from `delete_event` to `process`, from `process` to `send_event`, and from `send_event` to `destination`. The second pass expands from `write_event` to `writer`. The time predicates become filters placed after `send_event` is bound, the `CREATE` becomes three `create_edge` steps, and the `WITH` plus `RETURN` become two `project` steps.
+Worked example, the enrichment query (it exercises every rule below: anchoring on a parameter, multi-hop expands, cross-variable filters, `CREATE`, and projection; section 16 item 13 covers how its lowered form is used): `file` is anchored by `id(file) = $that.fileId`. The first pass visits the edges in pattern-text order: `write_event` and `read_event` discover their bindings from `file`'s half-edges, `process` discovers its binding from `read_event` (its edge to `read_event` comes before the edge to `delete_event` in the text), `delete_event` from `file`, and `send_event` and `destination` from `process`; the `process`→`delete_event` edge is only checked, because both endpoints are bound by then. The edge to `writer` cannot run in the first pass (neither endpoint is bound when it is visited) and discovers `writer` in the second pass. The time predicates become filters placed after `send_event` is bound, the `CREATE` becomes three `create_edge` steps, and the `WITH` plus `RETURN` become two `project` steps.
+
+The pattern with edges numbered in text order:
+
+```text
+                    E2                       E3
+ (write_event) ---------> (file) <----------------- (read_event)
+     ^                     ^                        ^
+     | E1                  | E5                     | E4
+     |                     |                        |
+ (writer)            (delete_event)          (process) --E7--> (send_event) --E8--> (destination)
+                            ^                     |
+                            | E6                  |
+                            +---------------------+
+```
+
+Rule 5's sweep over that pattern, with `file` anchored:
+
+```text
++-----------------------------------------------------------------------------+
+| BOUND = {file}                    (anchor: id(file) = $that.fileId)          |
++-----------------------------------------------------------------------------+
+| PASS 1 (visit E1..E8 in text order):                                        |
+|   E1  writer->write_event   neither bound        -> skip (retry next pass)  |
+|   E2  write_event->file     file bound           -> EXPAND  binds write_event|
+|   E3  read_event->file      file bound           -> EXPAND  binds read_event |
+|   E4  process->read_event   read_event bound     -> EXPAND  binds process  * |
+|   E5  delete_event->file    file bound           -> EXPAND  binds delete_ev. |
+|   E6  process->delete_event BOTH bound           -> CHECK                    |
+|   E7  process->send_event   process bound        -> EXPAND  binds send_event |
+|   E8  send_event->destin.   send_event bound     -> EXPAND  binds destination|
++-----------------------------------------------------------------------------+
+| PASS 2:                                                                     |
+|   E1  writer->write_event   write_event bound    -> EXPAND  binds writer     |
++-----------------------------------------------------------------------------+
+| PASS 3: nothing lowers -> done                                              |
++-----------------------------------------------------------------------------+
+```
+
+`*` — `process` discovers its binding from its edge to `read_event` (E4), which precedes its edge to `delete_event` (E6) in the pattern text; E6 becomes the check.
 
 ### 10.6 Expression IR
 
@@ -710,6 +749,7 @@ defmodule StreamingGraph.Cypher.Expression do
           | __MODULE__.Parameter.t()
           | __MODULE__.Variable.t()
           | __MODULE__.Property.t()
+          | __MODULE__.HasLabel.t()
           | __MODULE__.Function.t()
           | __MODULE__.Binary.t()
           | __MODULE__.Not.t()
@@ -720,6 +760,7 @@ end
 %Expression.Parameter{name: String.t()}            # $that
 %Expression.Variable{name: String.t()}             # file
 %Expression.Property{base: t(), key: String.t()}   # $that.pid, event.time
+%Expression.HasLabel{variable: String.t(), label: String.t()}   # (n:Process)
 %Expression.Function{name: String.t(), arguments: [t()]}
 %Expression.Binary{operator: operator, left: t(), right: t()}
 %Expression.Not{operand: t()}
@@ -729,6 +770,8 @@ end
 ```
 
 Rules: a chained comparison (`a < b < c`) is `:unsupported` in tier 0. `IS NULL` lowers to `IsNull` with `negated: false` and `IS NOT NULL` to `negated: true`. A property lookup whose base is a variable reads that node's property (missing is `null`); one whose base is a parameter or another property reads the map. Function names are spelled as written, dots included (`text.urlencode`).
+
+**Value-level and state-level constructs.** Every `Function` struct names a catalog function (`Cypher.Functions.call/2`): a pure computation over its evaluated arguments (`id`, `strId`, `idFrom`, `text.urlencode`) with no access to the graph. Constructs that read node state get dedicated structs instead — `Property` (a variable's property) and `HasLabel` (a variable's labels), later joined by the tier-2+ built-ins (`labels`, `properties`, `keys`) — which the evaluator resolves through the context's node-snapshot lookup. This keeps the catalog meaning "a function a user could call by name" and keeps evaluation free of process communication: every state read goes through the per-query snapshot cache (section 9.4), which the executor's lookup fills lazily on first read of each node. User-defined functions (post-MVP) that want to read state must go through the same snapshot lookup, never address nodes directly mid-evaluation.
 
 ---
 

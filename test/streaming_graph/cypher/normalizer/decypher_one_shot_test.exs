@@ -1,0 +1,801 @@
+defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
+  use ExUnit.Case, async: true
+
+  alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Cypher.Expression
+  alias StreamingGraph.Cypher.Normalizer.Decypher.OneShot
+  alias StreamingGraph.Cypher.Parsed
+  alias StreamingGraph.Cypher.Parser.DecypherPort
+  alias StreamingGraph.OneShot.Plan
+
+  describe "unsupported clause rejection" do
+    test "rejects SET naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) SET n.x = 1 RETURN n")
+
+      assert message =~ "SET"
+    end
+
+    test "rejects CREATE naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) CREATE (n)-[:R]->(m) RETURN n")
+
+      assert message =~ "CREATE"
+    end
+
+    test "rejects a multi-part query naming WITH" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) WITH n AS m RETURN m")
+
+      assert message =~ "WITH"
+    end
+
+    test "rejects DELETE naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) DELETE n")
+
+      assert message =~ "DELETE"
+    end
+
+    test "rejects MERGE naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) MERGE (m) RETURN n")
+
+      assert message =~ "MERGE"
+    end
+
+    test "rejects UNWIND naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("UNWIND [1, 2] AS x RETURN x")
+
+      assert message =~ "UNWIND"
+    end
+
+    test "rejects CALL naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) CALL recentNodes(1) RETURN n")
+
+      assert message =~ "CALL"
+    end
+
+    test "rejects OPTIONAL MATCH naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) OPTIONAL MATCH (m) RETURN n")
+
+      assert message =~ "OPTIONAL MATCH"
+    end
+
+    test "rejects RETURN * naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) RETURN *")
+
+      assert message =~ "RETURN *"
+    end
+
+    test "rejects ORDER BY, SKIP, and LIMIT naming the constructs" do
+      for {query_text, construct} <- [
+            {"MATCH (n) RETURN n ORDER BY n.x", "ORDER BY"},
+            {"MATCH (n) RETURN n SKIP 1", "SKIP"},
+            {"MATCH (n) RETURN n LIMIT 2", "LIMIT"}
+          ] do
+        assert {:error, %Error{kind: :unsupported, message: message}} = lower_one_shot(query_text)
+        assert message =~ construct
+      end
+    end
+
+    test "rejects a UNION naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n) RETURN n UNION MATCH (m) RETURN m")
+
+      assert message =~ "UNION"
+    end
+  end
+
+  describe "supported query shape" do
+    test "accepts a MATCH with WHERE and RETURN [DISTINCT] and yields a plan" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot(~s|MATCH (n) WHERE n.x = "WRITE" RETURN DISTINCT n|)
+
+      assert steps == [
+               {:anchor, "n", :scan},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "n"}, key: "x"},
+                  right: %Expression.Literal{value: "WRITE"}
+                }},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], true}
+             ]
+    end
+  end
+
+  describe "anchoring (rule 4)" do
+    test "anchors a variable from an id() = expr conjunct" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (file) WHERE id(file) = $that.fileId RETURN file")
+
+      assert steps == [
+               {:anchor, "file",
+                {:node_id,
+                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}},
+               {:project, [{nil, %Expression.Variable{name: "file"}}], false}
+             ]
+    end
+
+    test "anchors a variable from an expr = id() conjunct" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (file) WHERE $that.fileId = id(file) RETURN file")
+
+      assert steps == [
+               {:anchor, "file",
+                {:node_id,
+                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}},
+               {:project, [{nil, %Expression.Variable{name: "file"}}], false}
+             ]
+    end
+
+    test "anchors several variables from several id() conjuncts" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (source), (destination)
+               WHERE id(source) = $that.src AND id(destination) = $that.dst
+               RETURN source
+               """)
+
+      assert steps == [
+               {:anchor, "source",
+                {:node_id,
+                 %Expression.Property{
+                   base: %Expression.Parameter{name: "that"},
+                   key: "src"
+                 }}},
+               {:anchor, "destination",
+                {:node_id,
+                 %Expression.Property{
+                   base: %Expression.Parameter{name: "that"},
+                   key: "dst"
+                 }}},
+               {:project, [{nil, %Expression.Variable{name: "source"}}], false}
+             ]
+    end
+
+    test "keeps a second id() conjunct on an anchored variable as a filter" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (file)
+               WHERE id(file) = $that.fileId AND id(file) = file.recorded
+               RETURN file
+               """)
+
+      assert steps == [
+               {:anchor, "file",
+                {:node_id,
+                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Function{
+                    name: "id",
+                    arguments: [%Expression.Variable{name: "file"}]
+                  },
+                  right: %Expression.Property{
+                    base: %Expression.Variable{name: "file"},
+                    key: "recorded"
+                  }
+                }},
+               {:project, [{nil, %Expression.Variable{name: "file"}}], false}
+             ]
+    end
+
+    test "rejects a filter referencing a variable no pattern binds" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot(~s|MATCH (n) WHERE m.x = "WRITE" RETURN n|)
+
+      assert message =~ "unbound variable m"
+    end
+  end
+
+  describe "scanning (rule 5 fallback)" do
+    test "scans an unanchored variable in pattern order" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot(~s|MATCH (n), (m) WHERE n.x = "WRITE" RETURN n|)
+
+      assert steps == [
+               {:anchor, "n", :scan},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "n"}, key: "x"},
+                  right: %Expression.Literal{value: "WRITE"}
+                }},
+               {:anchor, "m", :scan},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], false}
+             ]
+    end
+  end
+
+  describe "filter placement (rule 6)" do
+    test "places each filter immediately after the step that binds its last variable" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a), (b)
+               WHERE id(a) = $aId AND id(b) = $bId AND a.y = 1 AND b.z = 2
+               RETURN b
+               """)
+
+      assert steps == [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "a"}, key: "y"},
+                  right: %Expression.Literal{value: 1}
+                }},
+               {:anchor, "b", {:node_id, %Expression.Parameter{name: "bId"}}},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "b"}, key: "z"},
+                  right: %Expression.Literal{value: 2}
+                }},
+               {:project, [{nil, %Expression.Variable{name: "b"}}], false}
+             ]
+    end
+
+    test "places a cross-variable filter after the last variable it references binds" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a), (b)
+               WHERE id(a) = $aId AND b.z = 2 AND a.y < b.z
+               RETURN b
+               """)
+
+      assert [
+               {:anchor, "a", {:node_id, _a_id}},
+               {:anchor, "b", :scan},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "b"}, key: "z"},
+                  right: %Expression.Literal{value: 2}
+                }},
+               {:filter, %Expression.Binary{operator: :lt}},
+               {:project, [{nil, %Expression.Variable{name: "b"}}], false}
+             ] = steps
+    end
+  end
+
+  describe "label filters (rule 3)" do
+    test "turns labels in a MATCH pattern into HasLabel filter expressions" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (n:Process) WHERE id(n) = $that.fileId RETURN n")
+
+      assert steps == [
+               {:anchor, "n",
+                {:node_id,
+                 %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}},
+               {:filter, %Expression.HasLabel{variable: "n", label: "Process"}},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], false}
+             ]
+    end
+
+    test "places a label filter before the WHERE filters on the same variable" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot(~s|MATCH (n:Process) WHERE n.x = "WRITE" RETURN n|)
+
+      assert [
+               {:anchor, "n", :scan},
+               {:filter, %Expression.HasLabel{}},
+               {:filter, %Expression.Binary{operator: :eq}},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], false}
+             ] = steps
+    end
+  end
+
+  describe "expansion (rule 5)" do
+    test "lowers the enrichment query's MATCH pattern in edge text order" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (writer)-[:EVENT]->(write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event)<-[:EVENT]-(process),
+                     (file)<-[:EVENT]-(delete_event)<-[:EVENT]-(process)-[:EVENT]->(send_event)-[:EVENT]->(destination)
+               WHERE id(file) = $that.fileId
+                 AND write_event.type = "WRITE" AND read_event.type = "READ"
+                 AND delete_event.type = "DELETE" AND send_event.type = "SEND"
+                 AND write_event.time < read_event.time
+                 AND read_event.time < delete_event.time
+                 AND read_event.time < send_event.time
+               RETURN id(file)
+               """)
+
+      property_expression = fn variable, key ->
+        %Expression.Property{base: %Expression.Variable{name: variable}, key: key}
+      end
+
+      type_filter = fn variable, value ->
+        %Expression.Binary{
+          operator: :eq,
+          left: property_expression.(variable, "type"),
+          right: %Expression.Literal{value: value}
+        }
+      end
+
+      time_filter = fn left_variable, right_variable ->
+        %Expression.Binary{
+          operator: :lt,
+          left: property_expression.(left_variable, "time"),
+          right: property_expression.(right_variable, "time")
+        }
+      end
+
+      assert steps == [
+               {:anchor, "file",
+                {:node_id,
+                 %Expression.Property{
+                   base: %Expression.Parameter{name: "that"},
+                   key: "fileId"
+                 }}},
+               {:expand, "file", :incoming, "EVENT", "write_event"},
+               {:filter, type_filter.("write_event", "WRITE")},
+               {:expand, "file", :incoming, "EVENT", "read_event"},
+               {:filter, type_filter.("read_event", "READ")},
+               {:filter, time_filter.("write_event", "read_event")},
+               {:expand, "read_event", :incoming, "EVENT", "process"},
+               {:expand, "file", :incoming, "EVENT", "delete_event"},
+               {:filter, type_filter.("delete_event", "DELETE")},
+               {:filter, time_filter.("read_event", "delete_event")},
+               {:expand, "delete_event", :incoming, "EVENT", "process"},
+               {:expand, "process", :outgoing, "EVENT", "send_event"},
+               {:filter, type_filter.("send_event", "SEND")},
+               {:filter, time_filter.("read_event", "send_event")},
+               {:expand, "send_event", :outgoing, "EVENT", "destination"},
+               {:expand, "write_event", :incoming, "EVENT", "writer"},
+               {:project,
+                [
+                  {nil,
+                   %Expression.Function{
+                     name: "id",
+                     arguments: [%Expression.Variable{name: "file"}]
+                   }}
+                ], false}
+             ]
+    end
+
+    test "checks an edge with both endpoints bound instead of rebinding" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a)-[:R]->(b), (b)-[:R]->(a)
+               WHERE id(a) = $aId
+               RETURN a
+               """)
+
+      assert steps == [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:expand, "a", :outgoing, "R", "b"},
+               {:expand, "b", :outgoing, "R", "a"},
+               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
+             ]
+    end
+
+    test "scans an unreachable variable and expands from it" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a)-[:R]->(b), (c)-[:S]->(d)
+               WHERE id(a) = $aId
+               RETURN d
+               """)
+
+      assert steps == [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:expand, "a", :outgoing, "R", "b"},
+               {:anchor, "c", :scan},
+               {:expand, "c", :outgoing, "S", "d"},
+               {:project, [{nil, %Expression.Variable{name: "d"}}], false}
+             ]
+    end
+
+    test "expands from the bound endpoint whatever side it is on" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a)-[:R]->(b)
+               WHERE id(b) = $bId
+               RETURN a
+               """)
+
+      assert steps == [
+               {:anchor, "b", {:node_id, %Expression.Parameter{name: "bId"}}},
+               {:expand, "b", :incoming, "R", "a"},
+               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
+             ]
+    end
+  end
+
+  describe "projection (rule 9)" do
+    test "lowers RETURN items into one project step with distinct?" do
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
+               lower_one_shot("""
+               MATCH (n)
+               WHERE id(n) = $that.fileId
+               RETURN DISTINCT n
+               """)
+
+      assert [
+               {:anchor, "n", {:node_id, _file_id}},
+               {:project, [{nil, %Expression.Variable{name: "n"}}], true}
+             ] = steps
+
+      assert columns == ["n"]
+    end
+
+    test "keeps DISTINCT off when RETURN is not distinct" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $that.fileId RETURN n")
+
+      assert [{:anchor, "n", {:node_id, _file_id}}, {:project, [_items], false}] = steps
+    end
+
+    test "names the column after the alias when present" do
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
+               lower_one_shot("""
+               MATCH (n)
+               WHERE id(n) = $that.fileId
+               RETURN DISTINCT id(n) AS nodeId
+               """)
+
+      assert [
+               {:anchor, "n", {:node_id, _file_id}},
+               {:project, [{"nodeId", %Expression.Function{name: "id"}}], true}
+             ] = steps
+
+      assert columns == ["nodeId"]
+    end
+
+    test "names a variable column after the variable" do
+      assert {:ok, %Plan{columns: columns}} =
+               lower_one_shot("MATCH (n) WHERE id(n) = $that.fileId RETURN n")
+
+      assert columns == ["n"]
+    end
+
+    test "names an unaliased expression column after its source text" do
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
+               lower_one_shot("""
+               MATCH (n)
+               WHERE id(n) = $that.fileId
+               RETURN strId(n)
+               """)
+
+      assert [
+               {:anchor, "n", {:node_id, _file_id}},
+               {:project, [{nil, %Expression.Function{name: "strId"}}], false}
+             ] = steps
+
+      assert columns == ["strId(n)"]
+    end
+
+    test "orders several items' columns in query order" do
+      assert {:ok, %Plan{columns: columns}} =
+               lower_one_shot("""
+               MATCH (n)
+               WHERE id(n) = $that.fileId
+               RETURN n, id(n) AS ident
+               """)
+
+      assert columns == ["n", "ident"]
+    end
+  end
+
+  describe "pattern rejection" do
+    test "rejects an anonymous node with the shared pattern error" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:R]->() RETURN a")
+
+      assert message =~ "named node variable"
+    end
+
+    test "rejects a property map in a pattern node" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n {a: 1}) RETURN n")
+
+      assert message =~ "property maps in MATCH patterns"
+    end
+
+    test "rejects inline WHERE in a pattern node" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (n WHERE n.x = 1) RETURN n")
+
+      assert message =~ "inline WHERE in MATCH patterns"
+    end
+
+    test "rejects a relationship variable" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[r:R]->(b) RETURN a")
+
+      assert message =~ "relationship variables"
+    end
+
+    test "rejects a variable-length relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:R*1..2]->(b) RETURN a")
+
+      assert message =~ "variable-length relationships"
+    end
+
+    test "rejects a relationship property map" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:R {x: 1}]->(b) RETURN a")
+
+      assert message =~ "relationship property maps"
+    end
+
+    test "rejects inline WHERE on a relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:R WHERE a.x = 1]->(b) RETURN a")
+
+      assert message =~ "inline WHERE on relationships"
+    end
+
+    test "rejects an untyped relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-->(b) RETURN a")
+
+      assert message =~ "typed relationship"
+    end
+
+    test "rejects an undirected relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:R]-(b) RETURN a")
+
+      assert message =~ "relationship direction"
+    end
+
+    test "rejects a multi-type relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("MATCH (a)-[:A|B]->(b) RETURN a")
+
+      assert message =~ "typed relationship"
+    end
+  end
+
+  describe "malformed decypher AST rejection" do
+    test "rejects an AST without statements" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(%{})
+    end
+
+    test "rejects a UNION body" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               normalize_hand_built(%{"statements" => [%{"body" => %{"Union" => %{}}}]})
+
+      assert message =~ "UNION"
+    end
+
+    test "rejects an unrecognized query body" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(%{"statements" => [%{"body" => %{"Mystery" => %{}}}]})
+    end
+
+    test "rejects an unrecognized clause kind" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(single_part_ast(clauses: [%{"Mystery" => %{}}], body: "None"))
+    end
+
+    test "rejects a MATCH clause without a pattern" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [%{"Reading" => %{"Match" => %{"optional" => false}}}],
+                   body: "None"
+                 )
+               )
+    end
+
+    test "rejects a pattern part that is not a path" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [match_clause(pattern_parts: [%{"mystery" => 1}])],
+                   body: "None"
+                 )
+               )
+    end
+
+    test "rejects a chain that is not a relationship chain" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [match_clause(path: named_node("n") |> path_with_chains([%{}]))],
+                   body: "None"
+                 )
+               )
+    end
+
+    test "rejects a non-static label" do
+      node = named_node("n") |> Map.put("labels", [%{"Dynamic" => %{"name" => "X"}}])
+
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [
+                     match_clause(
+                       path: named_node("n") |> path_with_chains([]) |> with_start(node)
+                     )
+                   ],
+                   body: "None"
+                 )
+               )
+    end
+
+    test "rejects a MATCH clause without a where_clause key" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [match_clause(path: named_node("n") |> path_with_chains([]))],
+                   body: "None"
+                 )
+               )
+    end
+
+    test "rejects GROUP BY" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [],
+                   body: %{
+                     "Return" => %{"items" => [return_variable_item("n")], "group_by" => %{}}
+                   }
+                 )
+               )
+
+      assert message =~ "GROUP BY"
+    end
+
+    test "rejects a RETURN item without an expression" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [],
+                   body: %{"Return" => %{"items" => [%{"alias" => nil}]}}
+                 )
+               )
+    end
+
+    test "rejects a RETURN item with a malformed alias" do
+      assert {:error, %Error{kind: :unsupported}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [],
+                   body: %{
+                     "Return" => %{
+                       "items" => [
+                         %{"expression" => variable_ast("n"), "alias" => %{"name" => 1}}
+                       ]
+                     }
+                   }
+                 )
+               )
+    end
+
+    test "halts on the first malformed RETURN item after a valid one" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               normalize_hand_built(
+                 single_part_ast(
+                   clauses: [],
+                   body: %{
+                     "Return" => %{
+                       "items" => [return_variable_item("n"), %{"alias" => nil}]
+                     }
+                   }
+                 )
+               )
+
+      assert message =~ "RETURN item"
+    end
+
+    test "rejects an update-only query's missing RETURN gracefully" do
+      assert {:ok, %Plan{steps: [], columns: []}} =
+               normalize_hand_built(single_part_ast(clauses: [], body: "None"))
+    end
+  end
+
+  describe "filter placement of every expression kind" do
+    test "places NOT, IS NULL, and parameter filters and computes their variables" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (n)
+               WHERE NOT n.flag AND n.x IS NULL AND $that.mark
+               RETURN n
+               """)
+
+      assert [
+               {:filter, %Expression.Property{base: %Expression.Parameter{name: "that"}}},
+               {:anchor, "n", :scan},
+               {:filter, %Expression.Not{}},
+               {:filter, %Expression.IsNull{}},
+               {:project, [_items], false}
+             ] = steps
+    end
+
+    test "halts on a filter whose variable no step binds after a valid one" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot(~s|MATCH (n) WHERE n.x = 1 AND m.y = 2 RETURN n|)
+
+      assert message =~ "unbound variable m"
+    end
+  end
+
+  # Parses a query and lowers it through the one-shot normalizer.
+  defp lower_one_shot(query_text) do
+    with {:ok, parsed} <- DecypherPort.parse(query_text) do
+      OneShot.normalize_one_shot_query(parsed)
+    end
+  end
+
+  # Wraps a hand-built AST fragment into a parsed value, the way the port
+  # adapter would produce it.
+  defp normalize_hand_built(ast) do
+    OneShot.normalize_one_shot_query(%Parsed{text: "", ast: ast, parser: DecypherPort})
+  end
+
+  # Builds a SinglePart body fragment from clauses and a body value.
+  defp single_part_ast(clauses: clauses, body: body) do
+    %{
+      "statements" => [
+        %{
+          "body" => %{
+            "SingleQuery" => %{
+              "kind" => %{"SinglePart" => %{"clauses" => clauses, "body" => body}}
+            }
+          }
+        }
+      ]
+    }
+  end
+
+  # Builds a MATCH clause fragment with optional pattern parts, a path, and a
+  # WHERE clause (omitted to exercise the missing-key path).
+  defp match_clause(opts) do
+    match = %{"optional" => false}
+
+    match =
+      if Keyword.has_key?(opts, :pattern_parts) do
+        Map.put(match, "pattern", %{"parts" => Keyword.fetch!(opts, :pattern_parts)})
+      else
+        match
+      end
+
+    match =
+      if Keyword.has_key?(opts, :path) do
+        Map.put(match, "pattern", %{"parts" => [Keyword.fetch!(opts, :path)]})
+      else
+        match
+      end
+
+    %{"Reading" => %{"Match" => match}}
+  end
+
+  # Builds a path fragment whose start node is the given one.
+  defp with_start(path, node), do: Map.put(path, "start", node)
+
+  # Builds a path fragment from a start node and chains.
+  defp path_with_chains(start_node, chains) do
+    %{"anonymous" => %{"element" => %{"Path" => %{"start" => start_node, "chains" => chains}}}}
+  end
+
+  # Builds a named pattern node fragment.
+  defp named_node(name) do
+    %{
+      "variable" => %{"name" => %{"name" => name}},
+      "labels" => [],
+      "properties" => nil,
+      "where_clause" => nil
+    }
+  end
+
+  # Builds a variable expression fragment.
+  defp variable_ast(name), do: %{"Variable" => %{"name" => %{"name" => name}}}
+
+  # Builds a RETURN item fragment over a variable expression.
+  defp return_variable_item(name) do
+    %{"expression" => variable_ast(name), "alias" => nil, "expression_text" => name}
+  end
+end
