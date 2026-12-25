@@ -6,7 +6,7 @@
   ],
   "blocks": [],
   "created": "2026-12-25T07:54:41Z",
-  "description": "mint 1.11.0 currently carries multiple EEF CVEs (EEF-CVE-2026-134902, EEF-CVE-2026-144982 CRITICAL, EEF-CVE-2026-144881, EEF-CVE-2026-143856, EEF-CVE-2026-142018, EEF-CVE-2026-140329 — see osv.dev). Bump mint or evaluate the advisories, then re-enable the ex_check :hex_audit tool in .check.exs so advisories gate CI.",
+  "description": "Address vulnerable transitive deps (mint 1.11.0 CVEs per osv.dev; also hpax), then re-enable the ex_check :hex_audit tool in .check.exs so advisories gate mix ci. Also enable Dependabot security updates (gh api -X POST repos/MegaJ/streaming-graph/automated-security-fixes -f enabled=true) so CVE-driven upgrade PRs start immediately and auto-merge via the sg-mfc workflow. Unblocked by sg-yl2 and sg-mfc.",
   "id": "sg-it0",
   "labels": [],
   "parent": "sg-7fg",
@@ -14,5 +14,5 @@
   "status": "open",
   "title": "Address mint security advisories, then enable ex_check hex_audit gate",
   "type": "task",
-  "updated_at": "2026-12-25T10:08:24Z"
+  "updated_at": "2026-12-25T12:06:52Z"
 }
