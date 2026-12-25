@@ -6,9 +6,10 @@
   "description": "mix.lock contains entries no longer in mix.exs (castore, cowboy, cowboy_telemetry, cowlib, erlex, octo_fetch, peep, plug_crypto, ranch, ssl_verify_fun, telemetry_metrics, telemetry_metrics_prometheus_core, telemetry_poller — mostly leftovers from the removed PromEx/Prometheus stack, issue #88). Run 'mix deps.unlock --unused', then re-enable the ex_check :unused_deps tool in .check.exs.",
   "id": "sg-yl2",
   "labels": [],
+  "parent": "sg-7fg",
   "priority": 2,
   "status": "open",
   "title": "Clean unused dependencies out of mix.lock",
   "type": "task",
-  "updated_at": "2026-12-25T07:54:41Z"
+  "updated_at": "2026-12-25T10:08:24Z"
 }
