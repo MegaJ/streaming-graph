@@ -9,8 +9,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   expression lowering through `Normalizer.Decypher.Expression`.
 
   In this slice (M6.6) the lowering supports single-part queries made of
-  `MATCH`, `WHERE`, `SET`, and `RETURN [DISTINCT]`; `CREATE` and multi-part
-  queries (`WITH`) are named and rejected until their units land. Nothing a
+  `MATCH`, `WHERE`, `SET`, `CREATE`, and `RETURN [DISTINCT]`; multi-part
+  queries (`WITH`) are named and rejected until their unit lands. Nothing a
   rule in section 10.5 cannot represent is dropped silently.
   """
 
@@ -152,9 +152,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
        )}
 
   # Walks one part's clauses in query order (rule 1), appending steps as it
-  # goes: a MATCH lowers its pattern and WHERE conjuncts, a SET flushes the
-  # pending MATCH steps and lowers its items (rule 7). Every other clause kind
-  # is named and rejected (rule 2).
+  # goes: a MATCH lowers its pattern and WHERE conjuncts, and a SET or CREATE
+  # first flushes the pending MATCH steps, then lowers its items (rule 7 and
+  # rule 8). Every other clause kind is named and rejected (rule 2).
   @spec lower_clauses([term()], state()) :: {:ok, state()} | {:error, Error.t()}
   defp lower_clauses(clauses, state) do
     Enum.reduce_while(clauses, {:ok, state}, fn clause, {:ok, state} ->
@@ -165,8 +165,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     end)
   end
 
-  # Reads one clause map: a non-optional MATCH or a SET lowers; every other
-  # clause kind is named and rejected.
+  # Reads one clause map: a non-optional MATCH, a SET, or a CREATE lowers;
+  # every other clause kind is named and rejected.
   @spec lower_clause(term(), state()) :: {:ok, state()} | {:error, Error.t()}
   defp lower_clause(%{"Reading" => %{"Match" => %{"optional" => false} = match}}, state),
     do: lower_match_clause(match, state)
@@ -180,6 +180,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   end
 
   defp lower_clause(%{"Updating" => %{"Set" => set}}, state), do: lower_set_clause(set, state)
+
+  defp lower_clause(%{"Updating" => %{"Create" => create}}, state),
+    do: lower_create_clause(create, state)
 
   defp lower_clause(%{"Updating" => updating}, _state) do
     [{key, _value}] = Map.to_list(updating)
@@ -269,6 +272,122 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
         {:error, _} = error -> {:halt, error}
       end
     end)
+  end
+
+  # Lowers a CREATE clause (rule 8 of section 10.5): first flushes the
+  # pending MATCH steps so every node binding the MATCH contributes is bound,
+  # then one create_edge step per relationship, in path order.
+  @spec lower_create_clause(term(), state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_create_clause(%{"insert" => false, "pattern" => %{"parts" => parts}}, state)
+       when is_list(parts) do
+    with {:ok, state} <- flush_pending(state) do
+      lower_create_parts(parts, state)
+    end
+  end
+
+  defp lower_create_clause(%{"insert" => true}, _state), do: unsupported("INSERT clauses")
+
+  defp lower_create_clause(other, _state),
+    do: {:error, Error.new(:unsupported, "expected a CREATE pattern", details: %{value: other})}
+
+  @spec lower_create_parts([term()], state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_create_parts(parts, state) do
+    Enum.reduce_while(parts, {:ok, state}, fn part, {:ok, state} ->
+      case lower_create_part(part, state) do
+        {:ok, state} -> {:cont, {:ok, state}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  # Lowers one CREATE path part (rule 8): every node must be named, carry no
+  # labels or property map, and already be bound; each relationship becomes
+  # one create_edge step, in path order.
+  @spec lower_create_part(term(), state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_create_part(part, state) do
+    with {:ok, fragment} <- path_fragment(part),
+         {:ok, start_variable} <- check_create_node(fragment.start, state),
+         {:ok, edges} <- create_edges(fragment.chains, start_variable, state) do
+      {:ok, %{state | steps: state.steps ++ edges}}
+    end
+  end
+
+  # Lowers one path part's chains into create_edge steps in path order (rule
+  # 8): the source and target follow the written direction.
+  @spec create_edges([term()], String.t(), state()) :: {:ok, [Plan.step()]} | {:error, Error.t()}
+  defp create_edges(chains, start_variable, state) do
+    Enum.reduce_while(chains, {:ok, [], start_variable}, fn chain,
+                                                            {:ok, steps_so_far, previous} ->
+      case create_edge(chain, previous, state) do
+        {:ok, step, node_variable} ->
+          {:cont, {:ok, steps_so_far ++ [step], node_variable}}
+
+        {:error, _} = error ->
+          {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, steps, _last_variable} -> {:ok, steps}
+      error -> error
+    end
+  end
+
+  # Lowers one chain: the relationship extras of rule 3, its node (named,
+  # bare, bound), and the create_edge step for the written direction.
+  @spec create_edge(term(), String.t(), state()) ::
+          {:ok, Plan.step(), String.t()} | {:error, Error.t()}
+  defp create_edge(chain, previous, state) do
+    with :ok <- reject_relationship_extras(Map.get(chain, "relationship")),
+         {:ok, edge_type, direction_from_left} <- Pattern.relationship(chain),
+         {:ok, node_variable} <- check_create_node(Map.get(chain, "node"), state) do
+      step =
+        case direction_from_left do
+          :outgoing -> {:create_edge, previous, edge_type, node_variable}
+          :incoming -> {:create_edge, node_variable, edge_type, previous}
+        end
+
+      {:ok, step, node_variable}
+    end
+  end
+
+  # Checks one CREATE pattern node (rule 8): a named variable, no labels or
+  # property map or inline WHERE — nodes always exist in this model, so a
+  # node pattern can only name a bound variable (section 9.4).
+  @spec check_create_node(term(), state()) :: {:ok, String.t()} | {:error, Error.t()}
+  defp check_create_node(node, state) do
+    with {:ok, variable} <- Pattern.node_variable(node),
+         :ok <- reject_create_node_extras(node),
+         :ok <- check_bound_node(variable, state) do
+      {:ok, variable}
+    end
+  end
+
+  # Rejects labels, property maps, and inline WHERE on CREATE pattern nodes
+  # (section 9.4): only edges are created.
+  @spec reject_create_node_extras(term()) :: :ok | {:error, Error.t()}
+  defp reject_create_node_extras(%{"labels" => labels}) when labels != [],
+    do: unsupported("nodes with labels in CREATE patterns")
+
+  defp reject_create_node_extras(%{"properties" => properties}) when not is_nil(properties),
+    do: unsupported("property maps in CREATE patterns")
+
+  defp reject_create_node_extras(%{"where_clause" => where_clause}) when not is_nil(where_clause),
+    do: unsupported("inline WHERE in CREATE patterns")
+
+  defp reject_create_node_extras(_node), do: :ok
+
+  # Checks one CREATE node is already bound (rule 8): a node no step binds
+  # would have to be created, which this model never does (section 9.4).
+  @spec check_bound_node(String.t(), state()) :: :ok | {:error, Error.t()}
+  defp check_bound_node(variable, state) do
+    if MapSet.member?(state.bound, variable) do
+      :ok
+    else
+      {:error,
+       Error.new(:unsupported, "CREATE patterns with unbound nodes are unsupported",
+         details: %{variable: variable}
+       )}
+    end
   end
 
   # Appends an optional step to a step list.

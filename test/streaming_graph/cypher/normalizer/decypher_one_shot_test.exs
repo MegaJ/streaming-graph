@@ -113,14 +113,170 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
     end
   end
 
-  describe "unsupported clause rejection" do
-    test "rejects CREATE naming the construct" do
-      assert {:error, %Error{kind: :unsupported, message: message}} =
-               lower_one_shot("MATCH (n) CREATE (n)-[:R]->(m) RETURN n")
+  describe "CREATE clauses (rule 8)" do
+    test "lowers a relationship into a create_edge step" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a), (b)
+               WHERE id(a) = $aId AND id(b) = $bId
+               CREATE (a)-[:R]->(b)
+               RETURN a
+               """)
 
-      assert message =~ "CREATE"
+      assert steps == [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:anchor, "b", {:node_id, %Expression.Parameter{name: "bId"}}},
+               {:create_edge, "a", "R", "b"},
+               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
+             ]
     end
 
+    test "follows the written direction: a left arrow creates from the right node" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a), (b)
+               WHERE id(a) = $aId AND id(b) = $bId
+               CREATE (a)<-[:R]-(b)
+               RETURN a
+               """)
+
+      assert {:create_edge, "b", "R", "a"} in steps
+    end
+
+    test "lowers a chain into create_edge steps in path order" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a), (b), (c)
+               WHERE id(a) = $aId AND id(b) = $bId AND id(c) = $cId
+               CREATE (a)-[:R]->(b)-[:S]->(c)
+               RETURN a
+               """)
+
+      assert [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:anchor, "b", {:node_id, %Expression.Parameter{name: "bId"}}},
+               {:anchor, "c", {:node_id, %Expression.Parameter{name: "cId"}}},
+               {:create_edge, "a", "R", "b"},
+               {:create_edge, "b", "S", "c"},
+               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
+             ] = steps
+    end
+
+    test "lowers a bound bare node into no steps" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("MATCH (a) WHERE id(a) = $aId CREATE (a) RETURN a")
+
+      assert steps == [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
+             ]
+    end
+
+    test "flushes the MATCH expansion before checking the CREATE endpoints" do
+      assert {:ok, %Plan{steps: steps}} =
+               lower_one_shot("""
+               MATCH (a)-[:R]->(b)
+               WHERE id(a) = $aId
+               CREATE (a)-[:S]->(b)
+               RETURN a
+               """)
+
+      assert steps == [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:expand, "a", :outgoing, "R", "b"},
+               {:create_edge, "a", "S", "b"},
+               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
+             ]
+    end
+
+    test "rejects an unbound endpoint naming the constraint" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("""
+               MATCH (a)
+               WHERE id(a) = $aId
+               CREATE (a)-[:R]->(b)
+               RETURN a
+               """)
+
+      assert message =~ "unbound"
+    end
+
+    test "rejects a bare node with an unbound variable" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("CREATE (n)")
+
+      assert message =~ "unbound"
+    end
+
+    test "rejects labels on a CREATE node" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("""
+               MATCH (a), (b)
+               WHERE id(a) = $aId AND id(b) = $bId
+               CREATE (a)-[:R]->(b:Foo)
+               RETURN a
+               """)
+
+      assert message =~ "labels"
+    end
+
+    test "rejects a property map on a CREATE node" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("""
+               MATCH (a), (b)
+               WHERE id(a) = $aId AND id(b) = $bId
+               CREATE (a)-[:R]->(b {x: 1})
+               RETURN a
+               """)
+
+      assert message =~ "property maps in CREATE patterns"
+    end
+
+    test "rejects a relationship variable" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("""
+               MATCH (a), (b)
+               WHERE id(a) = $aId AND id(b) = $bId
+               CREATE (a)-[r:R]->(b)
+               RETURN a
+               """)
+
+      assert message =~ "relationship variables"
+    end
+
+    test "rejects an undirected relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("""
+               MATCH (a), (b)
+               WHERE id(a) = $aId AND id(b) = $bId
+               CREATE (a)-[:R]-(b)
+               RETURN a
+               """)
+
+      assert message =~ "relationship direction"
+    end
+
+    test "rejects an untyped relationship" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("""
+               MATCH (a), (b)
+               WHERE id(a) = $aId AND id(b) = $bId
+               CREATE (a)-->(b)
+               RETURN a
+               """)
+
+      assert message =~ "typed relationship"
+    end
+
+    test "rejects INSERT naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               lower_one_shot("INSERT (a)-[:R]->(b)")
+
+      assert message =~ "INSERT"
+    end
+  end
+
+  describe "unsupported clause rejection" do
     test "rejects a multi-part query naming WITH" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
                lower_one_shot("MATCH (n) WITH n AS m RETURN m")
