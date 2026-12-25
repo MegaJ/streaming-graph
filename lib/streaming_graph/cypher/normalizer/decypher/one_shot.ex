@@ -467,13 +467,11 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     end)
   end
 
-  # Wraps one (variable, label) item into its has_label filter expression.
+  # Wraps one (variable, label) item into its HasLabel filter expression: a
+  # dedicated state-level struct, not a catalog-function call (sg-rds).
   @spec has_label_filter({String.t(), String.t()}) :: Expression.t()
   defp has_label_filter({variable, label}) do
-    %Expression.Function{
-      name: "has_label",
-      arguments: [%Expression.Variable{name: variable}, %Expression.Literal{value: label}]
-    }
+    %Expression.HasLabel{variable: variable, label: label}
   end
 
   # Maps each variable to the index of the step that binds it: its anchor, or
@@ -537,6 +535,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   @spec expression_variables(Expression.t()) :: MapSet.t(String.t())
   defp expression_variables(%Expression.Variable{name: name}), do: MapSet.new([name])
   defp expression_variables(%Expression.Property{base: base}), do: expression_variables(base)
+  defp expression_variables(%Expression.HasLabel{variable: variable}), do: MapSet.new([variable])
 
   defp expression_variables(%Expression.Function{arguments: arguments}) do
     Enum.reduce(arguments, MapSet.new(), fn argument, variables ->
