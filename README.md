@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logos/streaming-graph-logo-dark.png">
+    <img src="logos/streaming-graph-logo.png" width="560" alt="streaming graph">
+  </picture>
+</p>
+
 # StreamingGraph
 
 A clean-room reimagining of a streaming graph engine on the BEAM: data arrives
@@ -33,3 +40,7 @@ lefthook) is managed with `pnpm`; do not use `npm` or `npx`.
 
 MIT — see [`LICENSE`](LICENSE). Public design sources are listed in
 [`SOURCES.md`](SOURCES.md).
+
+The "streaming graph" name and logo are trademarks of Jenweil Yang. The logo is
+provided for referential use only under
+[`LicenseRef-StreamingGraph-Logo`](LICENSES/LicenseRef-StreamingGraph-Logo.txt).
