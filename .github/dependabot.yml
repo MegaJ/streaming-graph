@@ -11,3 +11,13 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      # dtolnay/rust-toolchain's version refs are Rust toolchain versions, not
+      # action releases. The action repo pre-generates branches for Rust
+      # versions that do not exist yet (through 1.120.0 as of Dec 2026), and
+      # Dependabot treats the newest branch as an available update, producing
+      # bumps that 404 in rustup (PR #137; upstream dtolnay/rust-toolchain
+      # #43, #113, #184; unmerged fix attempt #192). The pin must also move in
+      # lockstep with tools/cypher_ast_port/rust-toolchain.toml, which
+      # Dependabot cannot do. Bump it by hand together with that file.
+      - dependency-name: "dtolnay/rust-toolchain"

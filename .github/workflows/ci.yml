@@ -39,6 +39,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-beam-${{ steps.setup-beam.outputs.otp-version }}-${{ steps.setup-beam.outputs.elixir-version }}-mix-
 
+      # This ref is a Rust toolchain version, not a release of the action: the
+      # action branch hardcodes it and exports RUSTUP_TOOLCHAIN, overriding
+      # tools/cypher_ast_port/rust-toolchain.toml. Bump both together by hand.
+      # Dependabot updates for this action are ignored in .github/dependabot.yml
+      # because the action repo pre-generates branches for Rust versions that
+      # are not published yet (1.102.0-1.120.0 as of Dec 2026), and Dependabot
+      # bumps to them blindly, which 404s in rustup (PR #137; upstream
+      # dtolnay/rust-toolchain #43, #113, #184).
       - name: Set up Rust toolchain (M5a cypher_ast_port spike)
         uses: dtolnay/rust-toolchain@1.94.0
         with:
