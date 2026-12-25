@@ -4,6 +4,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
   import ExUnit.CaptureLog
 
+  alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.NodeId
@@ -596,6 +597,77 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
       assert StreamingGraph.run_query(~s|MATCH (n) WHERE n.type = "WRITE" RETURN n|) ==
                {:ok, [%{"n" => @file_id}]}
+    end
+
+    # The WITH-free form of Quine's slow-ingest example
+    # (https://quine.io/learn/troubleshooting/ingest/#slow-ingests): one pattern
+    # node is anchored from the payload's id, the other has no anchor, so it is
+    # bound by a scan over the live nodes and narrowed by a property filter.
+    @slow_ingest_query ~s"""
+    MATCH (order), (customer)
+    WHERE id(order) = idFrom($that.orderId)
+          AND customer.name = $that.forName
+    RETURN id(order)
+    """
+
+    test "the slow-ingest query anchors one node and scans the other" do
+      # The lowered plan pins the slow-ingest shape: an anchor computed from
+      # the payload, then a scan for the unanchored node, then its name filter.
+      assert {:ok, %Plan{steps: steps, columns: ["id(order)"]}} =
+               Cypher.parse_and_lower_one_shot_query(@slow_ingest_query, [])
+
+      assert [
+               {:anchor, "order",
+                {:node_id,
+                 %Expression.Function{
+                   name: "idFrom",
+                   arguments: [
+                     %Expression.Property{
+                       base: %Expression.Parameter{name: "that"},
+                       key: "orderId"
+                     }
+                   ]
+                 }}},
+               {:anchor, "customer", :scan},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{
+                    base: %Expression.Variable{name: "customer"},
+                    key: "name"
+                  },
+                  right: %Expression.Property{
+                    base: %Expression.Parameter{name: "that"},
+                    key: "forName"
+                  }
+                }},
+               {:project,
+                [
+                  {nil,
+                   %Expression.Function{
+                     name: "id",
+                     arguments: [%Expression.Variable{name: "order"}]
+                   }}
+                ], false}
+             ] = steps
+
+      # The order's id is computed from the payload, so the query answers even
+      # though only the customers are live nodes; the scan binds every live
+      # node id to customer and the name filter keeps the one the payload names.
+      order_id = NodeId.from_values(["order-42"])
+      NodeRouter.get_node_snapshot(order_id)
+      :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "name", "Jenny"}])
+      :ok = NodeRouter.apply_write_operations(@other_id, [{:set_property, "name", "Amanda"}])
+
+      logged =
+        capture_log(fn ->
+          assert {:ok, [%{"id(order)" => ^order_id}]} =
+                   StreamingGraph.run_query(@slow_ingest_query, %{
+                     "that" => %{"orderId" => "order-42", "forName" => "Jenny"}
+                   })
+        end)
+
+      assert logged =~ "scan"
     end
   end
 
