@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T12:42:53Z",
+  "description": "The dependabot-auto-merge workflow can never succeed: GITHUB_TOKEN is platform-blocked from approving PRs, and gh pr merge --auto needs branch protection with required checks which main lacks. Remove the approval step, make the auto-merge step idempotent, and add branch protection on main with required status check 'ci' (strict), no required reviews, enforce_admins false.",
+  "id": "sg-gp3",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Make Dependabot auto-merge actually work: drop approval step, add required CI check via branch protection",
+  "type": "task",
+  "updated_at": "2026-12-25T12:42:53Z"
+}
