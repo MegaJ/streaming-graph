@@ -9,7 +9,7 @@ defmodule StreamingGraph.SetupWorktreeScriptTest do
 
     fake_bin = Path.join(worktree_root, "bin")
     log_path = Path.join(worktree_root, "mise.log")
-    config_path = StreamingGraph.WorktreeSetup.mise_config_path(worktree_root)
+    config_path = Path.join(worktree_root, "mise.toml")
 
     File.mkdir_p!(fake_bin)
     File.write!(config_path, "[tools]\n")
@@ -40,7 +40,7 @@ defmodule StreamingGraph.SetupWorktreeScriptTest do
       Path.join(System.tmp_dir!(), "setup-worktree-#{System.unique_integer([:positive])}")
 
     File.mkdir_p!(worktree_root)
-    File.write!(StreamingGraph.WorktreeSetup.mise_config_path(worktree_root), "[tools]\n")
+    File.write!(Path.join(worktree_root, "mise.toml"), "[tools]\n")
 
     {output, 0} =
       System.cmd("bash", [@script],
