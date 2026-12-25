@@ -1,18 +1,49 @@
 defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   @moduledoc """
-  Lowers a decypher AST into a `StreamingGraph.OneShot.Plan` for tier-0
-  one-shot queries (docs/ARCHITECTURE.md sections 9 and 10.5).
+  Lowers a parsed decypher AST into a `StreamingGraph.OneShot.Plan` for
+  tier-0 one-shot queries: a single Cypher statement run once, turned into an
+  ordered list of plan steps that the executor walks once per run, starting
+  from one empty binding.
 
-  The AST is string-keyed (as decoded from the decypher port JSON), not Elixir
-  structs; path, node, and relationship lowering is shared with the
-  standing-query normalizer through `Normalizer.Decypher.Pattern`, and
+  The input AST is string-keyed, as decoded from the decypher port JSON; it
+  is not Elixir structs. Path, node, and relationship lowering is shared with
+  the standing-query normalizer through `Normalizer.Decypher.Pattern`, and
   expression lowering through `Normalizer.Decypher.Expression`.
 
-  In this slice (M6.6) the lowering supports single-part and multi-part
-  queries made of `MATCH`, `WHERE`, `SET`, `CREATE`, `WITH`, and
-  `RETURN [DISTINCT]` (section 10.5 rules 1 to 9). Every other clause is named
-  and rejected with `kind: :unsupported`; nothing a rule in section 10.5
-  cannot represent is dropped silently.
+  A query body is either one part or several parts joined by `WITH`. One part
+  is a run of clauses plus the projection that ends it: the final part is a
+  run of clauses followed by an optional `RETURN`, and each earlier part is a
+  run of clauses followed by its `WITH`, whose items become the bindings the
+  next part reads. This module lowers both shapes into one plan, appending
+  steps as it walks the clauses in query order:
+
+  - `MATCH` (not `OPTIONAL`) contributes anchor, expand, and filter steps
+    from its patterns and `WHERE` conjuncts.
+  - `SET` lowers to one `set_label` or `set_property` write step per item.
+  - `CREATE` lowers to `create_edge` steps between already-bound variables.
+  - `WITH` and `RETURN [DISTINCT]` each lower to one `project` step, and a
+    `WHERE` attached to `WITH` lowers to filters right after it.
+
+  Every other clause — `UNWIND`, `MERGE`, `DELETE`, `REMOVE`, `CALL`, `ORDER
+  BY`, `SKIP`, `LIMIT`, `RETURN *`, unions, and the rest — is named and
+  rejected with `kind: :unsupported`; nothing the plan cannot represent is
+  dropped silently.
+
+  Example, this two-part query:
+
+      MATCH (n) WITH n.x AS y MATCH (m) WHERE id(m) = $id RETURN m
+
+  lowers to the steps
+
+      [
+        {:anchor, "n", :scan},
+        {:project, [{"y", n.x}], false},
+        {:anchor, "m", {:node_id, $id}},
+        {:project, [{nil, m}], false}
+      ]
+
+  where `n.x` and `$id` stand for the lowered property and parameter
+  expressions.
   """
 
   @behaviour StreamingGraph.Cypher.Normalizer.OneShot
@@ -81,9 +112,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     end
   end
 
-  # Dispatches on the query body kind (rule 1 of section 10.5): a SinglePart
-  # is one part followed by its RETURN, if any; a MultiPart lowers each
-  # part's clauses and WITH, then the final part, into one plan. Unions and
+  # Dispatches on the query body kind: a SinglePart body is one part — a run
+  # of clauses plus an optional RETURN — and a MultiPart body is the parts
+  # joined by WITH plus the final part; both lower into one plan. Unions and
   # unrecognized bodies are named and rejected.
   @spec lower_query(term()) :: {:ok, Plan.t()} | {:error, Error.t()}
   defp lower_query(%{"SingleQuery" => %{"kind" => %{"SinglePart" => part}}}),
