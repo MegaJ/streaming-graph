@@ -1,6 +1,7 @@
 defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
   use ExUnit.Case, async: true
 
+  alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.OneShot.Plan
@@ -231,18 +232,18 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
              ] = steps
     end
 
-    test "lowers a bound bare node into no steps" do
-      expected_steps = [
-        {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
-        {:project, [{nil, %Expression.Variable{name: "a"}}], false}
-      ]
-
-      assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot(
+    # The analyzer is authoritative here: a CREATE node whose variable the
+    # MATCH already declared is invalid Cypher ("redeclared"), so the public
+    # boundary rejects it before the normalizer runs. Bound CREATE endpoints
+    # in relationships (no redeclaration) lower to their anchor plus the
+    # create_edge step.
+    test "rejects a CREATE node redeclaring its MATCH variable through the public boundary" do
+      assert {:error, %Error{kind: :semantic, message: message}} =
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (a) WHERE id(a) = $aId CREATE (a) RETURN a"
                )
 
-      assert steps == expected_steps
+      assert message =~ "redeclared"
     end
 
     test "flushes the MATCH expansion before checking the CREATE endpoints" do
