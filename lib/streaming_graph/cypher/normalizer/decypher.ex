@@ -270,9 +270,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher do
     end
   end
 
-  # Flattens nested AND nodes into a list of conjuncts; the shared reader in
-  # `Normalizer.Decypher.Ast` owns that shape.
-
   # Converts one supported WHERE comparison into a local predicate tuple.
   #
   # Input (AST fragment):
