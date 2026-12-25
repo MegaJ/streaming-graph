@@ -185,18 +185,9 @@ defmodule StreamingGraph.OneShot.Executor do
           [Plan.binding()]
   defp discovered_bindings(binding, neighbors, to_variable) do
     if Map.has_key?(binding, to_variable) do
-      checked_bindings(binding, neighbors, to_variable)
+      if MapSet.member?(neighbors, binding[to_variable]), do: [binding], else: []
     else
       for neighbor_id <- neighbors, do: Map.put(binding, to_variable, neighbor_id)
-    end
-  end
-
-  @spec checked_bindings(Plan.binding(), MapSet.t(NodeId.t()), String.t()) :: [Plan.binding()]
-  defp checked_bindings(binding, neighbors, to_variable) do
-    if MapSet.member?(neighbors, binding[to_variable]) do
-      [binding]
-    else
-      []
     end
   end
 
