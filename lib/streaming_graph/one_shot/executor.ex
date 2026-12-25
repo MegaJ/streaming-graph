@@ -22,12 +22,14 @@ defmodule StreamingGraph.OneShot.Executor do
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.NodeId
+  alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.NodeState
   alias StreamingGraph.OneShot.Expression, as: OneShotExpression
   alias StreamingGraph.OneShot.Plan
   alias StreamingGraph.StandingQuery.Evaluator
 
+  require Logger
   require StreamingGraph.NodeId
 
   @typedoc "One result row: output column name to Cypher value."
@@ -190,6 +192,23 @@ defmodule StreamingGraph.OneShot.Executor do
            map_while_ok(bindings, &expand_binding(&1, expansion, execution)) do
       {:ok, List.flatten(expanded_groups)}
     end
+  end
+
+  # A scan binds every live node id in turn (section 9.2): one output binding
+  # per live node per input binding, with one warning per executed scan because
+  # scans only cover reified nodes and do not scale.
+  defp execute_step({:anchor, variable, :scan}, bindings, _execution) do
+    Logger.warning(
+      "one-shot query scan: binding every live node id to variable " <>
+        inspect(variable) <> "; scans only see reified nodes and do not scale"
+    )
+
+    {:ok,
+     for(
+       binding <- bindings,
+       node_id <- NodeRegistry.list_node_ids(),
+       do: Map.put(binding, variable, node_id)
+     )}
   end
 
   # Write steps are M6.8 (sg-zhn.8); the M6.5 read-only lowering never emits

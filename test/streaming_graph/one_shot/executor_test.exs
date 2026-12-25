@@ -1,5 +1,6 @@
 defmodule StreamingGraph.OneShot.ExecutorTest do
   use ExUnit.Case, async: false
+  import ExUnit.CaptureLog
 
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
@@ -357,6 +358,89 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert Executor.run(unlabeled_plan, %{"nId" => labeled}) == {:ok, []}
+    end
+  end
+
+  describe "scanning (sections 9.2 and 9.3)" do
+    test "a scan binds every live node id" do
+      NodeRouter.get_node_snapshot(@file_id)
+      NodeRouter.get_node_snapshot(@other_id)
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", :scan},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert {:ok, rows} = Executor.run(plan, %{})
+
+      assert MapSet.new(rows) == MapSet.new([%{"n" => @file_id}, %{"n" => @other_id}])
+    end
+
+    test "a scan extends the bindings it receives instead of replacing them" do
+      NodeRouter.get_node_snapshot(@file_id)
+      NodeRouter.get_node_snapshot(@other_id)
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "a", {:node_id, parameter("aId")}},
+            {:anchor, "b", :scan},
+            {:project, [{nil, variable("a")}, {nil, variable("b")}], false}
+          ],
+          ["a", "b"]
+        )
+
+      assert {:ok, rows} = Executor.run(plan, %{"aId" => @file_id})
+
+      assert MapSet.new(rows) ==
+               MapSet.new([
+                 %{"a" => @file_id, "b" => @file_id},
+                 %{"a" => @file_id, "b" => @other_id}
+               ])
+    end
+
+    test "an executed scan logs one warning" do
+      NodeRouter.get_node_snapshot(@file_id)
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", :scan},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      logged =
+        capture_log(fn ->
+          assert {:ok, [%{"n" => @file_id}]} = Executor.run(plan, %{})
+        end)
+
+      assert logged =~ "scan"
+    end
+
+    test "a scan whose earlier steps left no bindings does not run or warn" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "a", {:node_id, parameter("aId")}},
+            {:filter, binary(:eq, literal(1), literal("a"))},
+            {:anchor, "b", :scan},
+            {:project, [{nil, variable("b")}], false}
+          ],
+          ["b"]
+        )
+
+      logged =
+        capture_log(fn ->
+          assert Executor.run(plan, %{"aId" => @file_id}) == {:ok, []}
+        end)
+
+      assert logged == ""
     end
   end
 
