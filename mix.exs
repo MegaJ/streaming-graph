@@ -31,6 +31,7 @@ defmodule StreamingGraph.MixProject do
       ],
       docs: [
         main: "readme",
+        logo: "logos/streaming-graph-logo.png",
         extras: ["README.md"]
       ]
     ]
