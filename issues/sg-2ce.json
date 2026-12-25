@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-25T06:00:23Z",
   "created": "2026-12-25T05:59:46Z",
   "description": "Decision from the rule-5 discussion (PR #116 review): bless the text-order sweep as the definition (it is what M6.5 implements); the worked example in section 10.5 describes a sequence rule 5 cannot produce (binds process via the delete_event edge instead of the read_event edge). Rewrite rule 5's wording (pass over not-yet-lowered edges in pattern-text order; edges that cannot run yet wait; note the ready-queue worklist optimization, gh issue #128, post-M6), replace the worked example's expansion narrative with the actual trace, and use binding-discovery language.",
   "id": "sg-2ce",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Fix rule 5: clarify expand-order sweep and align the worked example",
   "type": "task",
-  "updated_at": "2026-12-25T05:59:54Z"
+  "updated_at": "2026-12-25T06:00:23Z"
 }
