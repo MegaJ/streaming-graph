@@ -39,20 +39,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-beam-${{ steps.setup-beam.outputs.otp-version }}-${{ steps.setup-beam.outputs.elixir-version }}-mix-
 
-      # Unlike dtolnay/rust-toolchain, this action does not export RUSTUP_TOOLCHAIN
-      # and installs exactly what tools/cypher_ast_port/rust-toolchain.toml declares
-      # (1.94.0, minimal profile, rustfmt). The toolchain file is the single source
-      # of truth; Dependabot only bumps the action's release tags (@v2), which are
-      # real releases, so a bump can never point at an unpublished Rust version
-      # (the failure mode behind closed PR #137).
       - name: Set up Rust toolchain (M5a cypher_ast_port spike)
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
-          # The toolchain file lives in the port directory, not the repo root;
-          # the action only looks for it in the working directory.
           rust-src-dir: tools/cypher_ast_port
-          # The built-in Swatinem/rust-cache overlaps the explicit actions/cache
-          # steps below, so it is disabled to keep current caching behavior.
           cache: false
 
       - name: Cache cargo build artifacts
@@ -67,8 +57,6 @@ jobs:
       - name: Install dependencies
         run: mix deps.get
 
-      # Run from the port directory so rustup resolves the toolchain from
-      # rust-toolchain.toml (no RUSTUP_TOOLCHAIN is exported anymore).
       - name: Build cypher_ast_port
         working-directory: tools/cypher_ast_port
         run: cargo build
