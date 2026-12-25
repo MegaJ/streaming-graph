@@ -101,6 +101,12 @@ defmodule StreamingGraph.OneShot.Expression do
     end
   end
 
+  def evaluate(%Expression.HasLabel{variable: variable, label: label}, context) do
+    with {:ok, node_id} <- variable_node_id(variable, context) do
+      has_label(node_id, label, context)
+    end
+  end
+
   def evaluate(%Expression.Function{name: name, arguments: arguments}, context) do
     with {:ok, argument_values} <- evaluate_all(arguments, context) do
       Functions.call(name, argument_values)
@@ -135,14 +141,28 @@ defmodule StreamingGraph.OneShot.Expression do
   # Resolves the value a property lookup reads from: a variable means the
   # bound node's properties, everything else evaluates first.
   @spec property_base_value(Expression.t(), Context.t()) :: evaluation_result()
-  defp property_base_value(%Expression.Variable{name: name}, %Context{} = context) do
-    case Map.fetch(context.bindings, name) do
+  defp property_base_value(%Expression.Variable{name: name}, %Context{} = context),
+    do: variable_node_id(name, context)
+
+  defp property_base_value(base, context), do: evaluate(base, context)
+
+  # Resolves one variable's node id from the row bindings; an unbound variable
+  # is an error naming it.
+  @spec variable_node_id(String.t(), Context.t()) :: evaluation_result()
+  defp variable_node_id(name, %Context{bindings: bindings}) do
+    case Map.fetch(bindings, name) do
       {:ok, node_id} -> {:ok, node_id}
       :error -> {:error, {:unbound_variable, name}}
     end
   end
 
-  defp property_base_value(base, context), do: evaluate(base, context)
+  # Checks one label on the bound node's snapshot. A missing snapshot reads
+  # null, consistent with property access on a node that has no state yet.
+  @spec has_label(StreamingGraph.NodeId.t(), String.t(), Context.t()) :: evaluation_result()
+  defp has_label(node_id, label, %Context{get_node_snapshot: get_node_snapshot}) do
+    node_state = get_node_snapshot.(node_id)
+    {:ok, node_state && MapSet.member?(node_state.labels, label)}
+  end
 
   # Reads one property off an already-resolved base value: node ids read the
   # node snapshot, maps read by string key, null reads as null, and any other
