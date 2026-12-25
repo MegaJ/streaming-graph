@@ -1,5 +1,6 @@
 defmodule StreamingGraph.OneShot.ExecutorTest do
   use ExUnit.Case, async: false
+  use ExUnitProperties
 
   import ExUnit.CaptureLog
 
@@ -14,6 +15,21 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
   @file_id NodeId.from_values(["executor-test", "file"])
   @other_id NodeId.from_values(["executor-test", "other"])
+
+  @runs 25
+
+  # The edges the exfiltration fixture plants, in build order; every one of
+  # them is required by the enrichment-style query's pattern.
+  @exfiltration_edge_names [
+    :writer_to_write_event,
+    :write_event_to_file,
+    :read_event_to_file,
+    :process_to_read_event,
+    :delete_event_to_file,
+    :process_to_delete_event,
+    :process_to_send_event,
+    :send_event_to_destination
+  ]
 
   setup do
     Testing.clear_live_nodes()
@@ -519,7 +535,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     """
 
     test "a process without the EVENT half-edge to delete_event produces no match" do
-      build_exfiltration_graph(include_delete_edge?: false)
+      build_exfiltration_graph(omit_edge: :process_to_delete_event)
 
       assert StreamingGraph.run_query(@enrichment_style_query, %{
                "that" => %{"fileId" => @file_id}
@@ -528,12 +544,33 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
 
     test "the full chain matches exactly once" do
-      build_exfiltration_graph(include_delete_edge?: true)
+      build_exfiltration_graph(omit_edge: nil)
 
       assert StreamingGraph.run_query(@enrichment_style_query, %{
                "that" => %{"fileId" => @file_id}
              }) ==
                {:ok, [%{"id(file)" => @file_id}]}
+    end
+
+    # The MATCH pattern requires every fixture edge, and all of its variables
+    # join into one component through shared variables, so removing any single
+    # edge leaves no binding that can satisfy the pattern.
+    property "omitting any one fixture edge leaves no match" do
+      check all(
+              omitted_edge <- StreamData.member_of(@exfiltration_edge_names),
+              max_runs: @runs
+            ) do
+        # Edges cannot be removed once created, so each generated case starts
+        # from an empty graph; an edge kept by an earlier case would otherwise
+        # survive into this one and complete the pattern.
+        Testing.clear_live_nodes()
+        build_exfiltration_graph(omit_edge: omitted_edge)
+
+        assert StreamingGraph.run_query(@enrichment_style_query, %{
+                 "that" => %{"fileId" => @file_id}
+               }) ==
+                 {:ok, []}
+      end
     end
   end
 
@@ -563,10 +600,10 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   end
 
   # Builds the exfiltration fixture around @file_id: a planted
-  # write/read/delete/send chain. `include_delete_edge?` controls whether the
-  # process holds the EVENT half-edge to delete_event; without that half-edge
-  # no binding can complete the whole pattern, so the query matches nothing.
-  defp build_exfiltration_graph(include_delete_edge?: include_delete_edge?) do
+  # write/read/delete/send chain. `omit_edge` names the one edge to leave out
+  # (or nil to build the full chain); no binding can complete the pattern with
+  # any of these edges missing.
+  defp build_exfiltration_graph(omit_edge: omit_edge) do
     writer = NodeId.from_values(["executor-test", "writer"])
     write_event = NodeId.from_values(["executor-test", "write-event"])
     read_event = NodeId.from_values(["executor-test", "read-event"])
@@ -599,17 +636,23 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         {:set_property, "time", 40}
       ])
 
-    create_event_edge(writer, write_event)
-    create_event_edge(write_event, @file_id)
-    create_event_edge(read_event, @file_id)
-    create_event_edge(process, read_event)
-    create_event_edge(delete_event, @file_id)
-    create_event_edge(process, send_event)
-    create_event_edge(send_event, destination)
+    edge_pairs = [
+      {writer, write_event},
+      {write_event, @file_id},
+      {read_event, @file_id},
+      {process, read_event},
+      {delete_event, @file_id},
+      {process, delete_event},
+      {process, send_event},
+      {send_event, destination}
+    ]
 
-    if include_delete_edge? do
-      create_event_edge(process, delete_event)
-    end
+    @exfiltration_edge_names
+    |> Enum.zip(edge_pairs)
+    |> Enum.each(fn
+      {^omit_edge, _pair} -> :omitted
+      {_name, {source_id, target_id}} -> create_event_edge(source_id, target_id)
+    end)
 
     Testing.wait_for_quiescence()
     :ok
