@@ -16,7 +16,23 @@ defmodule StreamingGraph.MixProject do
       test_coverage: [tool: ExCoveralls],
       deps: deps(),
       aliases: aliases(),
-      usage_rules: usage_rules()
+      usage_rules: usage_rules(),
+
+      # Documentation pipeline (preview locally via `mix docs`; publishing to
+      # hex.pm is intentionally deferred — see docs/process.md).
+      description:
+        "A clean-room reimagining of a streaming graph engine on the BEAM: " <>
+          "data arrives as a stream, nodes are processes, and standing queries " <>
+          "fire as soon as a pattern completes.",
+      source_url: "https://github.com/MegaJ/streaming-graph",
+      package: [
+        licenses: ["MIT"],
+        links: %{"GitHub" => "https://github.com/MegaJ/streaming-graph"}
+      ],
+      docs: [
+        main: "readme",
+        extras: ["README.md"]
+      ]
     ]
   end
 
@@ -99,7 +115,10 @@ defmodule StreamingGraph.MixProject do
       {:telemetry, "~> 1.0"},
       {:jason, "~> 1.4"},
       {:stream_data, "~> 1.0", only: :test},
-      {:excoveralls, "~> 0.18", only: :test}
+      {:excoveralls, "~> 0.18", only: :test},
+      # Documentation generation (`mix docs`, `mix hex.build`). Dev-only and
+      # never a runtime dependency of the engine.
+      {:ex_doc, "~> 0.40", only: :dev, runtime: false}
     ]
   end
 
