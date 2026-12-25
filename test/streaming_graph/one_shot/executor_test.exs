@@ -505,6 +505,115 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
+  describe "the enrichment-style pattern end to end (section 10.2)" do
+    @enrichment_style_query ~s"""
+    MATCH (writer)-[:EVENT]->(write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event)<-[:EVENT]-(process),
+          (file)<-[:EVENT]-(delete_event)<-[:EVENT]-(process)-[:EVENT]->(send_event)-[:EVENT]->(destination)
+    WHERE id(file) = $that.fileId
+      AND write_event.type = "WRITE" AND read_event.type = "READ"
+      AND delete_event.type = "DELETE" AND send_event.type = "SEND"
+      AND write_event.time < read_event.time
+      AND read_event.time < delete_event.time
+      AND read_event.time < send_event.time
+    RETURN id(file)
+    """
+
+    test "a process without the EVENT half-edge to delete_event produces no match" do
+      build_exfiltration_graph(include_delete_edge?: false)
+
+      assert StreamingGraph.run_query(@enrichment_style_query, %{
+               "that" => %{"fileId" => @file_id}
+             }) ==
+               {:ok, []}
+    end
+
+    test "the full chain matches exactly once" do
+      build_exfiltration_graph(include_delete_edge?: true)
+
+      assert StreamingGraph.run_query(@enrichment_style_query, %{
+               "that" => %{"fileId" => @file_id}
+             }) ==
+               {:ok, [%{"id(file)" => @file_id}]}
+    end
+  end
+
+  describe "acceptance against a hand-written graph (section 15, M6.7)" do
+    test "a scan query warns and returns every live node" do
+      NodeRouter.get_node_snapshot(@file_id)
+      NodeRouter.get_node_snapshot(@other_id)
+
+      logged =
+        capture_log(fn ->
+          assert {:ok, rows} = StreamingGraph.run_query(~s|MATCH (n) RETURN DISTINCT id(n) AS id|)
+
+          assert MapSet.new(rows) ==
+                   MapSet.new([%{"id" => @file_id}, %{"id" => @other_id}])
+        end)
+
+      assert logged =~ "scan"
+    end
+
+    test "a property filter returns the expected rows" do
+      :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "type", "WRITE"}])
+      :ok = NodeRouter.apply_write_operations(@other_id, [{:set_property, "type", "READ"}])
+
+      assert StreamingGraph.run_query(~s|MATCH (n) WHERE n.type = "WRITE" RETURN n|) ==
+               {:ok, [%{"n" => @file_id}]}
+    end
+  end
+
+  # Builds the exfiltration fixture of section 10.2 around @file_id: a planted
+  # write/read/delete/send chain. `include_delete_edge?` controls whether the
+  # process holds the EVENT half-edge to delete_event — the E6 check.
+  defp build_exfiltration_graph(include_delete_edge?: include_delete_edge?) do
+    writer = NodeId.from_values(["executor-test", "writer"])
+    write_event = NodeId.from_values(["executor-test", "write-event"])
+    read_event = NodeId.from_values(["executor-test", "read-event"])
+    process = NodeId.from_values(["executor-test", "process"])
+    delete_event = NodeId.from_values(["executor-test", "delete-event"])
+    send_event = NodeId.from_values(["executor-test", "send-event"])
+    destination = NodeId.from_values(["executor-test", "destination"])
+
+    :ok =
+      NodeRouter.apply_write_operations(write_event, [
+        {:set_property, "type", "WRITE"},
+        {:set_property, "time", 10}
+      ])
+
+    :ok =
+      NodeRouter.apply_write_operations(read_event, [
+        {:set_property, "type", "READ"},
+        {:set_property, "time", 20}
+      ])
+
+    :ok =
+      NodeRouter.apply_write_operations(delete_event, [
+        {:set_property, "type", "DELETE"},
+        {:set_property, "time", 30}
+      ])
+
+    :ok =
+      NodeRouter.apply_write_operations(send_event, [
+        {:set_property, "type", "SEND"},
+        {:set_property, "time", 40}
+      ])
+
+    create_event_edge(writer, write_event)
+    create_event_edge(write_event, @file_id)
+    create_event_edge(read_event, @file_id)
+    create_event_edge(process, read_event)
+    create_event_edge(delete_event, @file_id)
+    create_event_edge(process, send_event)
+    create_event_edge(send_event, destination)
+
+    if include_delete_edge? do
+      create_event_edge(process, delete_event)
+    end
+
+    Testing.wait_for_quiescence()
+    :ok
+  end
+
   # Runs the plan in a spawned process traced for NodeRouter.get_node_snapshot
   # calls, so the test can count the fetches the executor made.
   defp run_traced(plan, parameters) do
