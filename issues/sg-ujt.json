@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-25T13:24:20Z",
   "created": "2026-12-25T13:20:25Z",
   "description": "Replace dtolnay/rust-toolchain@1.94.0 in .github/workflows/ci.yml with actions-rust-lang/setup-rust-toolchain@v1 so the toolchain comes from tools/cypher_ast_port/rust-toolchain.toml instead of dtolnay's pre-generated version branches, which Dependabot can bump to unpublished Rust versions (closed PR #137: @1.120.0; stable is 1.101.0).",
   "id": "sg-ujt",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Swap Rust CI setup to actions-rust-lang/setup-rust-toolchain (reads rust-toolchain.toml)",
   "type": "task",
-  "updated_at": "2026-12-25T13:20:29Z"
+  "updated_at": "2026-12-25T13:24:20Z"
 }
