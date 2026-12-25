@@ -23,9 +23,11 @@ defmodule StreamingGraph.Testing.DecypherFragments do
   end
 
   # Wraps a hand-built AST fragment into a parsed value, the way the port
-  # adapter would produce it.
+  # adapter would produce it. Hand-built ASTs have no query text behind them,
+  # so `text` carries a dummy marker instead of the empty string to make that
+  # explicit; nothing in the lowering reads it.
   def normalize_hand_built(ast) do
-    OneShot.normalize_one_shot_query(%Parsed{text: "", ast: ast, parser: DecypherPort})
+    OneShot.normalize_one_shot_query(%Parsed{text: "dummy", ast: ast, parser: DecypherPort})
   end
 
   # Builds a SinglePart body fragment from clauses and a body value.
