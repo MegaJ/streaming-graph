@@ -43,16 +43,6 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           rust-src-dir: tools/cypher_ast_port
-          cache: false
-
-      - name: Cache cargo build artifacts
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            tools/cypher_ast_port/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('tools/cypher_ast_port/Cargo.lock', 'tools/cypher_ast_port/rust-toolchain.toml') }}
 
       - name: Install dependencies
         run: mix deps.get
