@@ -8,7 +8,9 @@ defmodule StreamingGraph.Cypher do
 
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Normalizer.Decypher, as: DecypherNormalizer
+  alias StreamingGraph.Cypher.Normalizer.Decypher.OneShot, as: DecypherOneShotNormalizer
   alias StreamingGraph.Cypher.Parser.DecypherPort
+  alias StreamingGraph.OneShot.Plan
   alias StreamingGraph.StandingQuery
 
   @default_parser DecypherPort
@@ -61,6 +63,21 @@ defmodule StreamingGraph.Cypher do
   end
 
   @doc """
+  Parses, validates, and lowers a supported one-shot query into engine IR.
+  """
+  @spec parse_and_lower_one_shot_query(String.t(), options()) ::
+          {:ok, Plan.t()} | {:error, Error.t()}
+  def parse_and_lower_one_shot_query(query_text, options \\ [])
+      when is_binary(query_text) and is_list(options) do
+    parser = parser(options)
+
+    with {:ok, parsed} <- parser.parse(query_text, options),
+         :ok <- parser.analyze(query_text, catalog(options), options) do
+      one_shot_normalizer(options).normalize_one_shot_query(parsed, options)
+    end
+  end
+
+  @doc """
   Returns the default strict tier-0 semantic catalog.
   """
   @spec default_catalog() :: map()
@@ -79,6 +96,9 @@ defmodule StreamingGraph.Cypher do
   defp parser(options), do: Keyword.get(options, :parser, @default_parser)
 
   defp normalizer(options), do: Keyword.get(options, :normalizer, DecypherNormalizer)
+
+  defp one_shot_normalizer(options),
+    do: Keyword.get(options, :one_shot_normalizer, DecypherOneShotNormalizer)
 
   defp catalog(options), do: Keyword.get(options, :catalog, default_catalog())
 end
