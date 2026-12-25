@@ -4,14 +4,15 @@
   "blocks": [
     "sg-it0"
   ],
+  "closed_at": "2026-12-25T11:53:03Z",
   "created": "2026-12-15T11:35:10Z",
   "description": "Add Dependabot config for mix, github-actions, and npm deps. Add workflow to auto-merge Dependabot PRs when CI passes. Address vulnerable transitive deps (hpax/mint) if possible.",
   "id": "sg-mfc",
   "labels": [],
   "parent": "sg-7fg",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Set up Dependabot and auto-merge for dependency updates",
   "type": "task",
-  "updated_at": "2026-12-25T10:08:24Z"
+  "updated_at": "2026-12-25T11:53:03Z"
 }
