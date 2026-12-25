@@ -5,14 +5,15 @@
     "sg-yl2"
   ],
   "blocks": [],
+  "closed_at": "2026-12-25T13:00:09Z",
   "created": "2026-12-25T07:54:41Z",
   "description": "Address vulnerable transitive deps (mint 1.11.0 CVEs per osv.dev; also hpax), then re-enable the ex_check :hex_audit tool in .check.exs so advisories gate mix ci. Also enable Dependabot security updates (gh api -X POST repos/MegaJ/streaming-graph/automated-security-fixes -f enabled=true) so CVE-driven upgrade PRs start immediately and auto-merge via the sg-mfc workflow. Unblocked by sg-yl2 and sg-mfc.",
   "id": "sg-it0",
   "labels": [],
   "parent": "sg-7fg",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Address mint security advisories, then enable ex_check hex_audit gate",
   "type": "task",
-  "updated_at": "2026-12-25T12:56:57Z"
+  "updated_at": "2026-12-25T13:00:09Z"
 }
