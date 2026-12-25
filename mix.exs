@@ -124,9 +124,10 @@ defmodule StreamingGraph.MixProject do
       {:jason, "~> 1.4"},
       {:stream_data, "~> 1.0", only: :test},
       {:excoveralls, "~> 0.18", only: :test},
-      # Documentation generation (`mix docs`, `mix hex.build`). Dev-only and
-      # never a runtime dependency of the engine.
-      {:ex_doc, "~> 0.40", only: :dev, runtime: false}
+      # Documentation generation (`mix docs`, `mix hex.build`). Never a runtime
+      # dependency of the engine; available in :test so the ex_check batch of
+      # `mix ci` (which runs in the test env) can build the docs as a gate.
+      {:ex_doc, "~> 0.40", only: [:dev, :test], runtime: false}
     ]
   end
 
