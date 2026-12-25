@@ -451,9 +451,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
     end
 
     test "lowers the network-event ingest query to its documented plan" do
-      assert {:ok, %Plan{steps: steps, columns: []}} =
-               DecypherFragments.lower_one_shot(@tier0_ingest_network_event)
-
       source_address =
         add(
           add(that_property("src_ip"), %Expression.Literal{value: ":"}),
@@ -465,6 +462,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
           add(that_property("dst_ip"), %Expression.Literal{value: ":"}),
           that_property("dst_port")
         )
+
+      {:ok, %Plan{steps: steps, columns: []}} =
+        DecypherFragments.lower_one_shot(@tier0_ingest_network_event)
 
       assert steps == [
                {:anchor, "source", {:node_id, id_from("endpoint", source_address)}},
@@ -485,9 +485,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
     end
 
     test "lowers the enrichment query to its documented plan" do
-      assert {:ok, %Plan{steps: steps, columns: columns}} =
-               DecypherFragments.lower_one_shot(@tier0_enrichment_query)
-
       property_expression = fn variable, key ->
         %Expression.Property{base: %Expression.Variable{name: variable}, key: key}
       end
@@ -527,6 +524,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
             ]
           }
         )
+
+      {:ok, %Plan{steps: steps, columns: columns}} =
+        DecypherFragments.lower_one_shot(@tier0_enrichment_query)
 
       assert steps == [
                {:anchor, "file",
