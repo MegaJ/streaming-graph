@@ -1,15 +1,14 @@
 {
-  "assignee": "MegaJ",
+  "assignee": "",
   "blocked_by": [],
   "blocks": [],
-  "closed_at": "2026-12-19T02:03:48Z",
   "created": "2026-12-19T01:58:58Z",
   "description": "When a new git worktree is created, mise does not trust the worktree's mise.toml, so mix/elixir commands fail until `mise trust` is run manually.\n\nAdd a small setup script that runs `mise trust` for the worktree root and wire it to a lefthook post-checkout hook so it runs automatically after worktree creation/checkouts. Include a script test.",
   "id": "sg-zlg",
   "labels": [],
   "priority": 2,
-  "status": "closed",
+  "status": "open",
   "title": "Trust mise config in new worktrees",
   "type": "task",
-  "updated_at": "2026-12-19T02:03:48Z"
+  "updated_at": "2026-12-25T10:12:42Z"
 }
