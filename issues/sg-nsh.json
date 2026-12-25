@@ -3,12 +3,12 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-25T07:51:10Z",
-  "description": "We will publish streaming_graph as a Hex package. Adopt git_ops as a dev dependency before that release: generated CHANGELOG.md, managed @version, tags, release-PR pipeline, tag-triggered Hex publish. Mirror GH issue to follow.",
+  "description": "We will publish streaming_graph as a Hex package. Adopt git_ops as a dev dependency before that release: generated CHANGELOG.md, managed @version, tags, release-PR pipeline, tag-triggered Hex publish.\n\nGitHub issue: https://github.com/MegaJ/streaming-graph/issues/133",
   "id": "sg-nsh",
   "labels": [],
   "priority": 2,
   "status": "open",
   "title": "Adopt git_ops for changelog, versioning, and tags ahead of Hex publishing",
   "type": "task",
-  "updated_at": "2026-12-25T07:51:10Z"
+  "updated_at": "2026-12-25T07:51:24Z"
 }
