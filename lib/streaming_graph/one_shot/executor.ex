@@ -109,9 +109,9 @@ defmodule StreamingGraph.OneShot.Executor do
 
   defp execute_steps(_steps, [], _execution), do: {:ok, []}
 
-  defp execute_steps([{:project, items, _distinct?} | rest], bindings, execution) do
+  defp execute_steps([{:project, items, distinct?} | rest], bindings, execution) do
     with {:ok, columns} <- project_columns(items, execution, rest == []),
-         {:ok, rows} <- project_rows(bindings, {items, columns}, execution) do
+         {:ok, rows} <- project_rows(bindings, {items, columns, distinct?}, execution) do
       execute_steps(rest, rows, execution)
     end
   end
@@ -335,11 +335,19 @@ defmodule StreamingGraph.OneShot.Executor do
     do:
       {:error, Error.new(:unsupported, "a project item without an alias must be a bare variable")}
 
-  @spec project_rows([Plan.binding()], {[Plan.step()], [String.t()]}, t()) ::
+  @spec project_rows([Plan.binding()], {[Plan.step()], [String.t()], boolean()}, t()) ::
           {:ok, [row()]} | {:error, Error.t()}
-  defp project_rows(bindings, {items, columns}, execution) do
-    map_while_ok(bindings, &project_row(&1, {items, columns}, execution))
+  defp project_rows(bindings, {items, columns, distinct?}, execution) do
+    with {:ok, rows} <- map_while_ok(bindings, &project_row(&1, {items, columns}, execution)) do
+      {:ok, distinct_rows(rows, distinct?)}
+    end
   end
+
+  # `distinct?` removes duplicate rows (section 9.3); row order is unspecified,
+  # so the first occurrence kept by Enum.uniq is arbitrary.
+  @spec distinct_rows([row()], boolean()) :: [row()]
+  defp distinct_rows(rows, false), do: rows
+  defp distinct_rows(rows, true), do: Enum.uniq(rows)
 
   @spec project_row(Plan.binding(), {[Plan.step()], [String.t()]}, t()) ::
           {:ok, row()} | {:error, Error.t()}

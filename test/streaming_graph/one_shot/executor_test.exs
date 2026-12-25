@@ -470,6 +470,40 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
+  describe "distinct projection (section 9.3)" do
+    test "DISTINCT removes duplicate rows" do
+      event_a = NodeId.from_values(["executor-test", "distinct-a"])
+      event_b = NodeId.from_values(["executor-test", "distinct-b"])
+      :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "kind", "doc"}])
+      create_event_edge(event_a, @file_id)
+      create_event_edge(event_b, @file_id)
+      Testing.wait_for_quiescence()
+
+      expand = [
+        {:anchor, "file", {:node_id, parameter("fileId")}},
+        {:expand, "file", :incoming, "EVENT", "event"}
+      ]
+
+      distinct_plan =
+        plan_with_columns(
+          expand ++ [{:project, [{nil, property_on("file", "kind")}], true}],
+          ["file.kind"]
+        )
+
+      assert Executor.run(distinct_plan, %{"fileId" => @file_id}) ==
+               {:ok, [%{"file.kind" => "doc"}]}
+
+      plain_plan =
+        plan_with_columns(
+          expand ++ [{:project, [{nil, property_on("file", "kind")}], false}],
+          ["file.kind"]
+        )
+
+      assert Executor.run(plain_plan, %{"fileId" => @file_id}) ==
+               {:ok, [%{"file.kind" => "doc"}, %{"file.kind" => "doc"}]}
+    end
+  end
+
   # Runs the plan in a spawned process traced for NodeRouter.get_node_snapshot
   # calls, so the test can count the fetches the executor made.
   defp run_traced(plan, parameters) do
