@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T12:44:17Z",
+  "description": "Dependabot PR #137 bumped dtolnay/rust-toolchain @1.94.0 -\u003e @1.120.0; CI 404s because Rust 1.120.0 is not published (stable is 1.101.0, 2026-12-24). The action repo pre-generates version branches for unreleased toolchains (upstream #43/#113/#184, fix attempt #192 unmerged). Fix: keep the workflow pin in lockstep with tools/cypher_ast_port/rust-toolchain.toml (1.94.0), ignore dtolnay/rust-toolchain in dependabot.yml, close #137.",
+  "id": "sg-d82",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Diagnose and fix rust-toolchain 1.120.0 download failure in CI",
+  "type": "task",
+  "updated_at": "2026-12-25T12:44:17Z"
+}
