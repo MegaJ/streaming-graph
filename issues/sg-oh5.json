@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T03:52:56Z",
+  "description": "Render the approved logo SVG to transparent PNGs (default, dark-mode, all-blue variants) into logos/, add REUSE-style license sidecars and a custom referential-use-only license, and embed the logo in README.md with a dark-mode theme swap.",
+  "id": "sg-oh5",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Add streaming graph logo and embed in README",
+  "type": "task",
+  "updated_at": "2026-12-25T03:52:56Z"
+}
