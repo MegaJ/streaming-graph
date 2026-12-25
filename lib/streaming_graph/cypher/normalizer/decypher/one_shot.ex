@@ -33,23 +33,27 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
 
       MATCH (file)
       WHERE id(file) = $that.fileId
+      SET file.seen = true
       WITH file
-      MATCH (writer)-[:EVENT]->(file)
-      RETURN writer
+      MATCH (file)-[:EVENT]->(event)
+      RETURN event
 
   lowers to the steps
 
       [
         {:anchor, "file", {:node_id, $that.fileId}},
+        {:set_property, "file", "seen", true},
         {:project, [{nil, file}], false},
-        {:expand, "file", :incoming, "EVENT", "writer"},
-        {:project, [{nil, writer}], false}
+        {:expand, "file", :outgoing, "EVENT", "event"},
+        {:project, [{nil, event}], false}
       ]
 
-  where `$that.fileId` stands for the lowered parameter expression. The parts
-  chain through the `WITH`: the second part's expand starts from the `file`
-  binding the first part produced, so the first part cannot be optimized
-  away.
+  where `$that.fileId` stands for the lowered parameter expression and `true`
+  for the lowered literal. The parts chain through the `WITH`: the second
+  part's expand starts from the `file` binding the first part produced, so
+  the first part cannot be optimized away. The `WITH` itself is not removable
+  either: the composition we support is Cypher 5's, where a read clause that
+  follows a write clause takes the separating `WITH`.
   """
 
   @behaviour StreamingGraph.Cypher.Normalizer.OneShot
@@ -252,10 +256,14 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # Lowers a WITH clause's WHERE (rule 1): the conjuncts become filter steps
   # right after the WITH's project step. In
   #
-  #     MATCH (n) WITH n WHERE n.x = 1 RETURN n
+  #     MATCH (file)-[:EVENT]->(event)
+  #     WITH event WHERE event.time < $before
+  #     MATCH (event)-[:WHO]->(process)
+  #     RETURN process
   #
-  # the WHERE narrows what the WITH projected, so `n.x = 1` becomes a filter
-  # between the two project steps.
+  # the WITH projects only `event`, so the filter drops the bindings whose
+  # event time is not before `$before` before the second part's expand runs
+  # from them: it sits between the WITH's project step and that expand.
   @spec with_where_filters(term()) :: {:ok, [Plan.step()]} | {:error, Error.t()}
   defp with_where_filters(%{"where_clause" => nil}), do: {:ok, []}
 
