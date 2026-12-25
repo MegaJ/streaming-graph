@@ -29,7 +29,7 @@ jobs:
           version-type: strict
 
       - name: Cache deps and _build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             deps
@@ -45,7 +45,7 @@ jobs:
           components: rustfmt
 
       - name: Cache cargo build artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
