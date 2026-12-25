@@ -4,6 +4,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.NodeId
+  alias StreamingGraph.NodeRouter
   alias StreamingGraph.OneShot.Executor
   alias StreamingGraph.OneShot.Plan
   alias StreamingGraph.Testing
@@ -158,6 +159,115 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
+  describe "expanding (section 9.3)" do
+    test "an expand discovers one binding per matching half-edge" do
+      event_a = NodeId.from_values(["executor-test", "event-a"])
+      event_b = NodeId.from_values(["executor-test", "event-b"])
+
+      create_event_edge(event_a, @file_id)
+      create_event_edge(event_b, @file_id)
+      Testing.wait_for_quiescence()
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:expand, "file", :incoming, "EVENT", "event"},
+            {:project, [{nil, variable("event")}], false}
+          ],
+          ["event"]
+        )
+
+      assert {:ok, rows} = Executor.run(plan, %{"fileId" => @file_id})
+
+      assert MapSet.new(rows) == MapSet.new([%{"event" => event_a}, %{"event" => event_b}])
+    end
+
+    test "an expand follows outgoing half-edges from the from-variable's point of view" do
+      create_event_edge(@file_id, @other_id)
+      Testing.wait_for_quiescence()
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:expand, "file", :outgoing, "EVENT", "other"},
+            {:project, [{nil, variable("other")}], false}
+          ],
+          ["other"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, [%{"other" => @other_id}]}
+    end
+
+    test "an expand with both endpoints bound keeps the binding when the half-edge exists" do
+      event = NodeId.from_values(["executor-test", "event"])
+      create_event_edge(event, @file_id)
+      Testing.wait_for_quiescence()
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:anchor, "event", {:node_id, parameter("eventId")}},
+            {:expand, "file", :incoming, "EVENT", "event"},
+            {:project, [{nil, variable("event")}], false}
+          ],
+          ["event"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id, "eventId" => event}) ==
+               {:ok, [%{"event" => event}]}
+    end
+
+    test "an expand with both endpoints bound drops the binding when the half-edge is missing" do
+      process = NodeId.from_values(["executor-test", "process"])
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:anchor, "process", {:node_id, parameter("processId")}},
+            {:expand, "file", :incoming, "EVENT", "process"},
+            {:project, [{nil, variable("process")}], false}
+          ],
+          ["process"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id, "processId" => process}) == {:ok, []}
+    end
+
+    test "an expand along half-edges the from-node does not have yields no bindings" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:expand, "file", :incoming, "EVENT", "event"},
+            {:project, [{nil, variable("event")}], false}
+          ],
+          ["event"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, []}
+    end
+
+    test "an expand from an unbound variable fails as a semantic error" do
+      plan =
+        plan_with_columns(
+          [
+            {:expand, "ghost", :outgoing, "EVENT", "x"},
+            {:project, [{nil, variable("x")}], false}
+          ],
+          ["x"]
+        )
+
+      assert {:error, %Error{kind: :semantic, message: message} = error} = Executor.run(plan, %{})
+
+      assert message =~ "unbound variable ghost"
+      assert error.details.reason == {:unbound_variable, "ghost"}
+    end
+  end
+
   defp parameter(name), do: %Expression.Parameter{name: name}
 
   defp variable(name), do: %Expression.Variable{name: name}
@@ -166,4 +276,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     do: %Expression.Property{base: variable(variable_name), key: key}
 
   defp plan_with_columns(steps, columns), do: %Plan{steps: steps, columns: columns}
+
+  defp create_event_edge(source_id, target_id),
+    do: NodeRouter.create_edge(source_id, "EVENT", target_id)
 end

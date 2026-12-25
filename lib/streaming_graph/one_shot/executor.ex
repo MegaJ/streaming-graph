@@ -23,8 +23,10 @@ defmodule StreamingGraph.OneShot.Executor do
   alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
+  alias StreamingGraph.NodeState
   alias StreamingGraph.OneShot.Expression, as: OneShotExpression
   alias StreamingGraph.OneShot.Plan
+  alias StreamingGraph.StandingQuery.Evaluator
 
   require StreamingGraph.NodeId
 
@@ -80,10 +82,89 @@ defmodule StreamingGraph.OneShot.Executor do
     end
   end
 
+  # Expands one binding along the step's half-edges, from `from_variable`'s
+  # point of view.
+  @spec expand_binding(
+          Plan.binding(),
+          {String.t(), Plan.direction(), String.t(), String.t()},
+          t()
+        ) :: {:ok, [Plan.binding()]} | {:error, Error.t()}
+  defp expand_binding(binding, {from_variable, direction, edge_type, to_variable}, execution) do
+    with {:ok, from_node_id} <- bound_node_id(binding, from_variable) do
+      neighbors = neighbor_node_ids(from_node_id, {direction, edge_type}, execution)
+      {:ok, discovered_bindings(binding, neighbors, to_variable)}
+    end
+  end
+
+  # An expand's from-variable must be bound by an earlier step.
+  @spec bound_node_id(Plan.binding(), String.t()) :: {:ok, NodeId.t()} | {:error, Error.t()}
+  defp bound_node_id(binding, variable) do
+    case Map.fetch(binding, variable) do
+      {:ok, node_id} -> {:ok, node_id}
+      :error -> {:error, semantic_error({:unbound_variable, variable})}
+    end
+  end
+
+  # Reads the from-node's snapshot through the context's node-snapshot lookup
+  # and returns the neighbor ids reachable through half-edges of the given
+  # direction and type, shared with the standing-query evaluator (section 9.1).
+  @spec neighbor_node_ids(NodeId.t(), {Plan.direction(), String.t()}, t()) ::
+          MapSet.t(NodeId.t())
+  defp neighbor_node_ids(node_id, {direction, edge_type}, execution) do
+    node_state = execution.context_template.get_node_snapshot.(node_id)
+    neighbor_ids(node_state, direction, edge_type)
+  end
+
+  @spec neighbor_ids(NodeState.t() | nil, Plan.direction(), String.t()) :: MapSet.t(NodeId.t())
+  defp neighbor_ids(%NodeState{} = node_state, direction, edge_type),
+    do: Evaluator.neighbor_ids(node_state, direction, edge_type)
+
+  # A node whose snapshot the lookup cannot provide has no half-edges to follow.
+  defp neighbor_ids(nil, _direction, _edge_type), do: MapSet.new()
+
+  # With `to_variable` unbound, one output binding per matching half-edge; with
+  # it already bound, the binding survives only when the half-edge to that node
+  # exists (section 9.3, the cycle check).
+  @spec discovered_bindings(Plan.binding(), MapSet.t(NodeId.t()), String.t()) ::
+          [Plan.binding()]
+  defp discovered_bindings(binding, neighbors, to_variable) do
+    if Map.has_key?(binding, to_variable) do
+      checked_bindings(binding, neighbors, to_variable)
+    else
+      for neighbor_id <- neighbors, do: Map.put(binding, to_variable, neighbor_id)
+    end
+  end
+
+  @spec checked_bindings(Plan.binding(), MapSet.t(NodeId.t()), String.t()) :: [Plan.binding()]
+  defp checked_bindings(binding, neighbors, to_variable) do
+    if MapSet.member?(neighbors, binding[to_variable]) do
+      [binding]
+    else
+      []
+    end
+  end
+
   # An anchor evaluates the id expression and gains the variable on every
   # binding, one output binding per input binding (section 9.3).
   defp execute_step({:anchor, variable, {:node_id, id_expression}}, bindings, execution) do
     map_while_ok(bindings, &anchor_binding(&1, {variable, id_expression}, execution))
+  end
+
+  # An expand follows the from-node's half-edges (section 9.3): with the target
+  # variable unbound it discovers one binding per matching half-edge; with it
+  # already bound the binding survives only when the half-edge to that node
+  # exists — the cycle check.
+  defp execute_step(
+         {:expand, from_variable, direction, edge_type, to_variable},
+         bindings,
+         execution
+       ) do
+    expansion = {from_variable, direction, edge_type, to_variable}
+
+    with {:ok, expanded_groups} <-
+           map_while_ok(bindings, &expand_binding(&1, expansion, execution)) do
+      {:ok, List.flatten(expanded_groups)}
+    end
   end
 
   # Write steps are M6.8 (sg-zhn.8); the M6.5 read-only lowering never emits
