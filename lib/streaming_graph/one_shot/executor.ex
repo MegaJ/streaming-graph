@@ -71,6 +71,12 @@ defmodule StreamingGraph.OneShot.Executor do
   # sees the state a node had when it was first read in that query. The cache
   # lives in a private ETS table owned by the calling process, because the
   # context's lookup closure must fill it while expressions evaluate.
+  #
+  # The table is created unnamed (no :named_table option), so the atom is only
+  # a display name: :ets.new/2 hands back a fresh table id every call, and the
+  # lookups, inserts and the delete below all use that id, never the atom.
+  # Concurrent queries therefore create independent tables that cannot share
+  # or overwrite each other's cached rows.
   @spec with_snapshot_cache((term() -> {:ok, [row()]} | {:error, Error.t()})) ::
           {:ok, [row()]} | {:error, Error.t()}
   defp with_snapshot_cache(run_when_cached) do
