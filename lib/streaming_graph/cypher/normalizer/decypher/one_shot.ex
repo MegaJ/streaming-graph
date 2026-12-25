@@ -10,17 +10,20 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   the standing-query normalizer through `Normalizer.Decypher.Pattern`, and
   expression lowering through `Normalizer.Decypher.Expression`.
 
-  A query body is either one part or several parts joined by `WITH`. One part
-  is a run of clauses plus the projection that ends it: the final part is a
-  run of clauses followed by an optional `RETURN`, and each earlier part is a
-  run of clauses followed by its `WITH`, whose items become the bindings the
-  next part reads. This module lowers both shapes into one plan, appending
-  steps as it walks the clauses in query order:
+  decypher splits a query into parts only at `WITH`: a query with no `WITH`
+  is one part — a run of reading and updating clauses in source order plus an
+  optional `RETURN` — and a query with `WITH` is one part per run of clauses
+  between `WITH`s plus the final part, whose `RETURN` supplies the columns.
+  This module lowers both compositions into one plan, appending steps as it
+  walks the clauses in query order:
 
   - `MATCH` (not `OPTIONAL`) contributes anchor, expand, and filter steps
     from its patterns and `WHERE` conjuncts.
   - `SET` lowers to one `set_label` or `set_property` write step per item.
   - `CREATE` lowers to `create_edge` steps between already-bound variables.
+  - A write clause first flushes the pending `MATCH` steps, so its steps
+    follow every binding the pattern contributes; a later `MATCH` chains the
+    plan from those bindings with no `WITH` in between.
   - `WITH` and `RETURN [DISTINCT]` each lower to one `project` step, and a
     `WHERE` attached to `WITH` lowers to filters right after it.
 
@@ -29,12 +32,11 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   rejected with `kind: :unsupported`; nothing the plan cannot represent is
   dropped silently.
 
-  Example, this two-part query:
+  Example, this query with no `WITH`:
 
       MATCH (file)
       WHERE id(file) = $that.fileId
       SET file.seen = true
-      WITH file
       MATCH (file)-[:EVENT]->(event)
       RETURN event
 
@@ -43,17 +45,28 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
       [
         {:anchor, "file", {:node_id, $that.fileId}},
         {:set_property, "file", "seen", true},
-        {:project, [{nil, file}], false},
         {:expand, "file", :outgoing, "EVENT", "event"},
         {:project, [{nil, event}], false}
       ]
 
   where `$that.fileId` stands for the lowered parameter expression and `true`
-  for the lowered literal. The parts chain through the `WITH`: the second
-  part's expand starts from the `file` binding the first part produced, so
-  the first part cannot be optimized away. The `WITH` itself is not removable
-  either: the composition we support is Cypher 5's, where a read clause that
-  follows a write clause takes the separating `WITH`.
+  for the lowered literal. The `SET` flushes the `MATCH`'s pending steps
+  first, so the write follows the binding the pattern contributes, and the
+  second `MATCH`'s expand chains the plan from that binding without a `WITH`
+  in between.
+
+  The same query composed with a `WITH` —
+
+      MATCH (file)
+      WHERE id(file) = $that.fileId
+      SET file.seen = true
+      WITH file
+      MATCH (file)-[:EVENT]->(event)
+      RETURN event
+
+  — lowers to the same steps plus one `project` step after the write; both
+  compositions are supported, and the final part is where the `RETURN`
+  columns come from.
   """
 
   @behaviour StreamingGraph.Cypher.Normalizer.OneShot

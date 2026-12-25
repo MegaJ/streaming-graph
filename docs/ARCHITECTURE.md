@@ -685,9 +685,21 @@ Quine-specific features are almost entirely **function and procedure names** (`i
 
 The one-shot lowering (`Normalizer.Decypher.OneShot`) turns one query into a `OneShot.Plan` deterministically:
 
-1. **Clause order.** A single-part query is its `clauses` followed by its `RETURN`, if any. A multi-part query is each part's clauses followed by that part's `WITH`, then the final part's clauses and `RETURN` — the part structure of the one composition we support, Cypher 5's: the decypher AST splits a query into parts at `WITH`, and Cypher 25's composition, where a read clause may follow a write clause with no intervening `WITH`, is out of scope. Lowering walks the parts in that order and appends steps as it goes. `WITH` and `RETURN` both become a `project` step; a `WHERE` attached to `WITH` becomes a `filter` after it.
+1. **Clause order.** decypher 0.6.1 splits a query into parts only at `WITH`, so the rule is written in terms of parts as decypher splits them. A query with no `WITH` is one **single part**: its reading and updating clauses in source order, ended by a `RETURN` (or by nothing when it ends on a write clause). A `WITH`-joined query is **multi-part**: each intermediate part is its clauses followed by its `WITH`, whose items become the bindings the next part reads, and the final part is its clauses followed by its `RETURN`, the only part that supplies columns. Lowering walks a part's clauses in source order and appends steps as it goes; a write clause first flushes the pending `MATCH` material (rules 5 and 6), so its steps follow every binding the pattern contributes, and a later `MATCH` contributes pending material again. Both compositions lower into one plan — no `WITH` at all, and `WITH`-joined parts. `WITH` and `RETURN` each become one `project` step; a `WHERE` attached to `WITH` becomes a `filter` after it. (decypher 0.6.1 itself rejects a `RETURN` anywhere but the end of a query, and rejects a query whose last clause is a read clause with no `RETURN`; the lowering never sees either shape.)
 
-   For example, lowering this two-part query
+   For example, lowering this query with no `WITH`
+
+   ```cypher
+   MATCH (file)
+   WHERE id(file) = $that.fileId
+   SET file.seen = true
+   MATCH (file)-[:EVENT]->(event)
+   RETURN event
+   ```
+
+   appends, in order: an anchor for `file` from its id conjunct, a `set_property` step for the `SET` after the flush of the pattern's pending steps, an `expand` step from the bound `file` that binds `event`, and the final `project` step for `event`. The plan chains across the write: the second `MATCH`'s expand starts from the `file` binding the first pattern produced, so the first part cannot be optimized away.
+
+   The same query composed with `WITH` — additionally supported — lowers to the same steps plus one `project` step after the write:
 
    ```cypher
    MATCH (file)
@@ -698,7 +710,6 @@ The one-shot lowering (`Normalizer.Decypher.OneShot`) turns one query into a `On
    RETURN event
    ```
 
-   appends, in order: an anchor for `file` from its id conjunct, a `set_property` step for the `SET`, a `project` step for the `WITH`, an `expand` step from the bound `file` that binds `event`, and the final `project` step for `event`. The parts chain through the `WITH` — the second part's expand starts from the `file` binding the first part produced — so the first part cannot be optimized away. The `WITH` itself is not removable either: in the Cypher 5 composition above, the read clause that follows the write clause takes the separating `WITH`.
 2. **Supported clauses.** `MATCH` (not `OPTIONAL`), `WHERE` on `MATCH` and on `WITH`, `SET`, `CREATE`, `WITH`, and `RETURN [DISTINCT]`. Every other clause (`UNWIND`, `MERGE`, `DELETE`, `REMOVE`, `CALL`, `ORDER BY`, `SKIP`, `LIMIT`, `RETURN *`, `FOREACH`, unions) is `:unsupported`.
 3. **Patterns.** Every node in a `MATCH` or `CREATE` pattern must be named; an anonymous node is `:unsupported`. Labels in a `MATCH` pattern (`(n:Process)`) become the filter expression `%Expression.HasLabel{variable: "n", label: "Process"}` — a dedicated struct, not a catalog-function call (section 10.6). Property maps in patterns (`(n {a: 1})`), relationship variables, untyped or undirected relationships, and variable-length relationships are `:unsupported`. Each relationship becomes an edge `{left, right, direction_from_left, edge_type}` in the text order of its path.
 4. **Anchors.** The `WHERE` conjuncts of a `MATCH` are split: each conjunct `id(v) = expr` or `expr = id(v)` whose variable `v` has no anchor yet becomes `{:anchor, v, {:node_id, expr}}`. All remaining conjuncts become `filter` steps.

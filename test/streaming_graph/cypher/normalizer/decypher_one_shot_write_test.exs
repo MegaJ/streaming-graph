@@ -549,9 +549,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot(
-                 "MATCH (n) SET n.x = 1 WITH n MATCH (m) RETURN m"
-               )
+               DecypherFragments.lower_one_shot("MATCH (n) SET n.x = 1 WITH n MATCH (m) RETURN m")
 
       assert steps == expected_steps
     end
