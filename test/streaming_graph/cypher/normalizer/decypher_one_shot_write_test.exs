@@ -50,29 +50,33 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
   describe "SET clauses (rule 7)" do
     test "lowers a property assignment into a set_property step" do
+      expected_steps = [
+        {:anchor, "n", {:node_id, %Expression.Parameter{name: "id"}}},
+        {:set_property, "n", "x", %Expression.Literal{value: 1}},
+        {:project, [{nil, %Expression.Variable{name: "n"}}], false}
+      ]
+
       assert {:ok, %Plan{steps: steps}} =
                DecypherFragments.lower_one_shot(
                  "MATCH (n) WHERE id(n) = $id SET n.x = 1 RETURN n"
                )
 
-      assert steps == [
-               {:anchor, "n", {:node_id, %Expression.Parameter{name: "id"}}},
-               {:set_property, "n", "x", %Expression.Literal{value: 1}},
-               {:project, [{nil, %Expression.Variable{name: "n"}}], false}
-             ]
+      assert steps == expected_steps
     end
 
     test "lowers a label item into a set_label step" do
+      expected_steps = [
+        {:anchor, "n", {:node_id, %Expression.Parameter{name: "id"}}},
+        {:set_label, "n", "Person"},
+        {:project, [{nil, %Expression.Variable{name: "n"}}], false}
+      ]
+
       assert {:ok, %Plan{steps: steps}} =
                DecypherFragments.lower_one_shot(
                  "MATCH (n) WHERE id(n) = $id SET n:Person RETURN n"
                )
 
-      assert steps == [
-               {:anchor, "n", {:node_id, %Expression.Parameter{name: "id"}}},
-               {:set_label, "n", "Person"},
-               {:project, [{nil, %Expression.Variable{name: "n"}}], false}
-             ]
+      assert steps == expected_steps
     end
 
     test "lowers SET items in item order" do
@@ -174,6 +178,13 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
   describe "CREATE clauses (rule 8)" do
     test "lowers a relationship into a create_edge step" do
+      expected_steps = [
+        {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+        {:anchor, "b", {:node_id, %Expression.Parameter{name: "bId"}}},
+        {:create_edge, "a", "R", "b"},
+        {:project, [{nil, %Expression.Variable{name: "a"}}], false}
+      ]
+
       assert {:ok, %Plan{steps: steps}} =
                DecypherFragments.lower_one_shot("""
                MATCH (a), (b)
@@ -182,12 +193,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
                RETURN a
                """)
 
-      assert steps == [
-               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
-               {:anchor, "b", {:node_id, %Expression.Parameter{name: "bId"}}},
-               {:create_edge, "a", "R", "b"},
-               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
-             ]
+      assert steps == expected_steps
     end
 
     test "follows the written direction: a left arrow creates from the right node" do
@@ -222,18 +228,27 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
     end
 
     test "lowers a bound bare node into no steps" do
+      expected_steps = [
+        {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+        {:project, [{nil, %Expression.Variable{name: "a"}}], false}
+      ]
+
       assert {:ok, %Plan{steps: steps}} =
                DecypherFragments.lower_one_shot(
                  "MATCH (a) WHERE id(a) = $aId CREATE (a) RETURN a"
                )
 
-      assert steps == [
-               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
-               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
-             ]
+      assert steps == expected_steps
     end
 
     test "flushes the MATCH expansion before checking the CREATE endpoints" do
+      expected_steps = [
+        {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+        {:expand, "a", :outgoing, "R", "b"},
+        {:create_edge, "a", "S", "b"},
+        {:project, [{nil, %Expression.Variable{name: "a"}}], false}
+      ]
+
       assert {:ok, %Plan{steps: steps}} =
                DecypherFragments.lower_one_shot("""
                MATCH (a)-[:R]->(b)
@@ -242,12 +257,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
                RETURN a
                """)
 
-      assert steps == [
-               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
-               {:expand, "a", :outgoing, "R", "b"},
-               {:create_edge, "a", "S", "b"},
-               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
-             ]
+      assert steps == expected_steps
     end
 
     test "rejects an unbound endpoint naming the constraint" do
@@ -339,19 +349,30 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
   describe "WITH and multi-part queries (rule 1)" do
     test "chains a multi-part query into one plan with a project step per projection" do
+      expected_steps = [
+        {:anchor, "n", :scan},
+        {:project, [{"m", %Expression.Variable{name: "n"}}], false},
+        {:project, [{nil, %Expression.Variable{name: "m"}}], false}
+      ]
+
       assert {:ok, %Plan{steps: steps, columns: columns}} =
                DecypherFragments.lower_one_shot("MATCH (n) WITH n AS m RETURN m")
 
-      assert steps == [
-               {:anchor, "n", :scan},
-               {:project, [{"m", %Expression.Variable{name: "n"}}], false},
-               {:project, [{nil, %Expression.Variable{name: "m"}}], false}
-             ]
+      assert steps == expected_steps
 
       assert columns == ["m"]
     end
 
     test "chains three parts into one plan" do
+      expected_steps = [
+        {:anchor, "n", :scan},
+        {:project, [{"a", %Expression.Variable{name: "n"}}], false},
+        {:anchor, "m", :scan},
+        {:project,
+         [{nil, %Expression.Variable{name: "a"}}, {"b", %Expression.Variable{name: "m"}}], false},
+        {:project, [{nil, %Expression.Variable{name: "b"}}], false}
+      ]
+
       assert {:ok, %Plan{steps: steps}} =
                DecypherFragments.lower_one_shot("""
                MATCH (n)
@@ -361,15 +382,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
                RETURN b
                """)
 
-      assert steps == [
-               {:anchor, "n", :scan},
-               {:project, [{"a", %Expression.Variable{name: "n"}}], false},
-               {:anchor, "m", :scan},
-               {:project,
-                [{nil, %Expression.Variable{name: "a"}}, {"b", %Expression.Variable{name: "m"}}],
-                false},
-               {:project, [{nil, %Expression.Variable{name: "b"}}], false}
-             ]
+      assert steps == expected_steps
     end
 
     test "sets distinct? on the WITH project only" do
@@ -431,23 +444,25 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
   describe "documented queries (section 10.2)" do
     test "lowers the endpoint-event ingest query to its documented plan" do
+      expected_steps = [
+        {:anchor, "process", {:node_id, id_from("process", that_property("pid"))}},
+        {:anchor, "event",
+         {:node_id, id_from("endpoint_event", %Expression.Parameter{name: "that"})}},
+        {:anchor, "object", {:node_id, id_from("object", that_property("object"))}},
+        {:set_label, "process", "Process"},
+        {:set_property, "process", "pid", that_property("pid")},
+        {:set_label, "event", "EndpointEvent"},
+        {:set_property, "event", "type", that_property("event_type")},
+        {:set_property, "event", "time", that_property("time")},
+        {:set_property, "object", "data", that_property("object")},
+        {:create_edge, "process", "EVENT", "event"},
+        {:create_edge, "event", "EVENT", "object"}
+      ]
+
       assert {:ok, %Plan{steps: steps, columns: []}} =
                DecypherFragments.lower_one_shot(@tier0_ingest_endpoint_event)
 
-      assert steps == [
-               {:anchor, "process", {:node_id, id_from("process", that_property("pid"))}},
-               {:anchor, "event",
-                {:node_id, id_from("endpoint_event", %Expression.Parameter{name: "that"})}},
-               {:anchor, "object", {:node_id, id_from("object", that_property("object"))}},
-               {:set_label, "process", "Process"},
-               {:set_property, "process", "pid", that_property("pid")},
-               {:set_label, "event", "EndpointEvent"},
-               {:set_property, "event", "type", that_property("event_type")},
-               {:set_property, "event", "time", that_property("time")},
-               {:set_property, "object", "data", that_property("object")},
-               {:create_edge, "process", "EVENT", "event"},
-               {:create_edge, "event", "EVENT", "object"}
-             ]
+      assert steps == expected_steps
     end
 
     test "lowers the network-event ingest query to its documented plan" do
@@ -463,25 +478,27 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
           that_property("dst_port")
         )
 
+      expected_steps = [
+        {:anchor, "source", {:node_id, id_from("endpoint", source_address)}},
+        {:anchor, "destination", {:node_id, id_from("endpoint", destination_address)}},
+        {:anchor, "event",
+         {:node_id, id_from("network_event", %Expression.Parameter{name: "that"})}},
+        {:set_property, "source", "address", source_address},
+        {:set_label, "source", "Endpoint"},
+        {:set_property, "destination", "address", destination_address},
+        {:set_label, "destination", "Endpoint"},
+        {:set_property, "event", "proto", that_property("proto")},
+        {:set_property, "event", "time", that_property("time")},
+        {:set_property, "event", "detail", that_property("detail")},
+        {:set_label, "event", "NetworkTraffic"},
+        {:create_edge, "source", "NET_TRAFFIC", "event"},
+        {:create_edge, "event", "NET_TRAFFIC", "destination"}
+      ]
+
       {:ok, %Plan{steps: steps, columns: []}} =
         DecypherFragments.lower_one_shot(@tier0_ingest_network_event)
 
-      assert steps == [
-               {:anchor, "source", {:node_id, id_from("endpoint", source_address)}},
-               {:anchor, "destination", {:node_id, id_from("endpoint", destination_address)}},
-               {:anchor, "event",
-                {:node_id, id_from("network_event", %Expression.Parameter{name: "that"})}},
-               {:set_property, "source", "address", source_address},
-               {:set_label, "source", "Endpoint"},
-               {:set_property, "destination", "address", destination_address},
-               {:set_label, "destination", "Endpoint"},
-               {:set_property, "event", "proto", that_property("proto")},
-               {:set_property, "event", "time", that_property("time")},
-               {:set_property, "event", "detail", that_property("detail")},
-               {:set_label, "event", "NetworkTraffic"},
-               {:create_edge, "source", "NET_TRAFFIC", "event"},
-               {:create_edge, "event", "NET_TRAFFIC", "destination"}
-             ]
+      assert steps == expected_steps
     end
 
     test "lowers the enrichment query to its documented plan" do
@@ -525,43 +542,45 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
           }
         )
 
+      expected_steps = [
+        {:anchor, "file",
+         {:node_id,
+          %Expression.Property{
+            base: %Expression.Parameter{name: "that"},
+            key: "fileId"
+          }}},
+        {:expand, "file", :incoming, "EVENT", "write_event"},
+        {:filter, type_filter.("write_event", "WRITE")},
+        {:expand, "file", :incoming, "EVENT", "read_event"},
+        {:filter, type_filter.("read_event", "READ")},
+        {:filter, time_filter.("write_event", "read_event")},
+        {:expand, "read_event", :incoming, "EVENT", "process"},
+        {:expand, "file", :incoming, "EVENT", "delete_event"},
+        {:filter, type_filter.("delete_event", "DELETE")},
+        {:filter, time_filter.("read_event", "delete_event")},
+        {:expand, "delete_event", :incoming, "EVENT", "process"},
+        {:expand, "process", :outgoing, "EVENT", "send_event"},
+        {:filter, type_filter.("send_event", "SEND")},
+        {:filter, time_filter.("read_event", "send_event")},
+        {:expand, "send_event", :outgoing, "EVENT", "destination"},
+        {:expand, "write_event", :incoming, "EVENT", "writer"},
+        {:create_edge, "write_event", "NEXT", "read_event"},
+        {:create_edge, "read_event", "NEXT", "send_event"},
+        {:create_edge, "send_event", "NEXT", "delete_event"},
+        {:project,
+         [
+           {nil, %Expression.Variable{name: "file"}},
+           {nil, %Expression.Variable{name: "process"}},
+           {nil, %Expression.Variable{name: "destination"}},
+           {"url", url_expression}
+         ], false},
+        {:project, [{nil, %Expression.Variable{name: "url"}}], false}
+      ]
+
       {:ok, %Plan{steps: steps, columns: columns}} =
         DecypherFragments.lower_one_shot(@tier0_enrichment_query)
 
-      assert steps == [
-               {:anchor, "file",
-                {:node_id,
-                 %Expression.Property{
-                   base: %Expression.Parameter{name: "that"},
-                   key: "fileId"
-                 }}},
-               {:expand, "file", :incoming, "EVENT", "write_event"},
-               {:filter, type_filter.("write_event", "WRITE")},
-               {:expand, "file", :incoming, "EVENT", "read_event"},
-               {:filter, type_filter.("read_event", "READ")},
-               {:filter, time_filter.("write_event", "read_event")},
-               {:expand, "read_event", :incoming, "EVENT", "process"},
-               {:expand, "file", :incoming, "EVENT", "delete_event"},
-               {:filter, type_filter.("delete_event", "DELETE")},
-               {:filter, time_filter.("read_event", "delete_event")},
-               {:expand, "delete_event", :incoming, "EVENT", "process"},
-               {:expand, "process", :outgoing, "EVENT", "send_event"},
-               {:filter, type_filter.("send_event", "SEND")},
-               {:filter, time_filter.("read_event", "send_event")},
-               {:expand, "send_event", :outgoing, "EVENT", "destination"},
-               {:expand, "write_event", :incoming, "EVENT", "writer"},
-               {:create_edge, "write_event", "NEXT", "read_event"},
-               {:create_edge, "read_event", "NEXT", "send_event"},
-               {:create_edge, "send_event", "NEXT", "delete_event"},
-               {:project,
-                [
-                  {nil, %Expression.Variable{name: "file"}},
-                  {nil, %Expression.Variable{name: "process"}},
-                  {nil, %Expression.Variable{name: "destination"}},
-                  {"url", url_expression}
-                ], false},
-               {:project, [{nil, %Expression.Variable{name: "url"}}], false}
-             ]
+      assert steps == expected_steps
 
       assert columns == ["url"]
     end
