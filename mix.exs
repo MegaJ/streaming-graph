@@ -9,7 +9,7 @@ defmodule StreamingGraph.MixProject do
 
     [
       app: :streaming_graph,
-      version: "0.1.0",
+      version: "0.0.0-dev",
       elixir: @minimum_elixir_requirement,
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
