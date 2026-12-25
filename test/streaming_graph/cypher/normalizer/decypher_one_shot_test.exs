@@ -8,6 +8,45 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
   alias StreamingGraph.Cypher.Parser.DecypherPort
   alias StreamingGraph.OneShot.Plan
 
+  # The two ingest queries and the enrichment query of section 10.2, verbatim.
+  @tier0_ingest_endpoint_event ~S"""
+  MATCH (process), (event), (object)
+  WHERE id(process) = idFrom("process", $that.pid)
+    AND id(event) = idFrom("endpoint_event", $that)
+    AND id(object) = idFrom("object", $that.object)
+  SET process:Process, process.pid = $that.pid,
+      event:EndpointEvent, event.type = $that.event_type, event.time = $that.time,
+      object.data = $that.object
+  CREATE (process)-[:EVENT]->(event)-[:EVENT]->(object)
+  """
+
+  @tier0_ingest_network_event ~S"""
+  MATCH (source), (destination), (event)
+  WHERE id(source) = idFrom("endpoint", $that.src_ip + ":" + $that.src_port)
+    AND id(destination) = idFrom("endpoint", $that.dst_ip + ":" + $that.dst_port)
+    AND id(event) = idFrom("network_event", $that)
+  SET source.address = $that.src_ip + ":" + $that.src_port, source:Endpoint,
+      destination.address = $that.dst_ip + ":" + $that.dst_port, destination:Endpoint,
+      event.proto = $that.proto, event.time = $that.time, event.detail = $that.detail,
+      event:NetworkTraffic
+  CREATE (source)-[:NET_TRAFFIC]->(event)-[:NET_TRAFFIC]->(destination)
+  """
+
+  @tier0_enrichment_query ~S"""
+  MATCH (writer)-[:EVENT]->(write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event)<-[:EVENT]-(process),
+        (file)<-[:EVENT]-(delete_event)<-[:EVENT]-(process)-[:EVENT]->(send_event)-[:EVENT]->(destination)
+  WHERE id(file) = $that.fileId
+    AND write_event.type = "WRITE" AND read_event.type = "READ"
+    AND delete_event.type = "DELETE" AND send_event.type = "SEND"
+    AND write_event.time < read_event.time
+    AND read_event.time < delete_event.time
+    AND read_event.time < send_event.time
+  CREATE (write_event)-[:NEXT]->(read_event)-[:NEXT]->(send_event)-[:NEXT]->(delete_event)
+  WITH file, process, destination,
+       "http://localhost/#" + `text.urlencode`("id(file)='" + strId(file) + "'") AS url
+  RETURN url
+  """
+
   describe "SET clauses (rule 7)" do
     test "lowers a property assignment into a set_property step" do
       assert {:ok, %Plan{steps: steps}} =
@@ -365,6 +404,144 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                lower_one_shot("MATCH (n) WITH n DELETE n RETURN n")
 
       assert message =~ "DELETE"
+    end
+  end
+
+  describe "documented queries (section 10.2)" do
+    test "lowers the endpoint-event ingest query to its documented plan" do
+      assert {:ok, %Plan{steps: steps, columns: []}} =
+               lower_one_shot(@tier0_ingest_endpoint_event)
+
+      assert steps == [
+               {:anchor, "process", {:node_id, id_from("process", that_property("pid"))}},
+               {:anchor, "event",
+                {:node_id, id_from("endpoint_event", %Expression.Parameter{name: "that"})}},
+               {:anchor, "object", {:node_id, id_from("object", that_property("object"))}},
+               {:set_label, "process", "Process"},
+               {:set_property, "process", "pid", that_property("pid")},
+               {:set_label, "event", "EndpointEvent"},
+               {:set_property, "event", "type", that_property("event_type")},
+               {:set_property, "event", "time", that_property("time")},
+               {:set_property, "object", "data", that_property("object")},
+               {:create_edge, "process", "EVENT", "event"},
+               {:create_edge, "event", "EVENT", "object"}
+             ]
+    end
+
+    test "lowers the network-event ingest query to its documented plan" do
+      assert {:ok, %Plan{steps: steps, columns: []}} =
+               lower_one_shot(@tier0_ingest_network_event)
+
+      source_address =
+        add(
+          add(that_property("src_ip"), %Expression.Literal{value: ":"}),
+          that_property("src_port")
+        )
+
+      destination_address =
+        add(
+          add(that_property("dst_ip"), %Expression.Literal{value: ":"}),
+          that_property("dst_port")
+        )
+
+      assert steps == [
+               {:anchor, "source", {:node_id, id_from("endpoint", source_address)}},
+               {:anchor, "destination", {:node_id, id_from("endpoint", destination_address)}},
+               {:anchor, "event",
+                {:node_id, id_from("network_event", %Expression.Parameter{name: "that"})}},
+               {:set_property, "source", "address", source_address},
+               {:set_label, "source", "Endpoint"},
+               {:set_property, "destination", "address", destination_address},
+               {:set_label, "destination", "Endpoint"},
+               {:set_property, "event", "proto", that_property("proto")},
+               {:set_property, "event", "time", that_property("time")},
+               {:set_property, "event", "detail", that_property("detail")},
+               {:set_label, "event", "NetworkTraffic"},
+               {:create_edge, "source", "NET_TRAFFIC", "event"},
+               {:create_edge, "event", "NET_TRAFFIC", "destination"}
+             ]
+    end
+
+    test "lowers the enrichment query to its documented plan" do
+      assert {:ok, %Plan{steps: steps, columns: columns}} =
+               lower_one_shot(@tier0_enrichment_query)
+
+      property_expression = fn variable, key ->
+        %Expression.Property{base: %Expression.Variable{name: variable}, key: key}
+      end
+
+      type_filter = fn variable, value ->
+        %Expression.Binary{
+          operator: :eq,
+          left: property_expression.(variable, "type"),
+          right: %Expression.Literal{value: value}
+        }
+      end
+
+      time_filter = fn left_variable, right_variable ->
+        %Expression.Binary{
+          operator: :lt,
+          left: property_expression.(left_variable, "time"),
+          right: property_expression.(right_variable, "time")
+        }
+      end
+
+      url_expression =
+        add(
+          %Expression.Literal{value: "http://localhost/#"},
+          %Expression.Function{
+            name: "text.urlencode",
+            arguments: [
+              add(
+                add(
+                  %Expression.Literal{value: "id(file)='"},
+                  %Expression.Function{
+                    name: "strId",
+                    arguments: [%Expression.Variable{name: "file"}]
+                  }
+                ),
+                %Expression.Literal{value: "'"}
+              )
+            ]
+          }
+        )
+
+      assert steps == [
+               {:anchor, "file",
+                {:node_id,
+                 %Expression.Property{
+                   base: %Expression.Parameter{name: "that"},
+                   key: "fileId"
+                 }}},
+               {:expand, "file", :incoming, "EVENT", "write_event"},
+               {:filter, type_filter.("write_event", "WRITE")},
+               {:expand, "file", :incoming, "EVENT", "read_event"},
+               {:filter, type_filter.("read_event", "READ")},
+               {:filter, time_filter.("write_event", "read_event")},
+               {:expand, "read_event", :incoming, "EVENT", "process"},
+               {:expand, "file", :incoming, "EVENT", "delete_event"},
+               {:filter, type_filter.("delete_event", "DELETE")},
+               {:filter, time_filter.("read_event", "delete_event")},
+               {:expand, "delete_event", :incoming, "EVENT", "process"},
+               {:expand, "process", :outgoing, "EVENT", "send_event"},
+               {:filter, type_filter.("send_event", "SEND")},
+               {:filter, time_filter.("read_event", "send_event")},
+               {:expand, "send_event", :outgoing, "EVENT", "destination"},
+               {:expand, "write_event", :incoming, "EVENT", "writer"},
+               {:create_edge, "write_event", "NEXT", "read_event"},
+               {:create_edge, "read_event", "NEXT", "send_event"},
+               {:create_edge, "send_event", "NEXT", "delete_event"},
+               {:project,
+                [
+                  {nil, %Expression.Variable{name: "file"}},
+                  {nil, %Expression.Variable{name: "process"}},
+                  {nil, %Expression.Variable{name: "destination"}},
+                  {"url", url_expression}
+                ], false},
+               {:project, [{nil, %Expression.Variable{name: "url"}}], false}
+             ]
+
+      assert columns == ["url"]
     end
   end
 
@@ -1145,6 +1322,20 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
 
   # Builds a SET clause fragment over its items.
   defp set_clause(items), do: %{"Updating" => %{"Set" => %{"items" => items}}}
+
+  # Builds $that.<key>.
+  defp that_property(key),
+    do: %Expression.Property{base: %Expression.Parameter{name: "that"}, key: key}
+
+  # Builds idFrom(<prefix>, <argument>).
+  defp id_from(prefix, argument),
+    do: %Expression.Function{
+      name: "idFrom",
+      arguments: [%Expression.Literal{value: prefix}, argument]
+    }
+
+  # Builds <left> + <right>.
+  defp add(left, right), do: %Expression.Binary{operator: :add, left: left, right: right}
 
   # Builds a RETURN item fragment over a variable expression.
   defp return_variable_item(name) do
