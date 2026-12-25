@@ -266,7 +266,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
   end
 
   describe "label filters (rule 3)" do
-    test "turns labels in a MATCH pattern into has_label filters" do
+    test "turns labels in a MATCH pattern into HasLabel filter expressions" do
       assert {:ok, %Plan{steps: steps}} =
                lower_one_shot("MATCH (n:Process) WHERE id(n) = $that.fileId RETURN n")
 
@@ -274,14 +274,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                {:anchor, "n",
                 {:node_id,
                  %Expression.Property{base: %Expression.Parameter{name: "that"}, key: "fileId"}}},
-               {:filter,
-                %Expression.Function{
-                  name: "has_label",
-                  arguments: [
-                    %Expression.Variable{name: "n"},
-                    %Expression.Literal{value: "Process"}
-                  ]
-                }},
+               {:filter, %Expression.HasLabel{variable: "n", label: "Process"}},
                {:project, [{nil, %Expression.Variable{name: "n"}}], false}
              ]
     end
@@ -292,7 +285,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
 
       assert [
                {:anchor, "n", :scan},
-               {:filter, %Expression.Function{name: "has_label"}},
+               {:filter, %Expression.HasLabel{}},
                {:filter, %Expression.Binary{operator: :eq}},
                {:project, [{nil, %Expression.Variable{name: "n"}}], false}
              ] = steps
