@@ -10,6 +10,50 @@ defmodule StreamingGraph.OneShot.ExpressionTest do
   @file_id NodeId.from_values(["file"])
   @runs 25
 
+  describe "HasLabel evaluation" do
+    test "a label the node has is true" do
+      context =
+        context(
+          bindings: %{"n" => @file_id},
+          get_node_snapshot: fn _node_id ->
+            %StreamingGraph.NodeState{labels: MapSet.new(["Process"])}
+          end
+        )
+
+      assert evaluate(%Expression.HasLabel{variable: "n", label: "Process"}, context) ==
+               {:ok, true}
+    end
+
+    test "a label the node does not have is false" do
+      context =
+        context(
+          bindings: %{"n" => @file_id},
+          get_node_snapshot: fn _node_id ->
+            %StreamingGraph.NodeState{labels: MapSet.new(["Process"])}
+          end
+        )
+
+      assert evaluate(%Expression.HasLabel{variable: "n", label: "Endpoint"}, context) ==
+               {:ok, false}
+    end
+
+    test "a variable whose node has no snapshot reads null, like property access" do
+      context =
+        context(
+          bindings: %{"n" => @file_id},
+          get_node_snapshot: fn _node_id -> nil end
+        )
+
+      assert evaluate(%Expression.HasLabel{variable: "n", label: "Process"}, context) ==
+               {:ok, nil}
+    end
+
+    test "a HasLabel on an unbound variable is an error" do
+      assert evaluate(%Expression.HasLabel{variable: "n", label: "Process"}, context()) ==
+               {:error, {:unbound_variable, "n"}}
+    end
+  end
+
   describe "scalar evaluation" do
     test "a literal evaluates to its value" do
       assert evaluate(%Expression.Literal{value: "WRITE"}) == {:ok, "WRITE"}
