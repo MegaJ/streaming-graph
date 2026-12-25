@@ -6,9 +6,15 @@
   "description": "",
   "id": "sg-r7w",
   "labels": [],
+  "comments": [
+    {
+      "text": "Verification results: mix docs generates 37 module pages + readme/api-reference/search. ExDoc warnings found (for future docs tickets, not this scope): docs reference hidden module StreamingGraph.Cypher.Expression from OneShot.Expression and Cypher docs; docs reference private/undefined StreamingGraph.StandingQuery.Evaluator.notify_subscribers_if_changed/3; docs reference files that do not exist in doc-tree context (AGENTS.md, docs/ARCHITECTURE.md, docs/OBSERVABILITY.md, LICENSE, SOURCES.md — these are repo-relative links broken when viewed on hexdocs). mix hex.build now completes: needs description/licenses/links — added (MIT, GitHub link). Package contents verified: lib/, mix.exs, README.md, LICENSE, .formatter.exs. Engine deps: telemetry + jason only.",
+      "timestamp": "2026-12-25T01:25:48Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Add ExDoc documentation pipeline (mix docs + mix hex.build, no publish)",
   "type": "task",
-  "updated_at": "2026-12-25T01:22:59Z"
+  "updated_at": "2026-12-25T01:25:48Z"
 }
