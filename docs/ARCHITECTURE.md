@@ -697,6 +697,45 @@ The one-shot lowering (`Normalizer.Decypher.OneShot`) turns one query into a `On
 
 Worked example, the enrichment query (it exercises every rule below: anchoring on a parameter, multi-hop expands, cross-variable filters, `CREATE`, and projection; section 16 item 13 covers how its lowered form is used): `file` is anchored by `id(file) = $that.fileId`. The first pass visits the edges in pattern-text order: `write_event` and `read_event` discover their bindings from `file`'s half-edges, `process` discovers its binding from `read_event` (its edge to `read_event` comes before the edge to `delete_event` in the text), `delete_event` from `file`, and `send_event` and `destination` from `process`; the `process`→`delete_event` edge is only checked, because both endpoints are bound by then. The edge to `writer` cannot run in the first pass (neither endpoint is bound when it is visited) and discovers `writer` in the second pass. The time predicates become filters placed after `send_event` is bound, the `CREATE` becomes three `create_edge` steps, and the `WITH` plus `RETURN` become two `project` steps.
 
+The pattern with edges numbered in text order:
+
+```text
+                    E2                       E3
+ (write_event) ---------> (file) <----------------- (read_event)
+     ^                     ^                        ^
+     | E1                  | E5                     | E4
+     |                     |                        |
+ (writer)            (delete_event)          (process) --E7--> (send_event) --E8--> (destination)
+                            ^                     |
+                            | E6                  |
+                            +---------------------+
+```
+
+Rule 5's sweep over that pattern, with `file` anchored:
+
+```text
++-----------------------------------------------------------------------------+
+| BOUND = {file}                    (anchor: id(file) = $that.fileId)          |
++-----------------------------------------------------------------------------+
+| PASS 1 (visit E1..E8 in text order):                                        |
+|   E1  writer->write_event   neither bound        -> skip (retry next pass)  |
+|   E2  write_event->file     file bound           -> EXPAND  binds write_event|
+|   E3  read_event->file      file bound           -> EXPAND  binds read_event |
+|   E4  process->read_event   read_event bound     -> EXPAND  binds process  * |
+|   E5  delete_event->file    file bound           -> EXPAND  binds delete_ev. |
+|   E6  process->delete_event BOTH bound           -> CHECK                    |
+|   E7  process->send_event   process bound        -> EXPAND  binds send_event |
+|   E8  send_event->destin.   send_event bound     -> EXPAND  binds destination|
++-----------------------------------------------------------------------------+
+| PASS 2:                                                                     |
+|   E1  writer->write_event   write_event bound    -> EXPAND  binds writer     |
++-----------------------------------------------------------------------------+
+| PASS 3: nothing lowers -> done                                              |
++-----------------------------------------------------------------------------+
+```
+
+`*` — `process` discovers its binding from its edge to `read_event` (E4), which precedes its edge to `delete_event` (E6) in the pattern text; E6 becomes the check.
+
 ### 10.6 Expression IR
 
 Lowering turns decypher expression nodes into these structs — the value layer of the one-shot IR; the plan (section 9.3) is the query layer that embeds them in its filter and write steps:
