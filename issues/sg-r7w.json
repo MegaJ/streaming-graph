@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T01:22:49Z",
+  "description": "",
+  "id": "sg-r7w",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Add ExDoc documentation pipeline (mix docs + mix hex.build, no publish)",
+  "type": "task",
+  "updated_at": "2026-12-25T01:22:49Z"
+}
