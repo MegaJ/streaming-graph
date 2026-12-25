@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T10:08:21Z",
+  "description": "Reduce the cost of keeping dependencies current.\n\n```mermaid\ngraph LR\n    epic_this[PR #134 ex_check merges] --\u003e clean[sg-yl2: unlock unused deps, re-enable :unused_deps gate]\n    epic_this --\u003e depbot[sg-mfc: Dependabot + auto-merge on green CI]\n    depbot --\u003e audit[sg-it0: address mint CVEs, re-enable :hex_audit gate]\n    clean --\u003e audit\n```\n\nChildren:\n- sg-yl2 — remove the 13 unused mix.lock entries (PromEx/#88 leftovers), then re-enable ex_check :unused_deps in .check.exs\n- sg-mfc — Dependabot config (mix, github-actions) + auto-merge PRs into main when all tests pass; starts in its own worktree after PR #134 merges\n- sg-it0 — bump/evaluate mint (and hpax) CVEs, then re-enable ex_check :hex_audit in .check.exs so advisories gate CI\n\nBoth re-enabled gates must land only after the underlying findings are resolved, so mix ci stays trustworthy.",
+  "id": "sg-7fg",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Epic: dependency hygiene — clean lockfile, automated upgrades with auto-merge",
+  "type": "epic",
+  "updated_at": "2026-12-25T10:08:21Z"
+}
