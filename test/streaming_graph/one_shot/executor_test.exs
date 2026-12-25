@@ -1,5 +1,6 @@
 defmodule StreamingGraph.OneShot.ExecutorTest do
   use ExUnit.Case, async: false
+
   import ExUnit.CaptureLog
 
   alias StreamingGraph.Cypher.Error
@@ -550,6 +551,40 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         snapshot_fetch_count()
     after
       0 -> 0
+    end
+  end
+
+  describe "run_query (section 12)" do
+    test "runs a lowered query against the graph and returns its rows" do
+      :ok = NodeRouter.apply_write_operations(@file_id, [{:add_label, "Process"}])
+
+      query = ~s|MATCH (n:Process) WHERE id(n) = $id RETURN n|
+
+      assert StreamingGraph.run_query(query, %{"id" => @file_id}) ==
+               {:ok, [%{"n" => @file_id}]}
+    end
+
+    test "surfaces a parse error" do
+      assert {:error, %Error{kind: :syntax}} = StreamingGraph.run_query("MATCH (")
+    end
+
+    test "surfaces an unsupported construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               StreamingGraph.run_query("MATCH (n) DELETE n")
+
+      assert message =~ "DELETE"
+    end
+
+    test "surfaces a runtime evaluation error as a semantic error" do
+      assert {:error, %Error{kind: :semantic}} =
+               StreamingGraph.run_query("MATCH (n) WHERE id(n) = $missing RETURN n")
+    end
+
+    test "rejects parameters that are not a map" do
+      assert {:error, %Error{kind: :semantic, message: message}} =
+               StreamingGraph.run_query("MATCH (n) RETURN n", "nope")
+
+      assert message =~ "parameters must be a map"
     end
   end
 
