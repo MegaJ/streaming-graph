@@ -53,15 +53,15 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
         }
 
   @typedoc """
-  The lowering state: the steps emitted so far, the variables bound so far
-  (anchors and expansion discoveries), the variables with an id-conjunct
+  The lowering state: the steps emitted so far, the bindings: the variables
+  bound so far (anchors and expansion discoveries), the variables with an id-conjunct
   anchor, and the MATCH material still waiting for the next flush: the pattern
   variables in first-appearance order, the unexpanded edges, the label items,
   and the WHERE filter conjuncts.
   """
   @type state :: %{
           steps: [Plan.step()],
-          bound: MapSet.t(String.t()),
+          bindings: MapSet.t(String.t()),
           anchored: MapSet.t(String.t()),
           variable_order: [String.t()],
           pending_edges: [Pattern.edge()],
@@ -116,7 +116,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   defp empty_state do
     %{
       steps: [],
-      bound: MapSet.new(),
+      bindings: MapSet.new(),
       anchored: MapSet.new(),
       variable_order: [],
       pending_edges: [],
@@ -464,7 +464,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # would have to be created, which this model never does (section 9.4).
   @spec check_bound_node(String.t(), state()) :: :ok | {:error, Error.t()}
   defp check_bound_node(variable, state) do
-    if MapSet.member?(state.bound, variable) do
+    if MapSet.member?(state.bindings, variable) do
       :ok
     else
       {:error,
@@ -548,7 +548,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
        %{
          state
          | steps: state.steps ++ anchors,
-           bound: MapSet.union(state.bound, anchored_variables(anchors)),
+           bindings: MapSet.union(state.bindings, anchored_variables(anchors)),
            anchored: anchored,
            pending_edges: state.pending_edges ++ patterns.edges,
            variable_order: merge_variable_order(state.variable_order, patterns.variable_order),
@@ -661,7 +661,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # checks see every binding the MATCH contributes.
   @spec flush_pending(state()) :: {:ok, state()} | {:error, Error.t()}
   defp flush_pending(state) do
-    {expansion, bound} = expansion_steps(state.pending_edges, state.variable_order, state.bound)
+    {expansion, bindings} =
+      expansion_steps(state.pending_edges, state.variable_order, state.bindings)
+
     steps = state.steps ++ expansion
 
     with {:ok, placements} <- filter_placements(steps, state.label_items, state.pending_filters) do
@@ -669,7 +671,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
        %{
          state
          | steps: insert_filters(steps, placements),
-           bound: bound,
+           bindings: bindings,
            pending_edges: [],
            label_items: [],
            pending_filters: []
@@ -682,12 +684,12 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # time an edge is visited with at least one bound endpoint it is lowered to
   # exactly one expand step. When a pass makes no progress while unbound
   # variables remain, the first unbound variable in pattern order gets a scan
-  # anchor and the loop continues. Returns the steps and the bound set after
+  # anchor and the loop continues. Returns the steps and the bindings after
   # the sweep.
   @spec expansion_steps([Pattern.edge()], [String.t()], MapSet.t(String.t())) ::
           {[Plan.step()], MapSet.t(String.t())}
-  defp expansion_steps(edges, variable_order, bound) do
-    expand_pass(edges, variable_order, %{steps: [], bound: bound})
+  defp expansion_steps(edges, variable_order, bindings) do
+    expand_pass(edges, variable_order, %{steps: [], bindings: bindings})
   end
 
   @spec anchored_variables([Plan.step()]) :: MapSet.t(String.t())
@@ -700,30 +702,31 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # steps lowered so far and the bound variables.
   @spec expand_pass([Pattern.edge()], [String.t()], %{
           steps: [Plan.step()],
-          bound: MapSet.t(String.t())
+          bindings: MapSet.t(String.t())
         }) :: {[Plan.step()], MapSet.t(String.t())}
   defp expand_pass(pending_edges, variable_order, state) do
-    {pass_steps, bound_after_pass, remaining} =
-      Enum.reduce(pending_edges, {[], state.bound, []}, fn edge,
-                                                           {steps_acc, bound_acc, remaining_acc} ->
-        case expand_for_edge(edge, bound_acc) do
+    {pass_steps, bindings_after_pass, remaining} =
+      Enum.reduce(pending_edges, {[], state.bindings, []}, fn edge,
+                                                              {steps_acc, bindings_acc,
+                                                               remaining_acc} ->
+        case expand_for_edge(edge, bindings_acc) do
           {:bind, step, variable} ->
-            {steps_acc ++ [step], MapSet.put(bound_acc, variable), remaining_acc}
+            {steps_acc ++ [step], MapSet.put(bindings_acc, variable), remaining_acc}
 
           {:check, step} ->
-            {steps_acc ++ [step], bound_acc, remaining_acc}
+            {steps_acc ++ [step], bindings_acc, remaining_acc}
 
           :none ->
-            {steps_acc, bound_acc, remaining_acc ++ [edge]}
+            {steps_acc, bindings_acc, remaining_acc ++ [edge]}
         end
       end)
 
-    state_after_pass = %{steps: state.steps ++ pass_steps, bound: bound_after_pass}
-    unbound = Enum.reject(variable_order, &MapSet.member?(bound_after_pass, &1))
+    state_after_pass = %{steps: state.steps ++ pass_steps, bindings: bindings_after_pass}
+    unbound = Enum.reject(variable_order, &MapSet.member?(bindings_after_pass, &1))
 
     cond do
       remaining == [] and unbound == [] ->
-        {state_after_pass.steps, state_after_pass.bound}
+        {state_after_pass.steps, state_after_pass.bindings}
 
       pass_steps != [] ->
         expand_pass(remaining, variable_order, state_after_pass)
@@ -737,15 +740,15 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # edge can make progress while unbound variables remain. An edge left
   # pending by a no-progress pass has two unbound endpoints, so an empty
   # unbound list cannot happen here; the catch-all keeps the function total.
-  @spec scan_unbound(%{steps: [Plan.step()], bound: MapSet.t(String.t())}, [String.t()]) ::
-          %{steps: [Plan.step()], bound: MapSet.t(String.t())}
+  @spec scan_unbound(%{steps: [Plan.step()], bindings: MapSet.t(String.t())}, [String.t()]) ::
+          %{steps: [Plan.step()], bindings: MapSet.t(String.t())}
   defp scan_unbound(state, unbound) do
     case unbound do
       [variable | _rest] ->
         %{
           state
           | steps: state.steps ++ [{:anchor, variable, :scan}],
-            bound: MapSet.put(state.bound, variable)
+            bindings: MapSet.put(state.bindings, variable)
         }
 
       [] ->
@@ -757,9 +760,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # the other; two bound endpoints only check the edge (the cycle check).
   @spec expand_for_edge(Pattern.edge(), MapSet.t(String.t())) ::
           {:bind, Plan.step(), String.t()} | {:check, Plan.step()} | :none
-  defp expand_for_edge(edge, bound) do
-    left_bound = MapSet.member?(bound, edge.left)
-    right_bound = MapSet.member?(bound, edge.right)
+  defp expand_for_edge(edge, bindings) do
+    left_bound = MapSet.member?(bindings, edge.left)
+    right_bound = MapSet.member?(bindings, edge.right)
 
     cond do
       left_bound and right_bound ->
