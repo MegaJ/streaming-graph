@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-25T05:59:46Z",
@@ -7,8 +7,8 @@
   "id": "sg-2ce",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Fix rule 5: clarify expand-order sweep and align the worked example",
   "type": "task",
-  "updated_at": "2026-12-25T05:59:46Z"
+  "updated_at": "2026-12-25T05:59:54Z"
 }
