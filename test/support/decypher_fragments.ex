@@ -15,7 +15,13 @@ defmodule StreamingGraph.Testing.DecypherFragments do
   alias StreamingGraph.Cypher.Parsed
   alias StreamingGraph.Cypher.Parser.DecypherPort
 
-  # Parses a query and lowers it through the one-shot normalizer.
+  # Parses a query and lowers it through the one-shot normalizer — parse and
+  # lower only, skipping the port's analyze step. The public
+  # `StreamingGraph.Cypher.parse_and_lower_one_shot_query/2` runs analyze in
+  # between, and the analyzer rejects several constructs before the normalizer
+  # sees them (it reports `MATCH (a) ... CREATE (a)` as "variable redeclared",
+  # CALL as "unknown procedure", a dynamic label as "unresolved variable"),
+  # which would hide the normalizer's own rejections these tests pin.
   def lower_one_shot(query_text) do
     with {:ok, parsed} <- DecypherPort.parse(query_text) do
       OneShot.normalize_one_shot_query(parsed)
