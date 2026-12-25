@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T13:03:01Z",
+  "description": "The test never cleans its /tmp/setup-worktree-N directory and System.unique_integer restarts per BEAM instance, so a second local run sees the previous run's log line and the lefthook pre-push hook flakes (hit during sg-it0). Fix by cleaning the tmp dir after/before each test (on_exit or setup) so local reruns are deterministic.",
+  "id": "sg-hms",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Fix test pollution in setup_worktree_test.exs (leaves /tmp/setup-worktree-N dirs)",
+  "type": "bug",
+  "updated_at": "2026-12-25T13:03:01Z"
+}
