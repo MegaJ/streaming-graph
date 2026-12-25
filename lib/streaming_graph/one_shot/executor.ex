@@ -49,17 +49,55 @@ defmodule StreamingGraph.OneShot.Executor do
   """
   @spec run(Plan.t(), parameters()) :: {:ok, [row()]} | {:error, Error.t()}
   def run(%Plan{} = plan, parameters) when is_map(parameters) do
-    execution = %__MODULE__{
-      plan: plan,
-      context_template: %OneShotExpression.Context{
-        parameters: parameters,
-        get_node_snapshot: &NodeRouter.get_node_snapshot/1
+    with_snapshot_cache(fn cache ->
+      execution = %__MODULE__{
+        plan: plan,
+        context_template: %OneShotExpression.Context{
+          parameters: parameters,
+          get_node_snapshot: cached_snapshot_lookup(cache)
+        }
       }
-    }
 
-    case execute_steps(plan.steps, [%{}], execution) do
-      {:ok, bindings} -> {:ok, output_rows(bindings, plan)}
-      {:error, error} -> {:error, error}
+      case execute_steps(plan.steps, [%{}], execution) do
+        {:ok, bindings} -> {:ok, output_rows(bindings, plan)}
+        {:error, error} -> {:error, error}
+      end
+    end)
+  end
+
+  @cache_table_options [:set, :private, read_concurrency: true]
+
+  # Runs the query with a per-query snapshot cache, so every read in the query
+  # sees the state a node had when it was first read (section 9.4). The cache
+  # lives in a private ETS table owned by the calling process, because the
+  # context's lookup closure must fill it while expressions evaluate.
+  @spec with_snapshot_cache((term() -> {:ok, [row()]} | {:error, Error.t()})) ::
+          {:ok, [row()]} | {:error, Error.t()}
+  defp with_snapshot_cache(run_when_cached) do
+    cache = :ets.new(:streaming_graph_one_shot_snapshot_cache, @cache_table_options)
+
+    try do
+      run_when_cached.(cache)
+    after
+      :ets.delete(cache)
+    end
+  end
+
+  # The lookup the context uses: the first read of a node fetches its state
+  # through NodeRouter and fills the cache; later reads in the same query reuse
+  # the cached state.
+  @spec cached_snapshot_lookup(term()) :: OneShotExpression.Context.snapshot_lookup()
+  defp cached_snapshot_lookup(cache) do
+    fn node_id ->
+      case :ets.lookup(cache, node_id) do
+        [{^node_id, node_state}] ->
+          node_state
+
+        [] ->
+          node_state = NodeRouter.get_node_snapshot(node_id)
+          true = :ets.insert(cache, {node_id, node_state})
+          node_state
+      end
     end
   end
 

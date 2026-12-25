@@ -5,6 +5,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.NodeId
+  alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.OneShot.Executor
   alias StreamingGraph.OneShot.Plan
@@ -441,6 +442,80 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         end)
 
       assert logged == ""
+    end
+  end
+
+  describe "snapshot cache (section 9.4)" do
+    test "a node read twice in one query is fetched from NodeRouter once" do
+      event = NodeId.from_values(["executor-test", "cached-event"])
+      :ok = NodeRouter.apply_write_operations(@file_id, [{:add_label, "File"}])
+      create_event_edge(event, @file_id)
+      Testing.wait_for_quiescence()
+
+      # The expand reads the file's snapshot, then the HasLabel filter reads it
+      # again; the per-query cache must fetch it from the node only once.
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:expand, "file", :incoming, "EVENT", "event"},
+            {:filter, %Expression.HasLabel{variable: "file", label: "File"}},
+            {:project, [{nil, variable("event")}], false}
+          ],
+          ["event"]
+        )
+
+      assert {:ok, [%{"event" => ^event}]} = run_traced(plan, %{"fileId" => @file_id})
+      assert snapshot_fetch_count() == 1
+    end
+  end
+
+  # Runs the plan in a spawned process traced for NodeRouter.get_node_snapshot
+  # calls, so the test can count the fetches the executor made.
+  defp run_traced(plan, parameters) do
+    snapshot_pattern = {NodeRouter, :get_node_snapshot, 1}
+    :erlang.trace_pattern(snapshot_pattern, [], [:local])
+
+    parent = self()
+
+    runner =
+      spawn(fn ->
+        receive do
+          {:run, plan, parameters} ->
+            send(parent, {:ran, Executor.run(plan, parameters)})
+
+            receive do
+              :stop -> :stopped
+            after
+              1_000 -> :stopped
+            end
+        after
+          1_000 -> :stopped
+        end
+      end)
+
+    :erlang.trace(runner, true, [:call, {:tracer, parent}])
+    send(runner, {:run, plan, parameters})
+
+    assert_receive({:ran, result}, 1_000)
+
+    :erlang.trace(runner, false, [:all])
+    send(runner, :stop)
+    :erlang.trace_pattern(snapshot_pattern, false, [:local])
+
+    result
+  end
+
+  # Counts the traced NodeRouter.get_node_snapshot calls still in the mailbox.
+  defp snapshot_fetch_count do
+    receive do
+      {:trace, _traced_pid, :call, {NodeRouter, :get_node_snapshot, [_node_id]}} ->
+        1 + snapshot_fetch_count()
+
+      {:trace, _traced_pid, :call, _other_mfa} ->
+        snapshot_fetch_count()
+    after
+      0 -> 0
     end
   end
 
