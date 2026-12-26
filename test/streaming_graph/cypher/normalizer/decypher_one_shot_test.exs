@@ -36,6 +36,16 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
       assert message =~ "CALL"
     end
 
+    # recentNodes is in the default catalog, so the analyzer passes the CALL
+    # through and the normalizer's own rejection is what the public boundary
+    # reports.
+    test "rejects a cataloged CALL through the public boundary naming the construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               Cypher.parse_and_lower_one_shot_query("MATCH (n) CALL recentNodes(1) RETURN n")
+
+      assert message =~ "CALL"
+    end
+
     test "rejects OPTIONAL MATCH naming the construct" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
                Cypher.parse_and_lower_one_shot_query("MATCH (n) OPTIONAL MATCH (m) RETURN n")
