@@ -874,6 +874,7 @@ lib/streaming_graph/cypher/normalizer/one_shot.ex         Normalizer.OneShot beh
 lib/streaming_graph/cypher/normalizer/decypher.ex                 standing-query lowering
 lib/streaming_graph/cypher/normalizer/decypher/expression.ex      expression lowering (M6)
 lib/streaming_graph/cypher/normalizer/decypher/pattern.ex         path, node, and relationship lowering (M6)
+lib/streaming_graph/cypher/normalizer/decypher/bfs.ex           BFS expansion drain (M6, section 10.5)
 lib/streaming_graph/cypher/normalizer/decypher/one_shot.ex        plan lowering (M6, section 10.5)
 lib/streaming_graph/one_shot/plan.ex           plan IR (M6, section 9.3)
 lib/streaming_graph/one_shot/expression.ex     expression evaluation against a binding (M6)

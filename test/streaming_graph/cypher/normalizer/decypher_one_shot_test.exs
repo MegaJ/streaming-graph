@@ -5,7 +5,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
   alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
-  alias StreamingGraph.Cypher.Normalizer.Decypher.OneShot
+  alias StreamingGraph.Cypher.Normalizer.Decypher.BFS
   alias StreamingGraph.OneShot.Plan
   alias StreamingGraph.Testing.DecypherFragments
   alias StreamingGraph.Testing.SweepOracle
@@ -468,7 +468,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
         bindings = MapSet.new(anchors)
 
         {:ok, %{steps: bfs_steps, bindings: bfs_bindings}} =
-          OneShot.drain_expansion(edges, variable_order, %{
+          BFS.drain(edges, variable_order, %{
             bindings: bindings,
             steps: [],
             unplaced: []

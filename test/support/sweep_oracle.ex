@@ -11,7 +11,7 @@ defmodule StreamingGraph.Testing.SweepOracle do
   comparison is on what each lowers, not the order.
   """
 
-  alias StreamingGraph.Cypher.Normalizer.Decypher.OneShot
+  alias StreamingGraph.Cypher.Normalizer.Decypher.BFS
   alias StreamingGraph.Cypher.Normalizer.Decypher.Pattern
   alias StreamingGraph.OneShot.Plan
 
@@ -39,7 +39,7 @@ defmodule StreamingGraph.Testing.SweepOracle do
       Enum.reduce(pending_edges, {[], state.bindings, []}, fn edge,
                                                               {steps_acc, bindings_acc,
                                                                remaining_acc} ->
-        case OneShot.expand_for_edge(edge, bindings_acc) do
+        case BFS.expand_for_edge(edge, bindings_acc) do
           {:bind, step, variable} ->
             {steps_acc ++ [step], MapSet.put(bindings_acc, variable), remaining_acc}
 
