@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T09:20:36Z",
+  "description": "",
+  "id": "sg-516",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Remove NodeRouter.create_edge/3; test seeding to apply_edge/3 (see #169)",
+  "type": "task",
+  "updated_at": "2026-12-26T09:20:36Z"
+}
