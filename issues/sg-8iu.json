@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T09:20:34Z",
+  "description": "",
+  "id": "sg-8iu",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Upgrade Reach to 2.8.x and configure .reach.exs for this repo (see #171)",
+  "type": "task",
+  "updated_at": "2026-12-26T09:20:34Z"
+}
