@@ -31,8 +31,11 @@ defmodule StreamingGraph.Application do
   @doc false
   # `:enabled` (default true) decides whether the long-lived Cypher parser port
   # starts under the application supervisor. `:name` (default: the module name)
-  # is the registered name callers address; every other key is passed through to
-  # `DecypherPort.start_link/1`.
+  # is the registered name callers address. `:executable_path` is application
+  # config, not a start_link option: it stays in the app env so
+  # `DecypherPort` resolves it during init/1 and builds the port on demand when
+  # the binary is missing (fresh checkout/worktree). Every other key is passed
+  # through to `DecypherPort.start_link/1`.
   @spec decypher_parser_child_specs(keyword()) :: [
           Supervisor.child_spec() | {module(), keyword()}
         ]
@@ -40,7 +43,7 @@ defmodule StreamingGraph.Application do
     if Keyword.get(config, :enabled, true) do
       port_options =
         config
-        |> Keyword.delete(:enabled)
+        |> Keyword.drop([:enabled, :executable_path])
         |> Keyword.put_new(:name, StreamingGraph.Cypher.Parser.DecypherPort.default_server())
 
       [{StreamingGraph.Cypher.Parser.DecypherPort, port_options}]

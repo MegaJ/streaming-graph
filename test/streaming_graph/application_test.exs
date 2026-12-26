@@ -32,12 +32,17 @@ defmodule StreamingGraph.ApplicationTest do
       assert port_options == [name: DecypherPort]
     end
 
-    test "passes executable and custom name through and drops the enabled flag" do
+    test "resolves the configured executable_path from application config and drops enabled" do
+      # `executable_path` in application config is an expected location, not an
+      # explicit start_link option: DecypherPort resolves it from the app env
+      # itself and builds on demand when the binary is missing, so passing it
+      # through would turn a fresh worktree's unbuilt port into a fail-fast
+      # application startup error.
       config = [enabled: true, name: :custom_parser, executable_path: "/tmp/port"]
 
       assert [{DecypherPort, port_options}] = Application.decypher_parser_child_specs(config)
       assert Keyword.fetch!(port_options, :name) == :custom_parser
-      assert Keyword.fetch!(port_options, :executable_path) == "/tmp/port"
+      refute Keyword.has_key?(port_options, :executable_path)
       refute Keyword.has_key?(port_options, :enabled)
     end
 
