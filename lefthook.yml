@@ -6,7 +6,7 @@ pre-push:
     credo:
       run: mix credo --strict
     test:
-      run: mix test
+      run: mix test --warnings-as-errors
 
 post-checkout:
   commands:
