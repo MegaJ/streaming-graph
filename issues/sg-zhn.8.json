@@ -6,14 +6,15 @@
   "blocks": [
     "sg-zhn.9"
   ],
+  "closed_at": "2026-12-26T02:07:55Z",
   "created": "2026-12-22T06:03:46Z",
   "description": "Execute the write steps. Spec: docs/ARCHITECTURE.md sections 6.1 (`apply_edge/3`) and 9.5.\n\nScope\n- `NodeRouter.apply_edge/3`: synchronous edge creation. Both half-edges are delivered as direct write batches through `apply_write_operations/2`, so the caller continues only after both are applied. `create_edge/3` stays asynchronous. Build half-edges with the existing `HalfEdge` helpers rather than tuple literals so sg-gvb (struct migration) stays compatible.\n- Executor: create `run(plan, parameters)` if it does not exist yet. `anchor`: evaluate the id expression once (16-byte or string-form id via `NodeId.parse/1`); `:scan` anchors return `{:error, %Error{kind: :unsupported}}` for now. `filter`: `OneShot.Expression` evaluates to `true`. `set_property` and `set_label` evaluate their expression for every row first (reads), group operations by node id in row order, and send one `NodeRouter.apply_write_operations/2` batch per node. `create_edge` calls `NodeRouter.apply_edge/3` once per binding. Bindings are unchanged by write steps. `expand` and `project` return `{:error, %Error{kind: :unsupported}}` for now; M6.7 adds them, and the read path is not a prerequisite of this slice.\n\nAcceptance\n- Running the endpoint ingest query with one record builds `process -\u003e event -\u003e object` with the labels and properties from section 10.2; running it again changes nothing (assert through `get_node_snapshot/1`).\n- The network ingest query builds `source -\u003e event -\u003e destination` with the concatenated address.\n- Writes made by a query are not visible to that query's own reads (section 9.4).\n- `mix ci` green.",
   "id": "sg-zhn.8",
   "labels": [],
   "parent": "sg-zhn",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "M6.8: One-shot executor write path",
   "type": "task",
-  "updated_at": "2026-12-26T01:47:36Z"
+  "updated_at": "2026-12-26T02:07:55Z"
 }
