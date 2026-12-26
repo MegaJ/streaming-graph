@@ -74,6 +74,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.Cypher.Normalizer.Decypher.Ast
+  alias StreamingGraph.Cypher.Normalizer.Decypher.BFS
   alias StreamingGraph.Cypher.Normalizer.Decypher.Expression, as: DecypherExpression
   alias StreamingGraph.Cypher.Normalizer.Decypher.Pattern
   alias StreamingGraph.Cypher.Parsed
@@ -102,7 +103,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   """
   @type patterns :: %{
           edges: [Pattern.edge()],
-          variable_order: [String.t()],
+          pattern_variable_order: [String.t()],
           label_items: [{String.t(), String.t()}]
         }
 
@@ -117,7 +118,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
           steps: [Plan.step()],
           bindings: MapSet.t(String.t()),
           anchored: MapSet.t(String.t()),
-          variable_order: [String.t()],
+          pattern_variable_order: [String.t()],
           pending_edges: [Pattern.edge()],
           label_items: [{String.t(), String.t()}],
           pending_filters: [Expression.t()]
@@ -172,7 +173,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
       steps: [],
       bindings: MapSet.new(),
       anchored: MapSet.new(),
-      variable_order: [],
+      pattern_variable_order: [],
       pending_edges: [],
       label_items: [],
       pending_filters: []
@@ -614,7 +615,11 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
            bindings: MapSet.union(state.bindings, anchored_variables(anchors)),
            anchored: anchored,
            pending_edges: state.pending_edges ++ patterns.edges,
-           variable_order: merge_variable_order(state.variable_order, patterns.variable_order),
+           pattern_variable_order:
+             merge_pattern_variable_order(
+               state.pattern_variable_order,
+               patterns.pattern_variable_order
+             ),
            label_items: state.label_items ++ patterns.label_items,
            pending_filters: state.pending_filters ++ filters
        }}
@@ -718,150 +723,69 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   defp id_argument_variable(_expression), do: :error
 
   # Flushes the pending MATCH material into the steps (rules 5 and 6 of
-  # section 10.5): the expansion sweep over the pending edges, then the label
-  # and WHERE filters placed after the steps that bind their last referenced
-  # variable. Write and projection clauses flush first so their bound-variable
-  # checks see every binding the MATCH contributes.
+  # section 10.5): the BFS in `OneShot.BFS` lowers each pending edge exactly
+  # once and attaches the filters as their variables become bound. Write and
+  # projection clauses flush first so their bound-variable checks see every
+  # binding the MATCH contributes.
   @spec flush_pending(state()) :: {:ok, state()} | {:error, Error.t()}
   defp flush_pending(state) do
-    {expansion, bindings} =
-      expansion_steps(state.pending_edges, state.variable_order, state.bindings)
+    filters = Enum.map(state.label_items, &has_label_filter/1) ++ state.pending_filters
+    {placements, unplaced} = split_placeable_filters(filters, state.steps, state.bindings)
 
-    steps = state.steps ++ expansion
+    case BFS.drain(state.pending_edges, state.pattern_variable_order, %{
+           bindings: state.bindings,
+           steps: insert_filters(state.steps, placements),
+           unplaced: unplaced
+         }) do
+      {:ok, %{steps: steps, bindings: bindings}} ->
+        {:ok,
+         %{
+           state
+           | steps: steps,
+             bindings: bindings,
+             pending_edges: [],
+             label_items: [],
+             pending_filters: []
+         }}
 
-    with {:ok, placements} <- filter_placements(steps, state.label_items, state.pending_filters) do
-      {:ok,
-       %{
-         state
-         | steps: insert_filters(steps, placements),
-           bindings: bindings,
-           pending_edges: [],
-           label_items: [],
-           pending_filters: []
-       }}
+      {:error, _} = error ->
+        error
     end
   end
 
-  # Builds the expansion steps over the pending edges (rule 5 of section
-  # 10.5): the edges are visited in text order, again and again; the first
-  # time an edge is visited with at least one bound endpoint it is lowered to
-  # exactly one expand step. When a pass makes no progress while unbound
-  # variables remain, the first unbound variable in pattern order gets a scan
-  # anchor and the loop continues. Returns the steps and the bindings after
-  # the sweep.
-  @spec expansion_steps([Pattern.edge()], [String.t()], MapSet.t(String.t())) ::
-          {[Plan.step()], MapSet.t(String.t())}
-  defp expansion_steps(edges, variable_order, bindings) do
-    expand_pass(edges, variable_order, %{steps: [], bindings: bindings})
+  # Splits one flush's filters (rule 6): a filter whose variables are all
+  # bound already goes in at its insertion index over the existing steps, and
+  # the rest stay unplaced for the BFS to attach as their variables become
+  # bound. The MATCH labels come first (has_label filters), then the WHERE
+  # conjuncts, both in query order.
+  @spec split_placeable_filters([Expression.t()], [Plan.step()], MapSet.t(String.t())) ::
+          {[{integer(), Expression.t()}], [Expression.t()]}
+  defp split_placeable_filters(filters, steps, bindings) do
+    binding_map = binding_indices(steps)
+
+    {placeable, unplaced} =
+      Enum.split_with(filters, fn filter ->
+        MapSet.size(Expression.compute_unbound_variables(filter, bindings)) == 0
+      end)
+
+    {Enum.map(placeable, &{compute_insertion_index(&1, binding_map), &1}), unplaced}
+  end
+
+  # The insertion index of one already-placeable filter (rule 6): immediately
+  # after the step that binds the last of the variables it references; a
+  # filter that references no variable goes before the first step.
+  @spec compute_insertion_index(Expression.t(), %{optional(String.t()) => non_neg_integer()}) ::
+          integer()
+  defp compute_insertion_index(filter, binding_map) do
+    filter
+    |> Expression.collect_variables_in_text_order()
+    |> Enum.map(&Map.fetch!(binding_map, &1))
+    |> Enum.max(fn -> -1 end)
   end
 
   @spec anchored_variables([Plan.step()]) :: MapSet.t(String.t())
   defp anchored_variables(anchors) do
     MapSet.new(anchors, fn {:anchor, variable, _anchor} -> variable end)
-  end
-
-  # One pass over the pending edges in text order; recursion continues until
-  # every edge is lowered and every variable is bound. The state carries the
-  # steps lowered so far and the bound variables.
-  @spec expand_pass([Pattern.edge()], [String.t()], %{
-          steps: [Plan.step()],
-          bindings: MapSet.t(String.t())
-        }) :: {[Plan.step()], MapSet.t(String.t())}
-  defp expand_pass(pending_edges, variable_order, state) do
-    {pass_steps, bindings_after_pass, remaining} =
-      Enum.reduce(pending_edges, {[], state.bindings, []}, fn edge,
-                                                              {steps_acc, bindings_acc,
-                                                               remaining_acc} ->
-        case expand_for_edge(edge, bindings_acc) do
-          {:bind, step, variable} ->
-            {steps_acc ++ [step], MapSet.put(bindings_acc, variable), remaining_acc}
-
-          {:check, step} ->
-            {steps_acc ++ [step], bindings_acc, remaining_acc}
-
-          :none ->
-            {steps_acc, bindings_acc, remaining_acc ++ [edge]}
-        end
-      end)
-
-    state_after_pass = %{steps: state.steps ++ pass_steps, bindings: bindings_after_pass}
-    unbound = Enum.reject(variable_order, &MapSet.member?(bindings_after_pass, &1))
-
-    cond do
-      remaining == [] and unbound == [] ->
-        {state_after_pass.steps, state_after_pass.bindings}
-
-      pass_steps != [] ->
-        expand_pass(remaining, variable_order, state_after_pass)
-
-      true ->
-        expand_pass(remaining, variable_order, scan_unbound(state_after_pass, unbound))
-    end
-  end
-
-  # Scans the first unbound variable in pattern order (rule 5 fallback): no
-  # edge can make progress while unbound variables remain. An edge left
-  # pending by a no-progress pass has two unbound endpoints, so an empty
-  # unbound list cannot happen here; the catch-all keeps the function total.
-  @spec scan_unbound(%{steps: [Plan.step()], bindings: MapSet.t(String.t())}, [String.t()]) ::
-          %{steps: [Plan.step()], bindings: MapSet.t(String.t())}
-  defp scan_unbound(state, unbound) do
-    case unbound do
-      [variable | _rest] ->
-        %{
-          state
-          | steps: state.steps ++ [{:anchor, variable, :scan}],
-            bindings: MapSet.put(state.bindings, variable)
-        }
-
-      [] ->
-        state
-    end
-  end
-
-  # Lowers one edge with at least one bound endpoint: one bound endpoint binds
-  # the other; two bound endpoints only check the edge (the cycle check).
-  @spec expand_for_edge(Pattern.edge(), MapSet.t(String.t())) ::
-          {:bind, Plan.step(), String.t()} | {:check, Plan.step()} | :none
-  defp expand_for_edge(edge, bindings) do
-    left_bound = MapSet.member?(bindings, edge.left)
-    right_bound = MapSet.member?(bindings, edge.right)
-
-    cond do
-      left_bound and right_bound ->
-        {:check, {:expand, edge.left, edge.direction_from_left, edge.edge_type, edge.right}}
-
-      left_bound ->
-        {:bind,
-         {:expand, edge.left, Pattern.edge_direction(edge, edge.left), edge.edge_type,
-          edge.right}, edge.right}
-
-      right_bound ->
-        {:bind,
-         {:expand, edge.right, Pattern.edge_direction(edge, edge.right), edge.edge_type,
-          edge.left}, edge.left}
-
-      true ->
-        :none
-    end
-  end
-
-  # Computes every filter's insertion point (rule 6): immediately after the
-  # step that binds the last of the variables it references; a filter that
-  # references no variable goes before the first step. The MATCH labels come
-  # first (has_label filters), then the WHERE conjuncts, both in query order.
-  @spec filter_placements([Plan.step()], [{String.t(), String.t()}], [Expression.t()]) ::
-          {:ok, [{integer(), Expression.t()}]} | {:error, Error.t()}
-  defp filter_placements(steps, label_items, where_filters) do
-    filters = Enum.map(label_items, &has_label_filter/1) ++ where_filters
-    bindings = binding_indices(steps)
-
-    Enum.reduce_while(filters, {:ok, []}, fn filter_expression, {:ok, placements} ->
-      case placement_index(filter_expression, bindings) do
-        {:ok, index} -> {:cont, {:ok, placements ++ [{index, filter_expression}]}}
-        {:error, _} = error -> {:halt, error}
-      end
-    end)
   end
 
   # Wraps one (variable, label) item into its HasLabel filter expression: a
@@ -893,64 +817,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     end)
   end
 
-  # Returns the insertion point for one filter, or an error naming the
-  # variable no step binds.
-  @spec placement_index(Expression.t(), %{optional(String.t()) => non_neg_integer()}) ::
-          {:ok, integer()} | {:error, Error.t()}
-  defp placement_index(filter_expression, bindings) do
-    variables = expression_variables(filter_expression)
-
-    if MapSet.size(variables) == 0 do
-      {:ok, -1}
-    else
-      latest_binding_index(variables, bindings)
-    end
-  end
-
-  # The largest binding index among the variables, or an error naming the
-  # first variable no step binds.
-  @spec latest_binding_index(MapSet.t(String.t()), %{optional(String.t()) => non_neg_integer()}) ::
-          {:ok, integer()} | {:error, Error.t()}
-  defp latest_binding_index(variables, bindings) do
-    Enum.reduce_while(MapSet.to_list(variables), {:ok, -1}, fn variable, {:ok, latest} ->
-      case Map.fetch(bindings, variable) do
-        {:ok, index} -> {:cont, {:ok, max(latest, index)}}
-        :error -> {:halt, unbound_filter_variable(variable)}
-      end
-    end)
-  end
-
-  @spec unbound_filter_variable(String.t()) :: {:error, Error.t()}
-  defp unbound_filter_variable(variable) do
-    {:error,
-     Error.new(:unsupported, "filter references unbound variable #{variable}",
-       details: %{variable: variable}
-     )}
-  end
-
-  # Collects the variable names one expression references.
-  @spec expression_variables(Expression.t()) :: MapSet.t(String.t())
-  defp expression_variables(%Expression.Variable{name: name}), do: MapSet.new([name])
-  defp expression_variables(%Expression.Property{base: base}), do: expression_variables(base)
-  defp expression_variables(%Expression.HasLabel{variable: variable}), do: MapSet.new([variable])
-
-  defp expression_variables(%Expression.Function{arguments: arguments}) do
-    Enum.reduce(arguments, MapSet.new(), fn argument, variables ->
-      MapSet.union(variables, expression_variables(argument))
-    end)
-  end
-
-  defp expression_variables(%Expression.Binary{left: left, right: right}),
-    do: MapSet.union(expression_variables(left), expression_variables(right))
-
-  defp expression_variables(%Expression.Not{operand: operand}), do: expression_variables(operand)
-
-  defp expression_variables(%Expression.IsNull{operand: operand}),
-    do: expression_variables(operand)
-
-  defp expression_variables(%Expression.Literal{}), do: MapSet.new()
-  defp expression_variables(%Expression.Parameter{}), do: MapSet.new()
-
   # Inserts the filters into the steps: each at its computed index (immediately
   # after the binding step), a no-variable filter before the first step.
   @spec insert_filters([Plan.step()], [{integer(), Expression.t()}]) :: [Plan.step()]
@@ -981,7 +847,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     end
   end
 
-  defp empty_patterns, do: %{edges: [], variable_order: [], label_items: []}
+  defp empty_patterns, do: %{edges: [], pattern_variable_order: [], label_items: []}
 
   # Returns the path parts of a MATCH clause's pattern.
   @spec pattern_parts(term()) :: {:ok, [term()]} | {:error, Error.t()}
@@ -1010,14 +876,23 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     with {:ok, fragment} <- path_fragment(part),
          {:ok, label_items, start_variable} <- check_path_nodes(fragment),
          {:ok, path} <- Pattern.extract_path(part) do
-      ordered_variables =
-        if path.edges == [] do
-          [start_variable]
-        else
-          [start_variable | Enum.map(path.edges, fn edge -> edge.right end)]
-        end
+      {:ok,
+       %{
+         edges: path.edges,
+         label_items: label_items,
+         pattern_variable_order: collect_variables_in_text_order(start_variable, path.edges)
+       }}
+    end
+  end
 
-      {:ok, %{edges: path.edges, label_items: label_items, variable_order: ordered_variables}}
+  # Collects one path's variables in first-appearance text order: the start
+  # node, then each edge's right node — text position, not arrow direction.
+  @spec collect_variables_in_text_order(String.t(), [Pattern.edge()]) :: [String.t()]
+  defp collect_variables_in_text_order(start_variable, edges) do
+    if edges == [] do
+      [start_variable]
+    else
+      [start_variable | Enum.map(edges, fn edge -> edge.right end)]
     end
   end
 
@@ -1146,14 +1021,20 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   defp merge_patterns(accumulated, lowered) do
     %{
       edges: accumulated.edges ++ lowered.edges,
-      variable_order: merge_variable_order(accumulated.variable_order, lowered.variable_order),
+      pattern_variable_order:
+        merge_pattern_variable_order(
+          accumulated.pattern_variable_order,
+          lowered.pattern_variable_order
+        ),
       label_items: accumulated.label_items ++ lowered.label_items
     }
   end
 
-  @spec merge_variable_order([String.t()], [String.t()]) :: [String.t()]
-  defp merge_variable_order(existing, additional),
-    do: existing ++ Enum.reject(additional, &(&1 in existing))
+  # Appends the additional variables that are not collected yet, in text
+  # order; the uniq also drops a duplicate a self-loop contributes within
+  # one path.
+  @spec merge_pattern_variable_order([String.t()], [String.t()]) :: [String.t()]
+  defp merge_pattern_variable_order(existing, additional), do: Enum.uniq(existing ++ additional)
 
   # Returns the RETURN clause map, or nil when the query has none (for
   # example an update-only query).
