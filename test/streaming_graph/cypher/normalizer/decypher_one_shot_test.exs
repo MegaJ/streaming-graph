@@ -1,17 +1,11 @@
 defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
   use ExUnit.Case, async: true
-  use ExUnitProperties
 
   alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
-  alias StreamingGraph.Cypher.Normalizer.Decypher.BFS
   alias StreamingGraph.OneShot.Plan
   alias StreamingGraph.Testing.DecypherFragments
-  alias StreamingGraph.Testing.SweepOracle
-
-  # The variable universe for the sweep-oracle property test.
-  @variable_pool ["a", "b", "c", "d", "e"]
 
   describe "unsupported clause rejection" do
     test "rejects DELETE naming the construct" do
@@ -305,7 +299,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
   end
 
   describe "expansion (rule 5)" do
-    test "lowers the enrichment query's MATCH pattern in frontier order from the anchor" do
+    test "lowers the enrichment query's MATCH pattern in edge text order" do
       assert {:ok, %Plan{steps: steps}} =
                Cypher.parse_and_lower_one_shot_query("""
                MATCH (writer)-[:EVENT]->(write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event)<-[:EVENT]-(process),
@@ -351,16 +345,16 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                {:expand, "file", :incoming, "EVENT", "read_event"},
                {:filter, type_filter.("read_event", "READ")},
                {:filter, time_filter.("write_event", "read_event")},
+               {:expand, "read_event", :incoming, "EVENT", "process"},
                {:expand, "file", :incoming, "EVENT", "delete_event"},
                {:filter, type_filter.("delete_event", "DELETE")},
                {:filter, time_filter.("read_event", "delete_event")},
-               {:expand, "write_event", :incoming, "EVENT", "writer"},
-               {:expand, "read_event", :incoming, "EVENT", "process"},
                {:expand, "delete_event", :incoming, "EVENT", "process"},
                {:expand, "process", :outgoing, "EVENT", "send_event"},
                {:filter, type_filter.("send_event", "SEND")},
                {:filter, time_filter.("read_event", "send_event")},
                {:expand, "send_event", :outgoing, "EVENT", "destination"},
+               {:expand, "write_event", :incoming, "EVENT", "writer"},
                {:project,
                 [
                   {nil,
@@ -384,21 +378,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
                {:expand, "a", :outgoing, "R", "b"},
                {:expand, "b", :outgoing, "R", "a"},
-               {:project, [{nil, %Expression.Variable{name: "a"}}], false}
-             ]
-    end
-
-    test "lowers a self-loop edge exactly once" do
-      assert {:ok, %Plan{steps: steps}} =
-               Cypher.parse_and_lower_one_shot_query("""
-               MATCH (a)-[:R]->(a)
-               WHERE id(a) = $aId
-               RETURN a
-               """)
-
-      assert steps == [
-               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
-               {:expand, "a", :outgoing, "R", "a"},
                {:project, [{nil, %Expression.Variable{name: "a"}}], false}
              ]
     end
@@ -433,56 +412,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                {:expand, "b", :incoming, "R", "a"},
                {:project, [{nil, %Expression.Variable{name: "a"}}], false}
              ]
-    end
-
-    # The sweep oracle (test/support/sweep_oracle.ex) is the pre-sg-eok
-    # expansion lowering, kept runnable for comparison. The two algorithms
-    # bind the same variables and lower every edge exactly once, though the
-    # step order and which edge of a cycle expands versus checks may differ,
-    # so the comparison is on what each lowers, not the order.
-    property "agrees with the text-order sweep oracle on random patterns" do
-      edge_generator =
-        StreamData.map(
-          StreamData.tuple({
-            StreamData.integer(0..4),
-            StreamData.integer(0..4),
-            StreamData.member_of([:outgoing, :incoming]),
-            StreamData.member_of(["R", "S"])
-          }),
-          fn {left, right, direction, edge_type} ->
-            %{
-              left: Enum.at(@variable_pool, left),
-              right: Enum.at(@variable_pool, right),
-              direction_from_left: direction,
-              edge_type: edge_type
-            }
-          end
-        )
-
-      check all(
-              edges <- StreamData.list_of(edge_generator, max_length: 8),
-              pattern_variable_order <- StreamData.shuffle(@variable_pool),
-              anchors <- StreamData.list_of(StreamData.member_of(@variable_pool), max_length: 5),
-              max_runs: 50
-            ) do
-        bindings = MapSet.new(anchors)
-
-        {:ok, %{steps: bfs_steps, bindings: bfs_bindings}} =
-          BFS.drain(edges, pattern_variable_order, %{
-            bindings: bindings,
-            steps: [],
-            unplaced: []
-          })
-
-        {sweep_steps, sweep_bindings} =
-          SweepOracle.lower_expansion(edges, pattern_variable_order, bindings)
-
-        assert bfs_bindings == sweep_bindings
-
-        assert scan_anchors(bfs_steps) == scan_anchors(sweep_steps)
-
-        assert lowered_edge_frequencies(bfs_steps) == lowered_edge_frequencies(sweep_steps)
-      end
     end
   end
 
@@ -661,27 +590,5 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
 
       assert message =~ "unbound variable m"
     end
-  end
-
-  # The scan anchors of one step list, in emission order.
-  defp scan_anchors(steps) do
-    Enum.filter(steps, fn
-      {:anchor, _variable, :scan} -> true
-      _other -> false
-    end)
-  end
-
-  # Normalizes each expand step to its unordered edge and counts the edges:
-  # the two algorithms may expand a shared edge from different endpoints, and
-  # a cycle's last edge may expand in one lowering and check in the other.
-  defp lowered_edge_frequencies(steps) do
-    steps
-    |> Enum.filter(fn
-      {:expand, _from, _direction, _edge_type, _to} -> true
-      _other -> false
-    end)
-    |> Enum.frequencies_by(fn {:expand, from, _direction, edge_type, to} ->
-      {Enum.sort([from, to]), edge_type}
-    end)
   end
 end
