@@ -244,6 +244,37 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       assert message =~ "unbound"
     end
 
+    test "flushes the MATCH expansion before checking the CREATE endpoints" do
+      expected_steps = [
+        {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+        {:expand, "a", :outgoing, "R", "b"},
+        {:create_edge, "a", "S", "b"},
+        {:project, [{nil, %Expression.Variable{name: "a"}}], false}
+      ]
+
+      assert {:ok, %Plan{steps: steps}} =
+               DecypherFragments.lower_one_shot("""
+               MATCH (a)-[:R]->(b)
+               WHERE id(a) = $aId
+               CREATE (a)-[:S]->(b)
+               RETURN a
+               """)
+
+      assert steps == expected_steps
+    end
+
+    test "rejects an unbound endpoint naming the constraint" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               DecypherFragments.lower_one_shot("""
+               MATCH (a)
+               WHERE id(a) = $aId
+               CREATE (a)-[:R]->(b)
+               RETURN a
+               """)
+
+      assert message =~ "unbound"
+    end
+
     test "rejects labels on a CREATE node" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
                DecypherFragments.lower_one_shot("""
