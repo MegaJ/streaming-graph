@@ -299,7 +299,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
   end
 
   describe "expansion (rule 5)" do
-    test "lowers the enrichment query's MATCH pattern in edge text order" do
+    test "lowers the enrichment query's MATCH pattern in frontier order from the anchor" do
       assert {:ok, %Plan{steps: steps}} =
                Cypher.parse_and_lower_one_shot_query("""
                MATCH (writer)-[:EVENT]->(write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event)<-[:EVENT]-(process),
@@ -345,16 +345,16 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
                {:expand, "file", :incoming, "EVENT", "read_event"},
                {:filter, type_filter.("read_event", "READ")},
                {:filter, time_filter.("write_event", "read_event")},
-               {:expand, "read_event", :incoming, "EVENT", "process"},
                {:expand, "file", :incoming, "EVENT", "delete_event"},
                {:filter, type_filter.("delete_event", "DELETE")},
                {:filter, time_filter.("read_event", "delete_event")},
+               {:expand, "write_event", :incoming, "EVENT", "writer"},
+               {:expand, "read_event", :incoming, "EVENT", "process"},
                {:expand, "delete_event", :incoming, "EVENT", "process"},
                {:expand, "process", :outgoing, "EVENT", "send_event"},
                {:filter, type_filter.("send_event", "SEND")},
                {:filter, time_filter.("read_event", "send_event")},
                {:expand, "send_event", :outgoing, "EVENT", "destination"},
-               {:expand, "write_event", :incoming, "EVENT", "writer"},
                {:project,
                 [
                   {nil,
