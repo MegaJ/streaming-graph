@@ -2,13 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-26T07:32:45Z",
+  "close_reason": "pre-push format hook prunes stale Emacs .#* lock symlinks before mix format",
   "created": "2026-12-26T07:30:34Z",
   "description": "Stale Emacs lock symlinks (.#foo.ex) left when a buffer's file is deleted make the pre-push hook fail: mix format matches them via the .formatter.exs globs and crashes reading the dangling link target. Prune them in the hook's format command before running mix format --check-formatted.",
   "id": "sg-4hc",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "pre-push hook deletes stale Emacs lock symlinks before mix format",
   "type": "task",
-  "updated_at": "2026-12-26T07:31:01Z"
+  "updated_at": "2026-12-26T07:32:45Z"
 }
