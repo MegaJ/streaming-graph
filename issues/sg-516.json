@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-26T09:20:36Z",
@@ -7,8 +7,8 @@
   "id": "sg-516",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Remove NodeRouter.create_edge/3; test seeding to apply_edge/3 (see #169)",
   "type": "task",
-  "updated_at": "2026-12-26T09:20:36Z"
+  "updated_at": "2026-12-26T09:21:16Z"
 }
