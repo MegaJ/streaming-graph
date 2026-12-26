@@ -222,6 +222,26 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).labels) == ["Process"]
     end
 
+    test "a read later in the same query does not see the query's own write" do
+      :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "kind", "old"}])
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:set_property, "n", "kind", literal("new")},
+            {:project, [{nil, property_on("n", "kind")}], false}
+          ],
+          ["n.kind"]
+        )
+
+      # The projection reads the node through the per-query snapshot cache, so
+      # it must still see the state the node had before the write, while the
+      # graph itself holds the written value once the query returns.
+      assert {:ok, [%{"n.kind" => "old"}]} = Executor.run(plan, %{"nId" => @file_id})
+      assert NodeRouter.get_node_snapshot(@file_id).properties["kind"] == "new"
+    end
+
     test "a write expression is evaluated per binding" do
       left = NodeId.from_values(["executor-test", "left"])
       right = NodeId.from_values(["executor-test", "right"])

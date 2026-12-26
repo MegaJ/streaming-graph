@@ -17,6 +17,14 @@ defmodule StreamingGraph.OneShot.Executor do
   context's node-snapshot lookup, and runtime errors — a missing parameter, an
   unknown function, an id expression that is not a node id — fail the query
   with `%StreamingGraph.Cypher.Error{kind: :semantic}`.
+
+  Write steps leave the bindings unchanged: consecutive `set_property` and
+  `set_label` steps evaluate their expressions for every binding, merge into
+  one synchronous write batch per node (`NodeRouter.apply_write_operations/2`),
+  and the execution continues only once every batch is applied. Reads within
+  one query never see the writes that same query issued: every read sees the
+  state a node had when the query first read it, and the first read of a
+  written node is pinned to its pre-write state.
   """
 
   alias StreamingGraph.Cypher.Error
@@ -273,7 +281,7 @@ defmodule StreamingGraph.OneShot.Executor do
     {write_steps, remaining} = Enum.split_while(steps, &write_step?/1)
 
     with {:ok, batches} <- write_batches(write_steps, bindings, execution) do
-      :ok = apply_write_batches(batches)
+      :ok = apply_write_batches(batches, execution)
       execute_steps(remaining, bindings, execution)
     end
   end
@@ -363,10 +371,15 @@ defmodule StreamingGraph.OneShot.Executor do
   end
 
   # Applies every batch, continuing only once each write is applied by its
-  # node: NodeRouter's direct write path is a synchronous call.
-  @spec apply_write_batches([{NodeId.t(), [term()]}]) :: :ok
-  defp apply_write_batches(batches) do
+  # node: NodeRouter's direct write path is a synchronous call. Before the
+  # first batch to a node, the per-query snapshot cache is warmed with the
+  # node's pre-write state, so every later read in the same query — including
+  # a first read that would otherwise happen after the write — keeps seeing
+  # the state the node had before this query wrote to it.
+  @spec apply_write_batches([{NodeId.t(), [term()]}], t()) :: :ok
+  defp apply_write_batches(batches, execution) do
     Enum.each(batches, fn {node_id, operations} ->
+      execution.context_template.get_node_snapshot.(node_id)
       :ok = NodeRouter.apply_write_operations(node_id, operations)
     end)
 
