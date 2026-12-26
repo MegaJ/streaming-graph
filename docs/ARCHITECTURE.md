@@ -692,13 +692,13 @@ The one-shot lowering (`Normalizer.Decypher.OneShot`) turns one query into a `On
 2. **Supported clauses.** `MATCH` (not `OPTIONAL`), `WHERE` on `MATCH` and on `WITH`, `SET`, `CREATE`, `WITH`, and `RETURN [DISTINCT]`. Every other clause (`UNWIND`, `MERGE`, `DELETE`, `REMOVE`, `CALL`, `ORDER BY`, `SKIP`, `LIMIT`, `RETURN *`, `FOREACH`, unions) is `:unsupported`.
 3. **Patterns.** Every node in a `MATCH` or `CREATE` pattern must be named; an anonymous node is `:unsupported`. Labels in a `MATCH` pattern (`(n:Process)`) become the filter expression `%Expression.HasLabel{variable: "n", label: "Process"}` — a dedicated struct, not a catalog-function call (section 10.6). Property maps in patterns (`(n {a: 1})`), relationship variables, untyped or undirected relationships, and variable-length relationships are `:unsupported`. Each relationship becomes an edge `{left, right, direction_from_left, edge_type}` in the text order of its path.
 4. **Anchors.** The `WHERE` conjuncts of a `MATCH` are split: each conjunct `id(v) = expr` or `expr = id(v)` whose variable `v` has no anchor yet becomes `{:anchor, v, {:node_id, expr}}`. All remaining conjuncts become `filter` steps.
-5. **Expand order.** After the anchors, lowering repeats passes over the not-yet-lowered edges in pattern-text order. In a pass, an edge is lowered to exactly one `expand` step the first time it is visited with at least one bound endpoint: with one bound endpoint the step discovers the other endpoint's binding (one binding per matching half-edge); with both endpoints bound it only checks the edge. An edge that cannot run yet waits for the next pass. A pass that lowers nothing ends the loop; if unbound variables remain, the first one in pattern order gets `{:anchor, variable, :scan}` and lowering continues. The sweep is `O(passes x edges)` — quadratic in the worst case, acceptable for tier-0 patterns; a ready-queue worklist keyed by text order is the planned optimization (GitHub issue #128, after the MVP) and produces the same plan.
+5. **Expand order.** After the anchors, lowering runs a breadth-first search (BFS) over the not-yet-lowered edges: the queue starts with the edges adjacent to the anchors in pattern-text order, and each level dequeues every queued edge exactly once — with one bound endpoint the step discovers the other endpoint's binding (one binding per matching half-edge); with both endpoints bound it only checks the edge. Each outer pass visits one level: the inner loop drains the current level while building the next level, and each binding event enqueues the newly bound variable's ready edges, in text order, into that next level. Each edge enters the queue exactly once, so the search is linear in the edges (GitHub issue #128). When a level empties while unbound variables remain, the first one in pattern order gets `{:anchor, variable, :scan}`, its edges join the queue, and the search continues.
 6. **Filter placement.** Each `filter` is placed immediately after the step that binds the last variable it references. A filter that references no variable is placed before the first anchor.
 7. **SET.** `SET v:Label` becomes `{:set_label, v, "Label"}` and `SET v.key = expr` becomes `{:set_property, v, "key", expr}`. Any other `SET` form is `:unsupported`.
 8. **CREATE.** Every node must already be bound. Each relationship becomes `{:create_edge, source, edge_type, target}` in path order.
 9. **Projections.** The items of a `WITH` or `RETURN` become one `project` step; `DISTINCT` sets `distinct?`. Expressions outside section 10.2 are `:unsupported`.
 
-Worked example, the enrichment query (it exercises every rule below: anchoring on a parameter, multi-hop expands, cross-variable filters, `CREATE`, and projection; section 16 item 13 covers how its lowered form is used): `file` is anchored by `id(file) = $that.fileId`. The first pass visits the edges in pattern-text order: `write_event` and `read_event` discover their bindings from `file`'s half-edges, `process` discovers its binding from `read_event` (its edge to `read_event` comes before the edge to `delete_event` in the text), `delete_event` from `file`, and `send_event` and `destination` from `process`; the `process`→`delete_event` edge is only checked, because both endpoints are bound by then. The edge to `writer` cannot run in the first pass (neither endpoint is bound when it is visited) and discovers `writer` in the second pass. The time predicates become filters placed after `send_event` is bound, the `CREATE` becomes three `create_edge` steps, and the `WITH` plus `RETURN` become two `project` steps.
+Worked example, the enrichment query (it exercises every rule below: anchoring on a parameter, multi-hop expands, cross-variable filters, `CREATE`, and projection; section 16 item 13 covers how its lowered form is used): `file` is anchored by `id(file) = $that.fileId`. Level 1 drains the edges adjacent to `file` in text order, and `write_event`, `read_event`, and `delete_event` discover their bindings from `file`'s half-edges. Each discovery enqueues that variable's other edges — the edge to `writer` (E1) when `write_event` binds, the edge to `process` (E4) when `read_event` binds — and those edges form level 2, while the `process`→`delete_event` edge (E6) drains with both endpoints bound and is only checked. `process` then discovers its binding from `read_event`, and `send_event` and `destination` follow from `process` one level each. No edge is visited twice. The time predicates become filters attached right after the expand that binds their last variable, the `CREATE` becomes three `create_edge` steps, and the `WITH` plus `RETURN` become two `project` steps.
 
 The pattern with edges numbered in text order:
 
@@ -714,30 +714,29 @@ The pattern with edges numbered in text order:
                             +---------------------+
 ```
 
-Rule 5's sweep over that pattern, with `file` anchored:
+Rule 5's BFS over that pattern, with `file` anchored:
 
 ```text
 +-----------------------------------------------------------------------------+
 | BOUND = {file}                    (anchor: id(file) = $that.fileId)          |
 +-----------------------------------------------------------------------------+
-| PASS 1 (visit E1..E8 in text order):                                        |
-|   E1  writer->write_event   neither bound        -> skip (retry next pass)  |
+| LEVEL 1 (queue = [E2, E3, E5], 3 edges):                                    |
 |   E2  write_event->file     file bound           -> EXPAND  binds write_event|
 |   E3  read_event->file      file bound           -> EXPAND  binds read_event |
-|   E4  process->read_event   read_event bound     -> EXPAND  binds process  * |
 |   E5  delete_event->file    file bound           -> EXPAND  binds delete_ev. |
-|   E6  process->delete_event BOTH bound           -> CHECK                    |
-|   E7  process->send_event   process bound        -> EXPAND  binds send_event |
-|   E8  send_event->destin.   send_event bound     -> EXPAND  binds destination|
-+-----------------------------------------------------------------------------+
-| PASS 2:                                                                     |
+| LEVEL 2 (queue = [E1, E4, E6], 3 edges):                                    |
 |   E1  writer->write_event   write_event bound    -> EXPAND  binds writer     |
-+-----------------------------------------------------------------------------+
-| PASS 3: nothing lowers -> done                                              |
+|   E4  process->read_event   read_event bound     -> EXPAND  binds process  * |
+|   E6  process->delete_event BOTH bound           -> CHECK                    |
+| LEVEL 3 (queue = [E7], 1 edge):                                             |
+|   E7  process->send_event   process bound        -> EXPAND  binds send_event |
+| LEVEL 4 (queue = [E8], 1 edge):                                             |
+|   E8  send_event->destin.   send_event bound     -> EXPAND  binds destination|
+| LEVEL 5: empty queue, every variable bound -> done                          |
 +-----------------------------------------------------------------------------+
 ```
 
-`*` — `process` discovers its binding from its edge to `read_event` (E4), which precedes its edge to `delete_event` (E6) in the pattern text; E6 becomes the check.
+`*` — E4 joined the queue when `read_event` bound during level 1, before E6 joined when `delete_event` bound, so E4 dequeues first in level 2 and E6 becomes the check.
 
 ### 10.6 Expression IR
 
@@ -875,6 +874,7 @@ lib/streaming_graph/cypher/normalizer/one_shot.ex         Normalizer.OneShot beh
 lib/streaming_graph/cypher/normalizer/decypher.ex                 standing-query lowering
 lib/streaming_graph/cypher/normalizer/decypher/expression.ex      expression lowering (M6)
 lib/streaming_graph/cypher/normalizer/decypher/pattern.ex         path, node, and relationship lowering (M6)
+lib/streaming_graph/cypher/normalizer/decypher/bfs.ex           BFS expansion drain (M6, section 10.5)
 lib/streaming_graph/cypher/normalizer/decypher/one_shot.ex        plan lowering (M6, section 10.5)
 lib/streaming_graph/one_shot/plan.ex           plan IR (M6, section 9.3)
 lib/streaming_graph/one_shot/expression.ex     expression evaluation against a binding (M6)
