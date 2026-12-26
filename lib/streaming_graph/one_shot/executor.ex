@@ -337,24 +337,19 @@ defmodule StreamingGraph.OneShot.Executor do
     end)
   end
 
-  # Groups (node id, operation) pairs into one batch per node id. Each node's
-  # operations keep their accumulation order, and the batches themselves come
-  # in the order the node ids first appeared.
+  # Groups (node id, operation) pairs into one batch per node id, each node's
+  # operations in binding order (step order across steps, binding order within
+  # a step). Writes to distinct nodes are independent synchronous calls, so the
+  # batches themselves carry no order any reader depends on.
   @spec group_by_node_id([{NodeId.t(), term()}]) :: [{NodeId.t(), [term()]}]
   defp group_by_node_id(operations) do
-    {groups, node_order} =
-      Enum.reduce(operations, {%{}, []}, fn {node_id, operation}, {groups, node_order} ->
-        case groups do
-          %{^node_id => reversed} ->
-            {Map.put(groups, node_id, [operation | reversed]), node_order}
-
-          _absent ->
-            {Map.put(groups, node_id, [operation]), [node_id | node_order]}
-        end
+    batches =
+      Enum.reduce(operations, %{}, fn {node_id, operation}, batch ->
+        Map.update(batch, node_id, [operation], &[operation | &1])
       end)
 
-    for node_id <- Enum.reverse(node_order),
-        do: {node_id, Enum.reverse(Map.fetch!(groups, node_id))}
+    for {node_id, reversed_operations} <- batches,
+        do: {node_id, Enum.reverse(reversed_operations)}
   end
 
   # Applies every batch, continuing only once each write is applied by its
