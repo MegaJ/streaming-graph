@@ -22,14 +22,15 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
 
   require Logger
 
-  @typedoc "The search state: per-variable (text position, edge) pairs in text order, the queue of pairs waiting for the next level, the positions not enqueued yet, the bound variables, the steps emitted so far, and the filters still waiting to attach."
+  @typedoc "The search state: per-variable (text position, edge) pairs in text order, the queue of pairs waiting for the next level, the positions not enqueued yet, the bound variables, the steps emitted so far, the filters still waiting to attach, and the number of levels visited so far."
   @type frontier :: %{
           adjacency: %{optional(String.t()) => [{non_neg_integer(), Pattern.edge()}]},
           queue: [{non_neg_integer(), Pattern.edge()}],
           unenqueued: MapSet.t(non_neg_integer()),
           bindings: MapSet.t(String.t()),
           steps: [Plan.step()],
-          unplaced: [Expression.t()]
+          unplaced: [Expression.t()],
+          level: non_neg_integer()
         }
 
   @doc false
@@ -52,7 +53,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
           ),
         bindings: drain.bindings,
         steps: drain.steps,
-        unplaced: drain.unplaced
+        unplaced: drain.unplaced,
+        level: 0
       },
       pattern_variable_order
     )
@@ -122,13 +124,14 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
   end
 
   # Inner loop: drain the current level while building the next one in an
-  # empty queue.
-  defp visit_level(%{queue: current_level} = frontier) do
+  # empty queue. The level counter counts visited levels; a scan anchor
+  # binds a variable between levels and is not a level of its own.
+  defp visit_level(%{queue: current_level, level: level} = frontier) do
     Logger.debug(fn ->
-      "one-shot expand BFS: visiting level of #{length(current_level)} edge(s), bindings so far: #{inspect(MapSet.to_list(frontier.bindings))}"
+      "one-shot expand BFS: level #{level + 1}: visiting #{length(current_level)} edge(s), bindings so far: #{inspect(MapSet.to_list(frontier.bindings))}"
     end)
 
-    Enum.reduce(current_level, %{frontier | queue: []}, &visit_edge/2)
+    Enum.reduce(current_level, %{frontier | queue: [], level: level + 1}, &visit_edge/2)
   end
 
   defp visit_edge({_index, edge}, frontier) do

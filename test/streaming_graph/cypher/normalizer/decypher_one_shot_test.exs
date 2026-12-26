@@ -486,6 +486,44 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
     end
   end
 
+  describe "expand order logging" do
+    # Unique variable names scope the assertions to this query's trace: other
+    # async tests lower their own queries concurrently, and their BFS lines
+    # can land in the captured log too.
+    test "the BFS logs one debug line per visited level, numbered from 1" do
+      logged =
+        ExUnit.CaptureLog.capture_log(fn ->
+          Cypher.parse_and_lower_one_shot_query("""
+          MATCH (alpha)-[:X]->(beta)-[:Y]->(gamma)
+          WHERE id(alpha) = $id
+          RETURN gamma
+          """)
+        end)
+
+      assert logged =~ ~r/level 1: visiting 1 edge\(s\)[^\n]*"alpha"/
+      assert logged =~ ~r/level 2: visiting 1 edge\(s\)[^\n]*"beta"/
+      refute logged =~ ~r/level 3[^\n]*"gamma"/
+    end
+
+    test "a scan anchor between levels does not consume a level number" do
+      logged =
+        ExUnit.CaptureLog.capture_log(fn ->
+          Cypher.parse_and_lower_one_shot_query("""
+          MATCH (alpha)-[:X]->(beta), (gamma)-[:Y]->(delta)
+          WHERE id(alpha) = $id
+          RETURN beta, delta
+          """)
+        end)
+
+      assert logged =~ ~r/level 1: visiting 1 edge\(s\)[^\n]*"alpha"/
+
+      # The second component's edge visits at level 2 — a scan anchor for
+      # gamma sits between the levels without consuming a number.
+      assert logged =~ ~r/level 2: visiting 1 edge\(s\)[^\n]*"gamma"/
+      refute logged =~ ~r/level 3[^\n]*"delta"/
+    end
+  end
+
   describe "projection (rule 9)" do
     test "lowers RETURN items into one project step with distinct?" do
       assert {:ok, %Plan{steps: steps, columns: columns}} =
