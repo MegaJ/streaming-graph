@@ -1,17 +1,72 @@
 defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   @moduledoc """
-  Lowers a decypher AST into a `StreamingGraph.OneShot.Plan` for tier-0
-  one-shot queries (docs/ARCHITECTURE.md sections 9 and 10.5).
+  Lowers a parsed decypher AST into a `StreamingGraph.OneShot.Plan` for
+  tier-0 one-shot queries: a single Cypher statement run once, turned into an
+  ordered list of plan steps that the executor walks once per run, starting
+  from one empty binding.
 
-  The AST is string-keyed (as decoded from the decypher port JSON), not Elixir
-  structs; path, node, and relationship lowering is shared with the
-  standing-query normalizer through `Normalizer.Decypher.Pattern`, and
+  The input AST is string-keyed, as decoded from the decypher port JSON; it
+  is not Elixir structs. Path, node, and relationship lowering is shared with
+  the standing-query normalizer through `Normalizer.Decypher.Pattern`, and
   expression lowering through `Normalizer.Decypher.Expression`.
 
-  In this slice (M6.5) the lowering supports single-part queries made of
-  `MATCH`, `WHERE`, and `RETURN [DISTINCT]`; `SET`, `CREATE`, and `WITH` are
-  named and rejected with `kind: :unsupported` until M6.6. Nothing a rule in
-  section 10.5 cannot represent is dropped silently.
+  decypher splits a query into parts only at `WITH`: a query with no `WITH`
+  is one part — a run of reading and updating clauses in source order plus an
+  optional `RETURN` — and a query with `WITH` is one part per run of clauses
+  between `WITH`s plus the final part, whose `RETURN` supplies the columns.
+  This module lowers both compositions into one plan, appending steps as it
+  walks the clauses in query order:
+
+  - `MATCH` (not `OPTIONAL`) contributes anchor, expand, and filter steps
+    from its patterns and `WHERE` conjuncts.
+  - `SET` lowers to one `set_label` or `set_property` write step per item.
+  - `CREATE` lowers to `create_edge` steps between already-bound variables.
+  - A write clause first flushes the pending `MATCH` steps, so its steps
+    follow every binding the pattern contributes; a later `MATCH` chains the
+    plan from those bindings with no `WITH` in between.
+  - `WITH` and `RETURN [DISTINCT]` each lower to one `project` step, and a
+    `WHERE` attached to `WITH` lowers to filters right after it.
+
+  Every other clause — `UNWIND`, `MERGE`, `DELETE`, `REMOVE`, `CALL`, `ORDER
+  BY`, `SKIP`, `LIMIT`, `RETURN *`, unions, and the rest — is named and
+  rejected with `kind: :unsupported`; nothing the plan cannot represent is
+  dropped silently.
+
+  Example, this query with no `WITH`:
+
+      MATCH (file)
+      WHERE id(file) = $that.fileId
+      SET file.seen = true
+      MATCH (file)-[:EVENT]->(event)
+      RETURN event
+
+  lowers to the steps
+
+      [
+        {:anchor, "file", {:node_id, $that.fileId}},
+        {:set_property, "file", "seen", true},
+        {:expand, "file", :outgoing, "EVENT", "event"},
+        {:project, [{nil, event}], false}
+      ]
+
+  where `$that.fileId` stands for the lowered parameter expression and `true`
+  for the lowered literal. The `SET` flushes the `MATCH`'s pending steps
+  first, so the write follows the binding the pattern contributes, and the
+  second `MATCH`'s expand chains the plan from that binding without a `WITH`
+  in between.
+
+  The same query composed with a `WITH` —
+
+      MATCH (file)
+      WHERE id(file) = $that.fileId
+      SET file.seen = true
+      WITH file
+      MATCH (file)-[:EVENT]->(event)
+      RETURN event
+
+  — lowers to the same steps plus one `project` step after the write; both
+  compositions are supported, and the final part is where the `RETURN`
+  columns come from.
   """
 
   @behaviour StreamingGraph.Cypher.Normalizer.OneShot
@@ -51,44 +106,187 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
           label_items: [{String.t(), String.t()}]
         }
 
+  @typedoc """
+  The lowering state: the steps emitted so far, the bindings: the variables
+  bound so far (anchors and expansion discoveries), the variables with an id-conjunct
+  anchor, and the MATCH material still waiting for the next flush: the pattern
+  variables in first-appearance order, the unexpanded edges, the label items,
+  and the WHERE filter conjuncts.
+  """
+  @type state :: %{
+          steps: [Plan.step()],
+          bindings: MapSet.t(String.t()),
+          anchored: MapSet.t(String.t()),
+          variable_order: [String.t()],
+          pending_edges: [Pattern.edge()],
+          label_items: [{String.t(), String.t()}],
+          pending_filters: [Expression.t()]
+        }
+
   @doc """
   Converts a parsed decypher one-shot query into `StreamingGraph.OneShot.Plan`.
   """
   @impl StreamingGraph.Cypher.Normalizer.OneShot
   @spec normalize_one_shot_query(Parsed.t(), keyword()) ::
           {:ok, Plan.t()} | {:error, Error.t()}
-  def normalize_one_shot_query(%Parsed{ast: ast}, options \\ []) when is_map(ast) do
-    with {:ok, body} <- Ast.single_statement_body(ast),
-         {:ok, part} <- single_part(body) do
-      lower_single_part(part, options)
+  def normalize_one_shot_query(%Parsed{ast: ast}, _options \\ []) when is_map(ast) do
+    with {:ok, body} <- Ast.single_statement_body(ast) do
+      lower_query(body)
     end
   end
 
-  # Reads the SinglePart kind of a single query; multi-part queries (WITH) and
-  # unions are named and rejected.
-  @spec single_part(term()) :: {:ok, term()} | {:error, Error.t()}
-  defp single_part(%{"SingleQuery" => %{"kind" => %{"SinglePart" => part}}}), do: {:ok, part}
+  # Dispatches on the query body kind: a SinglePart body is one part — a run
+  # of clauses plus an optional RETURN — and a MultiPart body is the parts
+  # joined by WITH plus the final part; both lower into one plan. Unions and
+  # unrecognized bodies are named and rejected.
+  @spec lower_query(term()) :: {:ok, Plan.t()} | {:error, Error.t()}
+  defp lower_query(%{"SingleQuery" => %{"kind" => %{"SinglePart" => part}}}),
+    do: lower_final_part(part, empty_state())
 
-  defp single_part(%{"SingleQuery" => %{"kind" => %{"MultiPart" => _}}}),
+  defp lower_query(%{
+         "SingleQuery" => %{
+           "kind" => %{"MultiPart" => %{"parts" => parts, "final_part" => final}}
+         }
+       })
+       when is_list(parts) do
+    with {:ok, state} <- lower_with_parts(parts, empty_state()) do
+      lower_final_part(final, state)
+    end
+  end
+
+  defp lower_query(%{"SingleQuery" => %{"kind" => %{"MultiPart" => _}}}),
     do: unsupported("WITH clauses")
 
-  defp single_part(%{"Union" => _}), do: unsupported("UNION queries")
+  defp lower_query(%{"Union" => _}), do: unsupported("UNION queries")
 
-  defp single_part(%{"Composite" => _}), do: unsupported("UNION queries")
+  defp lower_query(%{"Composite" => _}), do: unsupported("UNION queries")
 
-  defp single_part(other),
+  defp lower_query(other),
     do:
       {:error,
        Error.new(:unsupported, "expected a single-part one-shot query", details: %{value: other})}
 
-  # Walks the clauses in query order, collecting the MATCH clauses; every
-  # other clause kind is named and rejected (rule 2 of section 10.5).
-  @spec collect_match_clauses(term()) :: {:ok, [term()]} | {:error, Error.t()}
-  defp collect_match_clauses(clauses) do
-    Enum.reduce_while(clauses, {:ok, []}, fn clause, {:ok, matches_so_far} ->
-      case collect_clause(clause) do
-        {:ok, match} ->
-          {:cont, {:ok, matches_so_far ++ [match]}}
+  @spec empty_state() :: state()
+  defp empty_state do
+    %{
+      steps: [],
+      bindings: MapSet.new(),
+      anchored: MapSet.new(),
+      variable_order: [],
+      pending_edges: [],
+      label_items: [],
+      pending_filters: []
+    }
+  end
+
+  @spec construct_name(map(), String.t()) :: String.t()
+  defp construct_name(names, key), do: Map.get(names, key, key)
+
+  # Checks a RETURN or WITH clause's shape; the star and LET forms, ORDER BY,
+  # SKIP, LIMIT, and GROUP BY are named and rejected. The items lower into the
+  # project step.
+  @spec check_projection_shape(term(), String.t()) :: :ok | {:error, Error.t()}
+  defp check_projection_shape(%{"let_clause" => true}, _name), do: unsupported("LET clauses")
+
+  defp check_projection_shape(%{"star" => true}, name), do: unsupported("#{name} *")
+
+  defp check_projection_shape(%{"group_by" => group_by}, _name) when not is_nil(group_by),
+    do: unsupported("GROUP BY")
+
+  defp check_projection_shape(%{"order" => order}, _name) when not is_nil(order),
+    do: unsupported("ORDER BY")
+
+  defp check_projection_shape(%{"skip" => skip}, _name) when not is_nil(skip),
+    do: unsupported("SKIP")
+
+  defp check_projection_shape(%{"limit" => limit}, _name) when not is_nil(limit),
+    do: unsupported("LIMIT")
+
+  defp check_projection_shape(_return, _name), do: :ok
+
+  # Lowers the final part of a query (rule 1): its clauses in order, then its
+  # RETURN, if any, as the last project step.
+  @spec lower_final_part(term(), state()) :: {:ok, Plan.t()} | {:error, Error.t()}
+  defp lower_final_part(%{"clauses" => clauses, "body" => body}, state) do
+    with {:ok, state} <- lower_clauses(clauses, state),
+         {:ok, state} <- flush_pending(state),
+         {:ok, return} <- return_clause(body),
+         :ok <- check_projection_shape(return, "RETURN"),
+         {:ok, project, columns} <- project_step(return) do
+      {:ok, %Plan{steps: append_step(state.steps, project), columns: columns}}
+    end
+  end
+
+  defp lower_final_part(other, _state),
+    do:
+      {:error,
+       Error.new(:unsupported, "expected clauses and a body in the query part",
+         details: %{value: other}
+       )}
+
+  # Lowers each intermediate part (rule 1): its clauses in order, then its
+  # WITH as a project step with any WHERE filters right after it.
+  @spec lower_with_parts([term()], state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_with_parts(parts, state) do
+    Enum.reduce_while(parts, {:ok, state}, fn part, {:ok, state} ->
+      case lower_with_part(part, state) do
+        {:ok, state} -> {:cont, {:ok, state}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  @spec lower_with_part(term(), state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_with_part(%{"clauses" => clauses, "with" => with_clause}, state) do
+    with {:ok, state} <- lower_clauses(clauses, state),
+         {:ok, state} <- flush_pending(state),
+         {:ok, project} <- with_project(with_clause),
+         {:ok, filters} <- with_where_filters(with_clause) do
+      {:ok, %{state | steps: append_step(state.steps, project) ++ filters}}
+    end
+  end
+
+  defp lower_with_part(other, _state),
+    do:
+      {:error,
+       Error.new(:unsupported, "expected a query part with a WITH clause",
+         details: %{value: other}
+       )}
+
+  # Lowers a WITH clause into its project step (rule 9): the items lower like
+  # RETURN items and DISTINCT sets distinct?.
+  @spec with_project(term()) :: {:ok, Plan.step()} | {:error, Error.t()}
+  defp with_project(%{"items" => items} = with_clause) when is_list(items) do
+    with :ok <- check_projection_shape(with_clause, "WITH"),
+         {:ok, items, _columns} <- lower_return_items(items) do
+      {:ok, {:project, items, Map.get(with_clause, "distinct", false)}}
+    end
+  end
+
+  defp with_project(other),
+    do: {:error, Error.new(:unsupported, "expected a WITH clause", details: %{value: other})}
+
+  # Lowers a WITH clause's WHERE (rule 1): the conjuncts become filter steps
+  # right after the WITH's project step. In
+  #
+  #     MATCH (file)-[:EVENT]->(event)
+  #     WITH event WHERE event.time < $before
+  #     MATCH (event)-[:WHO]->(process)
+  #     RETURN process
+  #
+  # the WITH projects only `event`, so the filter drops the bindings whose
+  # event time is not before `$before` before the second part's expand runs
+  # from them: it sits between the WITH's project step and that expand.
+  @spec with_where_filters(term()) :: {:ok, [Plan.step()]} | {:error, Error.t()}
+  defp with_where_filters(%{"where_clause" => nil}), do: {:ok, []}
+
+  defp with_where_filters(%{"where_clause" => where_clause}) do
+    where_clause
+    |> Ast.flatten_and()
+    |> Enum.reduce_while({:ok, []}, fn conjunct, {:ok, filters_so_far} ->
+      case DecypherExpression.lower(conjunct) do
+        {:ok, expression} ->
+          {:cont, {:ok, filters_so_far ++ [{:filter, expression}]}}
 
         {:error, _} = error ->
           {:halt, error}
@@ -96,69 +294,248 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     end)
   end
 
-  # Reads one clause map: a non-optional MATCH is collected, every other clause
-  # kind is named and rejected.
-  @spec collect_clause(term()) :: {:ok, term()} | {:error, Error.t()}
-  defp collect_clause(%{"Reading" => %{"Match" => %{"optional" => false} = match}}),
-    do: {:ok, match}
+  defp with_where_filters(other),
+    do:
+      {:error, Error.new(:unsupported, "expected a WITH WHERE clause", details: %{value: other})}
 
-  defp collect_clause(%{"Reading" => %{"Match" => _}}), do: unsupported("OPTIONAL MATCH clauses")
+  # Walks one part's clauses in query order (rule 1), appending steps as it
+  # goes: a MATCH lowers its pattern and WHERE conjuncts, and a SET or CREATE
+  # first flushes the pending MATCH steps, then lowers its items (rule 7 and
+  # rule 8). Every other clause kind is named and rejected (rule 2).
+  @spec lower_clauses([term()], state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_clauses(clauses, state) do
+    Enum.reduce_while(clauses, {:ok, state}, fn clause, {:ok, state} ->
+      case lower_clause(clause, state) do
+        {:ok, state} -> {:cont, {:ok, state}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
 
-  defp collect_clause(%{"Reading" => reading}) do
+  # Reads one clause map: a non-optional MATCH, a SET, or a CREATE lowers;
+  # every other clause kind is named and rejected.
+  @spec lower_clause(term(), state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_clause(%{"Reading" => %{"Match" => %{"optional" => false} = match}}, state),
+    do: lower_match_clause(match, state)
+
+  defp lower_clause(%{"Reading" => %{"Match" => _}}, _state),
+    do: unsupported("OPTIONAL MATCH clauses")
+
+  defp lower_clause(%{"Reading" => reading}, _state) do
     [{key, _value}] = Map.to_list(reading)
     unsupported(construct_name(@reading_clause_names, key) <> " clauses")
   end
 
-  defp collect_clause(%{"Updating" => updating}) do
+  defp lower_clause(%{"Updating" => %{"Set" => set}}, state), do: lower_set_clause(set, state)
+
+  defp lower_clause(%{"Updating" => %{"Create" => create}}, state),
+    do: lower_create_clause(create, state)
+
+  defp lower_clause(%{"Updating" => updating}, _state) do
     [{key, _value}] = Map.to_list(updating)
     unsupported(construct_name(@updating_clause_names, key) <> " clauses")
   end
 
-  defp collect_clause(other),
+  defp lower_clause(other, _state),
     do: {:error, Error.new(:unsupported, "expected a Cypher clause", details: %{value: other})}
 
-  # Returns the construct name for a clause key, or the key itself when no
-  # friendlier name is known.
-  @spec construct_name(map(), String.t()) :: String.t()
-  defp construct_name(names, key), do: Map.get(names, key, key)
-
-  # Checks the RETURN clause's shape; ORDER BY, SKIP, LIMIT, GROUP BY, and
-  # RETURN * are named and rejected. The items lower into the project step.
-  @spec check_return_shape(term()) :: :ok | {:error, Error.t()}
-  defp check_return_shape(%{"star" => true}), do: unsupported("RETURN *")
-
-  defp check_return_shape(%{"group_by" => group_by}) when not is_nil(group_by),
-    do: unsupported("GROUP BY")
-
-  defp check_return_shape(%{"order" => order}) when not is_nil(order), do: unsupported("ORDER BY")
-
-  defp check_return_shape(%{"skip" => skip}) when not is_nil(skip), do: unsupported("SKIP")
-
-  defp check_return_shape(%{"limit" => limit}) when not is_nil(limit), do: unsupported("LIMIT")
-
-  defp check_return_shape(_return), do: :ok
-
-  # Builds the plan from the collected MATCH clauses and the RETURN clause.
-  @spec lower_single_part(term(), keyword()) :: {:ok, Plan.t()} | {:error, Error.t()}
-  defp lower_single_part(%{"clauses" => clauses, "body" => body}, _options) do
-    with {:ok, matches} <- collect_match_clauses(clauses),
-         {:ok, patterns} <- lower_patterns(matches),
-         {:ok, where} <- split_where_conjuncts(matches),
-         {:ok, steps} <- execution_steps(patterns, where),
-         {:ok, return} <- return_clause(body),
-         :ok <- check_return_shape(return),
-         {:ok, project, columns} <- project_step(return) do
-      steps = append_step(steps, project)
-      {:ok, %Plan{steps: steps, columns: columns}}
+  # Lowers a SET clause (rule 7 of section 10.5): first flushes the pending
+  # MATCH steps so the writes follow every binding the MATCH contributes,
+  # then one step per item, in item order.
+  @spec lower_set_clause(term(), state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_set_clause(%{"items" => items}, state) when is_list(items) do
+    with {:ok, state} <- flush_pending(state) do
+      lower_set_items(items, state)
     end
   end
 
-  defp lower_single_part(other, _options),
-    do:
+  defp lower_set_clause(other, _state),
+    do: {:error, Error.new(:unsupported, "expected SET items", details: %{value: other})}
+
+  @spec lower_set_items([term()], state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_set_items(items, state) do
+    Enum.reduce_while(items, {:ok, state}, fn item, {:ok, state} ->
+      case lower_set_item(item, state) do
+        {:ok, state} -> {:cont, {:ok, state}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  # Lowers one SET item (rule 7): a static label or a variable's property
+  # assignment. Any other form — an operator other than `=`, variable
+  # assignment, a dynamic property key, dynamic labels — is named and
+  # rejected.
+  @spec lower_set_item(term(), state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_set_item(
+         %{"Labels" => %{"variable" => %{"name" => %{"name" => name}}} = item},
+         state
+       )
+       when is_binary(name) do
+    with {:ok, labels} <- static_set_labels(Map.get(item, "labels", [])) do
+      steps = Enum.map(labels, fn label -> {:set_label, name, label} end)
+      {:ok, %{state | steps: state.steps ++ steps}}
+    end
+  end
+
+  defp lower_set_item(%{"Property" => %{"operator" => "Assign"} = item}, state) do
+    with {:ok, lowered_property} <- DecypherExpression.lower(item["property"]),
+         {:ok, name, key} <- set_property_target(lowered_property),
+         {:ok, value} <- DecypherExpression.lower(item["value"]) do
+      {:ok, %{state | steps: state.steps ++ [{:set_property, name, key, value}]}}
+    end
+  end
+
+  defp lower_set_item(%{"Property" => _item}, _state),
+    do: unsupported("SET assignments with an operator other than =")
+
+  defp lower_set_item(%{"Variable" => _item}, _state),
+    do: unsupported("SET items that assign a variable")
+
+  defp lower_set_item(%{"DynamicProperty" => _item}, _state),
+    do: unsupported("SET items with a dynamic property key")
+
+  defp lower_set_item(other, _state),
+    do: {:error, Error.new(:unsupported, "expected a SET item", details: %{value: other})}
+
+  # Reads a SET property assignment's target (rule 7): the variable name and
+  # key of a property lookup on a plain variable.
+  @spec set_property_target(Expression.t()) :: {:ok, String.t(), String.t()} | {:error, Error.t()}
+  defp set_property_target(%Expression.Property{
+         base: %Expression.Variable{name: name},
+         key: key
+       }), do: {:ok, name, key}
+
+  defp set_property_target(_expression),
+    do: unsupported("SET properties on expressions that are not variables")
+
+  # Reads a SET label item's labels as static names, in list order; each
+  # label becomes its own set_label step.
+  @spec static_set_labels(term()) :: {:ok, [String.t()]} | {:error, Error.t()}
+  defp static_set_labels(labels) do
+    Enum.reduce_while(labels, {:ok, []}, fn label, {:ok, names_so_far} ->
+      case static_label(label) do
+        {:ok, name} -> {:cont, {:ok, names_so_far ++ [name]}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  # Lowers a CREATE clause (rule 8 of section 10.5): first flushes the
+  # pending MATCH steps so every node binding the MATCH contributes is bound,
+  # then one create_edge step per relationship, in path order.
+  @spec lower_create_clause(term(), state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_create_clause(%{"insert" => false, "pattern" => %{"parts" => parts}}, state)
+       when is_list(parts) do
+    with {:ok, state} <- flush_pending(state) do
+      lower_create_parts(parts, state)
+    end
+  end
+
+  defp lower_create_clause(%{"insert" => true}, _state), do: unsupported("INSERT clauses")
+
+  defp lower_create_clause(other, _state),
+    do: {:error, Error.new(:unsupported, "expected a CREATE pattern", details: %{value: other})}
+
+  @spec lower_create_parts([term()], state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_create_parts(parts, state) do
+    Enum.reduce_while(parts, {:ok, state}, fn part, {:ok, state} ->
+      case lower_create_part(part, state) do
+        {:ok, state} -> {:cont, {:ok, state}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  # Lowers one CREATE path part (rule 8): every node must be named, carry no
+  # labels or property map, and already be bound; each relationship becomes
+  # one create_edge step, in path order.
+  @spec lower_create_part(term(), state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_create_part(part, state) do
+    with {:ok, fragment} <- path_fragment(part),
+         {:ok, start_variable} <- check_create_node(fragment.start, state),
+         {:ok, edges} <- create_edges(fragment.chains, start_variable, state) do
+      {:ok, %{state | steps: state.steps ++ edges}}
+    end
+  end
+
+  # Lowers one path part's chains into create_edge steps in path order (rule
+  # 8): the source and target follow the written direction.
+  @spec create_edges([term()], String.t(), state()) :: {:ok, [Plan.step()]} | {:error, Error.t()}
+  defp create_edges(chains, start_variable, state) do
+    Enum.reduce_while(chains, {:ok, [], start_variable}, fn chain,
+                                                            {:ok, steps_so_far, previous} ->
+      case create_edge(chain, previous, state) do
+        {:ok, step, node_variable} ->
+          {:cont, {:ok, steps_so_far ++ [step], node_variable}}
+
+        {:error, _} = error ->
+          {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, steps, _last_variable} -> {:ok, steps}
+      error -> error
+    end
+  end
+
+  # Lowers one chain: the relationship extras of rule 3, its node (named,
+  # bare, bound), and the create_edge step for the written direction.
+  @spec create_edge(term(), String.t(), state()) ::
+          {:ok, Plan.step(), String.t()} | {:error, Error.t()}
+  defp create_edge(chain, previous, state) do
+    with :ok <- reject_relationship_extras(Map.get(chain, "relationship")),
+         {:ok, edge_type, direction_from_left} <- Pattern.relationship(chain),
+         {:ok, node_variable} <- check_create_node(Map.get(chain, "node"), state) do
+      step =
+        case direction_from_left do
+          :outgoing -> {:create_edge, previous, edge_type, node_variable}
+          :incoming -> {:create_edge, node_variable, edge_type, previous}
+        end
+
+      {:ok, step, node_variable}
+    end
+  end
+
+  # Checks one CREATE pattern node (rule 8): a named variable, no labels or
+  # property map or inline WHERE — nodes always exist in this model, so a
+  # node pattern can only name a bound variable (section 9.4).
+  @spec check_create_node(term(), state()) :: {:ok, String.t()} | {:error, Error.t()}
+  defp check_create_node(node, state) do
+    with {:ok, variable} <- Pattern.node_variable(node),
+         :ok <- reject_create_node_extras(node),
+         :ok <- check_bound_node(variable, state) do
+      {:ok, variable}
+    end
+  end
+
+  # Rejects labels, property maps, and inline WHERE on CREATE pattern nodes
+  # (section 9.4): only edges are created.
+  @spec reject_create_node_extras(term()) :: :ok | {:error, Error.t()}
+  defp reject_create_node_extras(%{"labels" => labels}) when labels != [],
+    do: unsupported("nodes with labels in CREATE patterns")
+
+  defp reject_create_node_extras(%{"properties" => properties}) when not is_nil(properties),
+    do: unsupported("property maps in CREATE patterns")
+
+  defp reject_create_node_extras(%{"where_clause" => where_clause}) when not is_nil(where_clause),
+    do: unsupported("inline WHERE in CREATE patterns")
+
+  defp reject_create_node_extras(_node), do: :ok
+
+  # Checks one CREATE node is already bound (rule 8): a node no step binds
+  # would have to be created, which this model never does (section 9.4).
+  @spec check_bound_node(String.t(), state()) :: :ok | {:error, Error.t()}
+  defp check_bound_node(variable, state) do
+    if MapSet.member?(state.bindings, variable) do
+      :ok
+    else
       {:error,
-       Error.new(:unsupported, "expected clauses and a body in the query part",
-         details: %{value: other}
+       Error.new(:unsupported, "CREATE patterns with unbound nodes are unsupported",
+         details: %{variable: variable}
        )}
+    end
+  end
 
   # Appends an optional step to a step list.
   @spec append_step([Plan.step()], Plan.step() | nil) :: [Plan.step()]
@@ -223,43 +600,36 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   defp variable_name(%Expression.Variable{name: name}), do: name
   defp variable_name(_expression), do: nil
 
-  # Builds the execution steps (rules 4 to 6 of section 10.5): the anchors in
-  # WHERE conjunct order, then the expansion steps over the pattern edges
-  # (rule 5), then the filters placed after the steps that bind their last
-  # referenced variable (rule 6).
-  @spec execution_steps(patterns(), where_split()) :: {:ok, [Plan.step()]} | {:error, Error.t()}
-  defp execution_steps(patterns, where) do
-    base_steps = where.anchors ++ expansion_steps(patterns, where)
-
-    with {:ok, placements} <- filter_placements(base_steps, patterns, where.filters) do
-      {:ok, insert_filters(base_steps, placements)}
+  # Lowers one MATCH clause: its pattern (rule 3) merges into the pending
+  # material; its WHERE conjuncts split into anchors, emitted immediately
+  # (rule 4), and filters, held for the next flush (rule 6).
+  @spec lower_match_clause(term(), state()) :: {:ok, state()} | {:error, Error.t()}
+  defp lower_match_clause(match, state) do
+    with {:ok, patterns} <- lower_match_pattern(match),
+         {:ok, anchors, filters, anchored} <- split_match_where(match, state.anchored) do
+      {:ok,
+       %{
+         state
+         | steps: state.steps ++ anchors,
+           bindings: MapSet.union(state.bindings, anchored_variables(anchors)),
+           anchored: anchored,
+           pending_edges: state.pending_edges ++ patterns.edges,
+           variable_order: merge_variable_order(state.variable_order, patterns.variable_order),
+           label_items: state.label_items ++ patterns.label_items,
+           pending_filters: state.pending_filters ++ filters
+       }}
     end
   end
 
-  # Splits the WHERE conjuncts of every MATCH clause (rule 4): each conjunct
+  # Splits one MATCH clause's WHERE conjuncts (rule 4): each conjunct
   # id(v) = expr or expr = id(v) whose variable has no anchor yet becomes an
   # anchor; every remaining conjunct becomes a filter expression.
-  @type where_split :: %{anchors: [Plan.step()], filters: [Expression.t()]}
-
-  @spec split_where_conjuncts([term()]) :: {:ok, where_split()} | {:error, Error.t()}
-  defp split_where_conjuncts(matches) do
-    with {:ok, expressions} <- lower_where_expressions(matches) do
-      {:ok, partition_conjuncts(expressions)}
+  @spec split_match_where(term(), MapSet.t(String.t())) ::
+          {:ok, [Plan.step()], [Expression.t()], MapSet.t(String.t())} | {:error, Error.t()}
+  defp split_match_where(match, anchored) do
+    with {:ok, expressions} <- lower_match_where(match) do
+      partition_conjuncts(expressions, anchored)
     end
-  end
-
-  # Lowers every MATCH clause's WHERE conjuncts, in clause and conjunct order.
-  @spec lower_where_expressions([term()]) :: {:ok, [Expression.t()]} | {:error, Error.t()}
-  defp lower_where_expressions(matches) do
-    Enum.reduce_while(matches, {:ok, []}, fn match, {:ok, expressions_so_far} ->
-      case lower_match_where(match) do
-        {:ok, expressions} ->
-          {:cont, {:ok, expressions_so_far ++ expressions}}
-
-        {:error, _} = error ->
-          {:halt, error}
-      end
-    end)
   end
 
   @spec lower_match_where(term()) :: {:ok, [Expression.t()]} | {:error, Error.t()}
@@ -282,12 +652,13 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   defp lower_match_where(other),
     do: {:error, Error.new(:unsupported, "expected a WHERE clause", details: %{value: other})}
 
-  # Partitions the lowered conjuncts into anchors and filters, remembering
-  # which variables are anchored so a second id(v) = expr conjunct on the same
-  # variable stays a filter.
-  @spec partition_conjuncts([Expression.t()]) :: where_split()
-  defp partition_conjuncts(expressions) do
-    initial = %{anchors: [], filters: [], anchored: MapSet.new()}
+  # Partitions the lowered conjuncts into anchors and filters in conjunct
+  # order, carrying the anchored set so a second id(v) = expr conjunct on the
+  # same variable stays a filter.
+  @spec partition_conjuncts([Expression.t()], MapSet.t(String.t())) ::
+          {:ok, [Plan.step()], [Expression.t()], MapSet.t(String.t())}
+  defp partition_conjuncts(expressions, anchored) do
+    initial = %{anchors: [], filters: [], anchored: anchored}
 
     final =
       Enum.reduce(expressions, initial, fn expression, split ->
@@ -300,7 +671,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
         end
       end)
 
-    %{anchors: final.anchors, filters: final.filters}
+    {:ok, final.anchors, final.filters, final.anchored}
   end
 
   # Adds one id(v) = expr conjunct: an anchor when v has no anchor yet, a
@@ -346,17 +717,42 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
 
   defp id_argument_variable(_expression), do: :error
 
-  # Builds the expansion steps over the pattern edges (rule 5 of section
+  # Flushes the pending MATCH material into the steps (rules 5 and 6 of
+  # section 10.5): the expansion sweep over the pending edges, then the label
+  # and WHERE filters placed after the steps that bind their last referenced
+  # variable. Write and projection clauses flush first so their bound-variable
+  # checks see every binding the MATCH contributes.
+  @spec flush_pending(state()) :: {:ok, state()} | {:error, Error.t()}
+  defp flush_pending(state) do
+    {expansion, bindings} =
+      expansion_steps(state.pending_edges, state.variable_order, state.bindings)
+
+    steps = state.steps ++ expansion
+
+    with {:ok, placements} <- filter_placements(steps, state.label_items, state.pending_filters) do
+      {:ok,
+       %{
+         state
+         | steps: insert_filters(steps, placements),
+           bindings: bindings,
+           pending_edges: [],
+           label_items: [],
+           pending_filters: []
+       }}
+    end
+  end
+
+  # Builds the expansion steps over the pending edges (rule 5 of section
   # 10.5): the edges are visited in text order, again and again; the first
   # time an edge is visited with at least one bound endpoint it is lowered to
   # exactly one expand step. When a pass makes no progress while unbound
   # variables remain, the first unbound variable in pattern order gets a scan
-  # anchor and the loop continues.
-  @spec expansion_steps(patterns(), where_split()) :: [Plan.step()]
-  defp expansion_steps(patterns, where) do
-    initial_bound = anchored_variables(where.anchors)
-
-    expand_pass(patterns.edges, patterns.variable_order, %{steps: [], bound: initial_bound})
+  # anchor and the loop continues. Returns the steps and the bindings after
+  # the sweep.
+  @spec expansion_steps([Pattern.edge()], [String.t()], MapSet.t(String.t())) ::
+          {[Plan.step()], MapSet.t(String.t())}
+  defp expansion_steps(edges, variable_order, bindings) do
+    expand_pass(edges, variable_order, %{steps: [], bindings: bindings})
   end
 
   @spec anchored_variables([Plan.step()]) :: MapSet.t(String.t())
@@ -369,30 +765,31 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # steps lowered so far and the bound variables.
   @spec expand_pass([Pattern.edge()], [String.t()], %{
           steps: [Plan.step()],
-          bound: MapSet.t(String.t())
-        }) :: [Plan.step()]
+          bindings: MapSet.t(String.t())
+        }) :: {[Plan.step()], MapSet.t(String.t())}
   defp expand_pass(pending_edges, variable_order, state) do
-    {pass_steps, bound_after_pass, remaining} =
-      Enum.reduce(pending_edges, {[], state.bound, []}, fn edge,
-                                                           {steps_acc, bound_acc, remaining_acc} ->
-        case expand_for_edge(edge, bound_acc) do
+    {pass_steps, bindings_after_pass, remaining} =
+      Enum.reduce(pending_edges, {[], state.bindings, []}, fn edge,
+                                                              {steps_acc, bindings_acc,
+                                                               remaining_acc} ->
+        case expand_for_edge(edge, bindings_acc) do
           {:bind, step, variable} ->
-            {steps_acc ++ [step], MapSet.put(bound_acc, variable), remaining_acc}
+            {steps_acc ++ [step], MapSet.put(bindings_acc, variable), remaining_acc}
 
           {:check, step} ->
-            {steps_acc ++ [step], bound_acc, remaining_acc}
+            {steps_acc ++ [step], bindings_acc, remaining_acc}
 
           :none ->
-            {steps_acc, bound_acc, remaining_acc ++ [edge]}
+            {steps_acc, bindings_acc, remaining_acc ++ [edge]}
         end
       end)
 
-    state_after_pass = %{steps: state.steps ++ pass_steps, bound: bound_after_pass}
-    unbound = Enum.reject(variable_order, &MapSet.member?(bound_after_pass, &1))
+    state_after_pass = %{steps: state.steps ++ pass_steps, bindings: bindings_after_pass}
+    unbound = Enum.reject(variable_order, &MapSet.member?(bindings_after_pass, &1))
 
     cond do
       remaining == [] and unbound == [] ->
-        state_after_pass.steps
+        {state_after_pass.steps, state_after_pass.bindings}
 
       pass_steps != [] ->
         expand_pass(remaining, variable_order, state_after_pass)
@@ -406,15 +803,15 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # edge can make progress while unbound variables remain. An edge left
   # pending by a no-progress pass has two unbound endpoints, so an empty
   # unbound list cannot happen here; the catch-all keeps the function total.
-  @spec scan_unbound(%{steps: [Plan.step()], bound: MapSet.t(String.t())}, [String.t()]) ::
-          %{steps: [Plan.step()], bound: MapSet.t(String.t())}
+  @spec scan_unbound(%{steps: [Plan.step()], bindings: MapSet.t(String.t())}, [String.t()]) ::
+          %{steps: [Plan.step()], bindings: MapSet.t(String.t())}
   defp scan_unbound(state, unbound) do
     case unbound do
       [variable | _rest] ->
         %{
           state
           | steps: state.steps ++ [{:anchor, variable, :scan}],
-            bound: MapSet.put(state.bound, variable)
+            bindings: MapSet.put(state.bindings, variable)
         }
 
       [] ->
@@ -426,9 +823,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # the other; two bound endpoints only check the edge (the cycle check).
   @spec expand_for_edge(Pattern.edge(), MapSet.t(String.t())) ::
           {:bind, Plan.step(), String.t()} | {:check, Plan.step()} | :none
-  defp expand_for_edge(edge, bound) do
-    left_bound = MapSet.member?(bound, edge.left)
-    right_bound = MapSet.member?(bound, edge.right)
+  defp expand_for_edge(edge, bindings) do
+    left_bound = MapSet.member?(bindings, edge.left)
+    right_bound = MapSet.member?(bindings, edge.right)
 
     cond do
       left_bound and right_bound ->
@@ -453,11 +850,11 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # step that binds the last of the variables it references; a filter that
   # references no variable goes before the first step. The MATCH labels come
   # first (has_label filters), then the WHERE conjuncts, both in query order.
-  @spec filter_placements([Plan.step()], patterns(), [Expression.t()]) ::
+  @spec filter_placements([Plan.step()], [{String.t(), String.t()}], [Expression.t()]) ::
           {:ok, [{integer(), Expression.t()}]} | {:error, Error.t()}
-  defp filter_placements(base_steps, patterns, where_filters) do
-    filters = Enum.map(patterns.label_items, &has_label_filter/1) ++ where_filters
-    bindings = binding_indices(base_steps)
+  defp filter_placements(steps, label_items, where_filters) do
+    filters = Enum.map(label_items, &has_label_filter/1) ++ where_filters
+    bindings = binding_indices(steps)
 
     Enum.reduce_while(filters, {:ok, []}, fn filter_expression, {:ok, placements} ->
       case placement_index(filter_expression, bindings) do
@@ -573,31 +970,18 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     before_first ++ middle
   end
 
-  # Lowers every MATCH clause's pattern parts (rule 3 of section 10.5): the
+  # Lowers one MATCH clause's pattern parts (rule 3 of section 10.5): the
   # edges in text order, the variables in first-appearance order, and the
   # node labels that become has_label filters. Anything a pattern can express
   # beyond named nodes and typed directed relationships is named and rejected.
-  @spec lower_patterns([term()]) :: {:ok, patterns()} | {:error, Error.t()}
-  defp lower_patterns(matches) do
-    Enum.reduce_while(matches, {:ok, empty_patterns()}, fn match, {:ok, accumulated} ->
-      case lower_match_pattern(match) do
-        {:ok, lowered} ->
-          {:cont, {:ok, merge_patterns(accumulated, lowered)}}
-
-        {:error, _} = error ->
-          {:halt, error}
-      end
-    end)
-  end
-
-  defp empty_patterns, do: %{edges: [], variable_order: [], label_items: []}
-
   @spec lower_match_pattern(term()) :: {:ok, patterns()} | {:error, Error.t()}
   defp lower_match_pattern(match) do
     with {:ok, parts} <- pattern_parts(match) do
       lower_pattern_parts(parts)
     end
   end
+
+  defp empty_patterns, do: %{edges: [], variable_order: [], label_items: []}
 
   # Returns the path parts of a MATCH clause's pattern.
   @spec pattern_parts(term()) :: {:ok, [term()]} | {:error, Error.t()}
