@@ -176,41 +176,11 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  # Coverage pins of a temporary state, not semantics: write clauses have
-  # lowered to plan steps (set_property/set_label/create_edge) since M6.6, and
-  # the executor rejects them at runtime only because its write path lands in
-  # M6.8. These tests keep that temporary rejection covered and are replaced
-  # by real write-path execution tests in M6.8.
-  describe "write steps" do
-    test "rejects a write step until the M6.8 write path lands" do
-      plan =
-        plan_with_columns(
-          [
-            {:set_label, "n", "Process"},
-            {:project, [{nil, variable("n")}], false}
-          ],
-          ["n"]
-        )
-
-      assert {:error, %Error{kind: :unsupported, message: message}} = Executor.run(plan, %{})
-      assert message =~ "M6.8"
-    end
-
-    test "rejects a set_property step until the M6.8 write path lands" do
-      plan =
-        plan_with_columns(
-          [
-            {:set_property, "n", "kind", literal("file")},
-            {:project, [{nil, variable("n")}], false}
-          ],
-          ["n"]
-        )
-
-      assert {:error, %Error{kind: :unsupported, message: message}} = Executor.run(plan, %{})
-      assert message =~ "M6.8"
-    end
-
-    test "rejects a create_edge step until the M6.8 write path lands" do
+  # Edge creation still executes as a temporary rejection: the executor's
+  # write path for set_property and set_label has landed, and the create_edge
+  # step follows in the stacked edge-creation slice.
+  describe "create_edge steps" do
+    test "rejects a create_edge step until edge execution lands" do
       plan =
         plan_with_columns(
           [
@@ -221,7 +191,82 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {:error, %Error{kind: :unsupported, message: message}} = Executor.run(plan, %{})
-      assert message =~ "M6.8"
+      assert message =~ "create_edge"
+    end
+  end
+
+  describe "executing write steps" do
+    test "a set_property step writes the evaluated value to the bound node" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:set_property, "n", "kind", literal("file")},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert {:ok, [%{"n" => @file_id}]} = Executor.run(plan, %{"nId" => @file_id})
+      assert NodeRouter.get_node_snapshot(@file_id).properties == %{"kind" => "file"}
+    end
+
+    test "a set_label step adds the label to the bound node" do
+      plan =
+        plan_with_columns(
+          [{:anchor, "n", {:node_id, parameter("nId")}}, {:set_label, "n", "Process"}],
+          []
+        )
+
+      assert {:ok, []} = Executor.run(plan, %{"nId" => @file_id})
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).labels) == ["Process"]
+    end
+
+    test "a write expression is evaluated per binding" do
+      left = NodeId.from_values(["executor-test", "left"])
+      right = NodeId.from_values(["executor-test", "right"])
+      :ok = NodeRouter.apply_write_operations(left, [{:set_property, "seed", 1}])
+      :ok = NodeRouter.apply_write_operations(right, [{:set_property, "seed", 2}])
+      create_event_edge(@file_id, left)
+      create_event_edge(@file_id, right)
+      Testing.wait_for_quiescence()
+
+      # The expand binds `n` once per seeded neighbor, so the write expression
+      # must evaluate once per binding: each node copies its own seed.
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "from", {:node_id, parameter("fromId")}},
+            {:expand, "from", :outgoing, "EVENT", "n"},
+            {:set_property, "n", "copy", property_on("n", "seed")}
+          ],
+          []
+        )
+
+      assert {:ok, []} = Executor.run(plan, %{"fromId" => @file_id})
+
+      assert NodeRouter.get_node_snapshot(left).properties == %{"seed" => 1, "copy" => 1}
+
+      assert NodeRouter.get_node_snapshot(right).properties == %{"seed" => 2, "copy" => 2}
+    end
+
+    test "a write step naming an unbound variable fails the query without writing" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:set_property, "ghost", "kind", literal("file")}
+          ],
+          []
+        )
+
+      assert {:error,
+              %Error{
+                kind: :semantic,
+                details: %{reason: {:unbound_variable, "ghost"}}
+              }} = Executor.run(plan, %{"nId" => @file_id})
+
+      assert NodeRouter.get_node_snapshot(@file_id).properties == %{}
     end
   end
 
@@ -912,17 +957,18 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       assert message =~ "DELETE"
     end
 
-    # Since M6.6 write clauses lower to plan steps; the executor rejects them
-    # at runtime until its write path lands in M6.8, and run_query/3 surfaces
-    # that rejection to the caller.
-    test "surfaces the executor's runtime rejection of lowered write steps" do
-      assert {:error, %Error{kind: :unsupported, message: message}} =
+    # A SET query now executes its write steps through run_query/3: the graph
+    # holds the written property and label after the query returns.
+    test "a SET query through run_query/3 writes to the graph" do
+      assert {:ok, []} =
                StreamingGraph.run_query(
-                 ~s|MATCH (n) WHERE id(n) = $id SET n.kind = "file"|,
+                 ~s|MATCH (n) WHERE id(n) = $id SET n.kind = "file", n:Process|,
                  %{"id" => @file_id}
                )
 
-      assert message =~ "M6.8"
+      snapshot = NodeRouter.get_node_snapshot(@file_id)
+      assert snapshot.properties == %{"kind" => "file"}
+      assert MapSet.to_list(snapshot.labels) == ["Process"]
     end
 
     test "surfaces a runtime evaluation error as a semantic error" do

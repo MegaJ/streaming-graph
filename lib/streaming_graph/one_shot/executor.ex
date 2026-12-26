@@ -246,20 +246,121 @@ defmodule StreamingGraph.OneShot.Executor do
      )}
   end
 
-  # Write clauses have lowered to plan steps since M6.6, so reaching one here
-  # is expected; the executor rejects it at runtime only because its write
-  # path lands in M6.8. The rejection disappears when write execution lands.
-  defp execute_step(
-         {:set_property, _variable, _property_key, _expression},
-         _bindings,
-         _execution
-       ), do: {:error, Error.new(:unsupported, "write steps are not executed until M6.8")}
+  # A set_property step writes the evaluated value for every binding and
+  # leaves the bindings unchanged; a set_label step adds its label the same
+  # way. Both go through the shared write-batch path, which groups the
+  # operations by node id and applies one direct write batch per node.
+  defp execute_step({:set_property, _var, _key, _expr} = step, bindings, execution),
+    do: execute_write_step(step, bindings, execution)
 
-  defp execute_step({:set_label, _variable, _label}, _bindings, _execution),
-    do: {:error, Error.new(:unsupported, "write steps are not executed until M6.8")}
+  defp execute_step({:set_label, _variable, _label} = step, bindings, execution),
+    do: execute_write_step(step, bindings, execution)
 
   defp execute_step({:create_edge, _source, _edge_type, _target}, _bindings, _execution),
-    do: {:error, Error.new(:unsupported, "write steps are not executed until M6.8")}
+    do: {:error, Error.new(:unsupported, "create_edge steps are not executed yet")}
+
+  # Applies one write step: the operations it yields for every binding,
+  # grouped by node id in binding order, are applied as one direct write batch
+  # per node. Bindings pass through unchanged; a write never binds or drops.
+  @spec execute_write_step(Plan.step(), [Plan.binding()], t()) ::
+          {:ok, [Plan.binding()]} | {:error, Error.t()}
+  defp execute_write_step(step, bindings, execution) do
+    with {:ok, batches} <- write_batches([step], bindings, execution) do
+      :ok = apply_write_batches(batches)
+      {:ok, bindings}
+    end
+  end
+
+  # One operation per binding per write step, accumulated in step order and,
+  # within a step, in binding order. A set_property evaluates its expression
+  # against the binding (a read); a set_label needs no evaluation.
+  @spec write_batches([Plan.step()], [Plan.binding()], t()) ::
+          {:ok, [{NodeId.t(), [term()]}]} | {:error, Error.t()}
+  defp write_batches(write_steps, bindings, execution) do
+    with {:ok, operations} <- write_operations(write_steps, bindings, execution) do
+      {:ok, group_by_node_id(operations)}
+    end
+  end
+
+  @spec write_operations([Plan.step()], [Plan.binding()], t()) ::
+          {:ok, [{NodeId.t(), term()}]} | {:error, Error.t()}
+  defp write_operations(write_steps, bindings, execution) do
+    Enum.reduce_while(write_steps, {:ok, []}, fn step, {:ok, operations} ->
+      case write_step_operations(step, bindings, execution) do
+        {:ok, step_operations} -> {:cont, {:ok, operations ++ step_operations}}
+        {:error, _error} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  @spec write_step_operations(Plan.step(), [Plan.binding()], t()) ::
+          {:ok, [{NodeId.t(), term()}]} | {:error, Error.t()}
+  defp write_step_operations(
+         {:set_property, variable, property_key, expression},
+         bindings,
+         execution
+       ) do
+    write_step_operations(bindings, variable, execution, fn context ->
+      with {:ok, value} <- evaluated_expression(expression, context) do
+        {:ok, {:set_property, property_key, value}}
+      end
+    end)
+  end
+
+  defp write_step_operations({:set_label, variable, label}, bindings, execution) do
+    write_step_operations(bindings, variable, execution, fn _context ->
+      {:ok, {:add_label, label}}
+    end)
+  end
+
+  # Builds one operation per binding from the step's variable. An unbound
+  # variable (the step's target was never anchored or expanded) fails the
+  # query before anything is written.
+  @spec write_step_operations([Plan.binding()], String.t(), t(), (OneShotExpression.Context.t() ->
+                                                                    {:ok, term()}
+                                                                    | {:error, term()})) ::
+          {:ok, [{NodeId.t(), term()}]} | {:error, Error.t()}
+  defp write_step_operations(bindings, variable, execution, operation_builder) do
+    map_while_ok(bindings, fn binding ->
+      context = binding_context(binding, execution)
+
+      with {:ok, node_id} <- bound_node_id(binding, variable),
+           {:ok, operation} <- operation_builder.(context) do
+        {:ok, {node_id, operation}}
+      end
+    end)
+  end
+
+  # Groups (node id, operation) pairs into one batch per node id. Each node's
+  # operations keep their accumulation order, and the batches themselves come
+  # in the order the node ids first appeared.
+  @spec group_by_node_id([{NodeId.t(), term()}]) :: [{NodeId.t(), [term()]}]
+  defp group_by_node_id(operations) do
+    {groups, node_order} =
+      Enum.reduce(operations, {%{}, []}, fn {node_id, operation}, {groups, node_order} ->
+        case groups do
+          %{^node_id => reversed} ->
+            {Map.put(groups, node_id, [operation | reversed]), node_order}
+
+          _absent ->
+            {Map.put(groups, node_id, [operation]), [node_id | node_order]}
+        end
+      end)
+
+    for node_id <- Enum.reverse(node_order),
+        do: {node_id, Enum.reverse(Map.fetch!(groups, node_id))}
+  end
+
+  # Applies every batch, continuing only once each write is applied by its
+  # node: NodeRouter's direct write path is a synchronous call.
+  @spec apply_write_batches([{NodeId.t(), [term()]}]) :: :ok
+  defp apply_write_batches(batches) do
+    Enum.each(batches, fn {node_id, operations} ->
+      :ok = NodeRouter.apply_write_operations(node_id, operations)
+    end)
+
+    :ok
+  end
 
   # Anchors one binding: the expression's value must be a 16-byte node id or a
   # string-form id.
