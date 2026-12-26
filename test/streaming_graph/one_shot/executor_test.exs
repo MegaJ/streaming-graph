@@ -1,0 +1,957 @@
+defmodule StreamingGraph.OneShot.ExecutorTest do
+  use ExUnit.Case, async: false
+  use ExUnitProperties
+
+  import ExUnit.CaptureLog
+
+  alias StreamingGraph.Cypher
+  alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Cypher.Expression
+  alias StreamingGraph.NodeId
+  alias StreamingGraph.NodeRouter
+  alias StreamingGraph.OneShot.Executor
+  alias StreamingGraph.OneShot.Plan
+  alias StreamingGraph.Testing
+
+  @file_id NodeId.from_values(["executor-test", "file"])
+  @other_id NodeId.from_values(["executor-test", "other"])
+
+  @runs 25
+
+  # The edges the exfiltration fixture plants, in build order; every one of
+  # them is required by the enrichment-style query's pattern.
+  @exfiltration_edge_names [
+    :writer_to_write_event,
+    :write_event_to_file,
+    :read_event_to_file,
+    :process_to_read_event,
+    :delete_event_to_file,
+    :process_to_delete_event,
+    :process_to_send_event,
+    :send_event_to_destination
+  ]
+
+  setup do
+    Testing.clear_live_nodes()
+    on_exit(fn -> Testing.clear_live_nodes() end)
+    :ok
+  end
+
+  describe "anchoring" do
+    test "an anchor binds the variable to the id expression's node id" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, [%{"file" => @file_id}]}
+    end
+
+    test "an anchor accepts a string-form node id" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => NodeId.to_string(@file_id)}) ==
+               {:ok, [%{"file" => @file_id}]}
+    end
+
+    test "an anchor whose expression is not a node id fails as a semantic error" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert {:error, %Error{kind: :semantic, message: message} = error} =
+               Executor.run(plan, %{"fileId" => 5})
+
+      assert message =~ "node id"
+      assert error.details.reason == {:not_a_node_id, 5}
+    end
+
+    test "an anchor whose string id does not parse fails as a semantic error" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert {:error, %Error{kind: :semantic, details: %{reason: {:not_a_node_id, "not-an-id"}}}} =
+               Executor.run(plan, %{"fileId" => "not-an-id"})
+    end
+
+    test "anchors on different variables accumulate into one binding" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "source", {:node_id, parameter("sourceId")}},
+            {:anchor, "destination", {:node_id, parameter("destinationId")}},
+            {:project, [{nil, variable("source")}, {nil, variable("destination")}], false}
+          ],
+          ["source", "destination"]
+        )
+
+      assert Executor.run(plan, %{"sourceId" => @file_id, "destinationId" => @other_id}) ==
+               {:ok, [%{"source" => @file_id, "destination" => @other_id}]}
+    end
+
+    test "a missing parameter fails as a semantic error" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert {:error,
+              %Error{
+                kind: :semantic,
+                details: %{reason: {:missing_parameter, "fileId"}}
+              }} = Executor.run(plan, %{})
+    end
+  end
+
+  describe "projection" do
+    test "an intermediate project renames a variable for later steps" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:project, [{"x", variable("n")}], false},
+            {:project, [{nil, variable("x")}], false}
+          ],
+          ["x"]
+        )
+
+      assert Executor.run(plan, %{"nId" => @file_id}) == {:ok, [%{"x" => @file_id}]}
+    end
+
+    test "an intermediate project item without an alias must be a bare variable" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:project, [{nil, property_on("n", "kind")}], false},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               Executor.run(plan, %{"nId" => @file_id})
+
+      assert message =~ "bare variable"
+    end
+
+    test "an intermediate bare-variable project item names its column with the variable" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:project, [{nil, variable("n")}], false},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert Executor.run(plan, %{"nId" => @file_id}) == {:ok, [%{"n" => @file_id}]}
+    end
+  end
+
+  # Coverage pins of a temporary state, not semantics: write clauses have
+  # lowered to plan steps (set_property/set_label/create_edge) since M6.6, and
+  # the executor rejects them at runtime only because its write path lands in
+  # M6.8. These tests keep that temporary rejection covered and are replaced
+  # by real write-path execution tests in M6.8.
+  describe "write steps" do
+    test "rejects a write step until the M6.8 write path lands" do
+      plan =
+        plan_with_columns(
+          [
+            {:set_label, "n", "Process"},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert {:error, %Error{kind: :unsupported, message: message}} = Executor.run(plan, %{})
+      assert message =~ "M6.8"
+    end
+
+    test "rejects a set_property step until the M6.8 write path lands" do
+      plan =
+        plan_with_columns(
+          [
+            {:set_property, "n", "kind", literal("file")},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert {:error, %Error{kind: :unsupported, message: message}} = Executor.run(plan, %{})
+      assert message =~ "M6.8"
+    end
+
+    test "rejects a create_edge step until the M6.8 write path lands" do
+      plan =
+        plan_with_columns(
+          [
+            {:create_edge, "n", "EVENT", "other"},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert {:error, %Error{kind: :unsupported, message: message}} = Executor.run(plan, %{})
+      assert message =~ "M6.8"
+    end
+  end
+
+  describe "plans without a projection" do
+    test "a plan whose final step is not a project yields no rows" do
+      plan = %Plan{steps: [{:anchor, "file", {:node_id, parameter("fileId")}}], columns: []}
+
+      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, []}
+    end
+  end
+
+  describe "semantic error messages" do
+    test "an unknown function names the function in the message" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, %Expression.Function{name: "nope", arguments: []}},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert {:error, %Error{kind: :semantic, message: message} = error} =
+               Executor.run(plan, %{"fileId" => @file_id})
+
+      assert message =~ "unknown function nope"
+      assert error.details.reason == {:unknown_function, "nope"}
+    end
+
+    test "an invalid function argument carries the function's message" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, %Expression.Function{name: "id", arguments: [literal(5)]}},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert {:error, %Error{kind: :semantic, message: message} = error} =
+               Executor.run(plan, %{"fileId" => @file_id})
+
+      assert message =~ "id expects a node reference"
+      assert error.details.reason == {:invalid_argument, "id expects a node reference"}
+    end
+
+    test "property access on a value without properties fails as a semantic error" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, %Expression.Property{base: literal(5), key: "kind"}},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert {:error, %Error{kind: :semantic, message: message} = error} =
+               Executor.run(plan, %{"fileId" => @file_id})
+
+      assert message =~ "property access"
+
+      assert error.details.reason ==
+               {:invalid_property_access, "property access on a value without properties"}
+    end
+  end
+
+  describe "expanding" do
+    test "an expand discovers one binding per matching half-edge" do
+      event_a = NodeId.from_values(["executor-test", "event-a"])
+      event_b = NodeId.from_values(["executor-test", "event-b"])
+
+      create_event_edge(event_a, @file_id)
+      create_event_edge(event_b, @file_id)
+      Testing.wait_for_quiescence()
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:expand, "file", :incoming, "EVENT", "event"},
+            {:project, [{nil, variable("event")}], false}
+          ],
+          ["event"]
+        )
+
+      assert {:ok, rows} = Executor.run(plan, %{"fileId" => @file_id})
+
+      assert MapSet.new(rows) == MapSet.new([%{"event" => event_a}, %{"event" => event_b}])
+    end
+
+    test "an expand follows outgoing half-edges from the from-variable's point of view" do
+      create_event_edge(@file_id, @other_id)
+      Testing.wait_for_quiescence()
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:expand, "file", :outgoing, "EVENT", "other"},
+            {:project, [{nil, variable("other")}], false}
+          ],
+          ["other"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, [%{"other" => @other_id}]}
+    end
+
+    test "an expand with both endpoints bound keeps the binding when the half-edge exists" do
+      event = NodeId.from_values(["executor-test", "event"])
+      create_event_edge(event, @file_id)
+      Testing.wait_for_quiescence()
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:anchor, "event", {:node_id, parameter("eventId")}},
+            {:expand, "file", :incoming, "EVENT", "event"},
+            {:project, [{nil, variable("event")}], false}
+          ],
+          ["event"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id, "eventId" => event}) ==
+               {:ok, [%{"event" => event}]}
+    end
+
+    test "an expand with both endpoints bound drops the binding when the half-edge is missing" do
+      process = NodeId.from_values(["executor-test", "process"])
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:anchor, "process", {:node_id, parameter("processId")}},
+            {:expand, "file", :incoming, "EVENT", "process"},
+            {:project, [{nil, variable("process")}], false}
+          ],
+          ["process"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id, "processId" => process}) == {:ok, []}
+    end
+
+    test "an expand along half-edges the from-node does not have yields no bindings" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:expand, "file", :incoming, "EVENT", "event"},
+            {:project, [{nil, variable("event")}], false}
+          ],
+          ["event"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, []}
+    end
+
+    test "an expand from an unbound variable fails as a semantic error" do
+      plan =
+        plan_with_columns(
+          [
+            {:expand, "ghost", :outgoing, "EVENT", "x"},
+            {:project, [{nil, variable("x")}], false}
+          ],
+          ["x"]
+        )
+
+      assert {:error, %Error{kind: :semantic, message: message} = error} = Executor.run(plan, %{})
+
+      assert message =~ "unbound variable ghost"
+      assert error.details.reason == {:unbound_variable, "ghost"}
+    end
+  end
+
+  describe "filtering" do
+    test "a filter keeps the bindings whose expression is true" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, binary(:eq, parameter("kind"), literal("file"))},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id, "kind" => "file"}) ==
+               {:ok, [%{"file" => @file_id}]}
+    end
+
+    test "a filter drops the bindings whose expression is false, leaving no survivors" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, binary(:eq, parameter("kind"), literal("other"))},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id, "kind" => "file"}) == {:ok, []}
+    end
+
+    test "a filter drops the bindings whose expression is unknown (null)" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, binary(:eq, literal(1), literal("a"))},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, []}
+    end
+
+    test "a filter whose evaluation fails fails the query as a semantic error" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:filter, binary(:eq, parameter("missing"), literal("x"))},
+            {:project, [{nil, variable("file")}], false}
+          ],
+          ["file"]
+        )
+
+      assert {:error,
+              %Error{
+                kind: :semantic,
+                details: %{reason: {:missing_parameter, "missing"}}
+              }} = Executor.run(plan, %{"fileId" => @file_id})
+    end
+
+    test "a HasLabel filter reads the bound node's labels" do
+      labeled = NodeId.from_values(["executor-test", "labeled"])
+      :ok = NodeRouter.apply_write_operations(labeled, [{:add_label, "Process"}])
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:filter, %Expression.HasLabel{variable: "n", label: "Process"}},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert Executor.run(plan, %{"nId" => labeled}) == {:ok, [%{"n" => labeled}]}
+
+      unlabeled_plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:filter, %Expression.HasLabel{variable: "n", label: "Endpoint"}},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert Executor.run(unlabeled_plan, %{"nId" => labeled}) == {:ok, []}
+    end
+  end
+
+  describe "scanning" do
+    test "a scan binds every live node id" do
+      NodeRouter.get_node_snapshot(@file_id)
+      NodeRouter.get_node_snapshot(@other_id)
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", :scan},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      assert {:ok, rows} = Executor.run(plan, %{})
+
+      assert MapSet.new(rows) == MapSet.new([%{"n" => @file_id}, %{"n" => @other_id}])
+    end
+
+    test "a scan extends the bindings it receives instead of replacing them" do
+      NodeRouter.get_node_snapshot(@file_id)
+      NodeRouter.get_node_snapshot(@other_id)
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "a", {:node_id, parameter("aId")}},
+            {:anchor, "b", :scan},
+            {:project, [{nil, variable("a")}, {nil, variable("b")}], false}
+          ],
+          ["a", "b"]
+        )
+
+      assert {:ok, rows} = Executor.run(plan, %{"aId" => @file_id})
+
+      assert MapSet.new(rows) ==
+               MapSet.new([
+                 %{"a" => @file_id, "b" => @file_id},
+                 %{"a" => @file_id, "b" => @other_id}
+               ])
+    end
+
+    test "an executed scan logs one warning" do
+      NodeRouter.get_node_snapshot(@file_id)
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", :scan},
+            {:project, [{nil, variable("n")}], false}
+          ],
+          ["n"]
+        )
+
+      logged =
+        capture_log(fn ->
+          assert {:ok, [%{"n" => @file_id}]} = Executor.run(plan, %{})
+        end)
+
+      assert logged =~ "scan"
+    end
+
+    test "a scan whose earlier steps left no bindings does not run or warn" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "a", {:node_id, parameter("aId")}},
+            {:filter, binary(:eq, literal(1), literal("a"))},
+            {:anchor, "b", :scan},
+            {:project, [{nil, variable("b")}], false}
+          ],
+          ["b"]
+        )
+
+      logged =
+        capture_log(fn ->
+          assert Executor.run(plan, %{"aId" => @file_id}) == {:ok, []}
+        end)
+
+      assert logged == ""
+    end
+  end
+
+  describe "snapshot cache" do
+    test "a node read twice in one query is fetched from NodeRouter once" do
+      event = NodeId.from_values(["executor-test", "cached-event"])
+      :ok = NodeRouter.apply_write_operations(@file_id, [{:add_label, "File"}])
+      create_event_edge(event, @file_id)
+      Testing.wait_for_quiescence()
+
+      # The expand reads the file's snapshot, then the HasLabel filter reads it
+      # again; the per-query cache must fetch it from the node only once.
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "file", {:node_id, parameter("fileId")}},
+            {:expand, "file", :incoming, "EVENT", "event"},
+            {:filter, %Expression.HasLabel{variable: "file", label: "File"}},
+            {:project, [{nil, variable("event")}], false}
+          ],
+          ["event"]
+        )
+
+      assert {:ok, [%{"event" => ^event}]} = run_traced(plan, %{"fileId" => @file_id})
+      assert snapshot_fetch_count() == 1
+    end
+  end
+
+  describe "distinct projection" do
+    test "DISTINCT removes duplicate rows" do
+      event_a = NodeId.from_values(["executor-test", "distinct-a"])
+      event_b = NodeId.from_values(["executor-test", "distinct-b"])
+      :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "kind", "doc"}])
+      create_event_edge(event_a, @file_id)
+      create_event_edge(event_b, @file_id)
+      Testing.wait_for_quiescence()
+
+      expand = [
+        {:anchor, "file", {:node_id, parameter("fileId")}},
+        {:expand, "file", :incoming, "EVENT", "event"}
+      ]
+
+      distinct_plan =
+        plan_with_columns(
+          expand ++ [{:project, [{nil, property_on("file", "kind")}], true}],
+          ["file.kind"]
+        )
+
+      assert Executor.run(distinct_plan, %{"fileId" => @file_id}) ==
+               {:ok, [%{"file.kind" => "doc"}]}
+
+      plain_plan =
+        plan_with_columns(
+          expand ++ [{:project, [{nil, property_on("file", "kind")}], false}],
+          ["file.kind"]
+        )
+
+      assert Executor.run(plain_plan, %{"fileId" => @file_id}) ==
+               {:ok, [%{"file.kind" => "doc"}, %{"file.kind" => "doc"}]}
+    end
+  end
+
+  describe "the enrichment-style pattern end to end" do
+    @enrichment_style_query ~s"""
+    MATCH (writer)-[:EVENT]->(write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event)<-[:EVENT]-(process),
+          (file)<-[:EVENT]-(delete_event)<-[:EVENT]-(process)-[:EVENT]->(send_event)-[:EVENT]->(destination)
+    WHERE id(file) = $that.fileId
+      AND write_event.type = "WRITE" AND read_event.type = "READ"
+      AND delete_event.type = "DELETE" AND send_event.type = "SEND"
+      AND write_event.time < read_event.time
+      AND read_event.time < delete_event.time
+      AND read_event.time < send_event.time
+    RETURN id(file)
+    """
+
+    test "a process without the EVENT half-edge to delete_event produces no match" do
+      build_exfiltration_graph(omit_edge: :process_to_delete_event)
+
+      assert StreamingGraph.run_query(@enrichment_style_query, %{
+               "that" => %{"fileId" => @file_id}
+             }) ==
+               {:ok, []}
+    end
+
+    test "the full chain matches exactly once" do
+      build_exfiltration_graph(omit_edge: nil)
+
+      assert StreamingGraph.run_query(@enrichment_style_query, %{
+               "that" => %{"fileId" => @file_id}
+             }) ==
+               {:ok, [%{"id(file)" => @file_id}]}
+    end
+
+    # The MATCH pattern requires every fixture edge, and all of its variables
+    # join into one component through shared variables, so removing any single
+    # edge leaves no binding that can satisfy the pattern.
+    property "omitting any one fixture edge leaves no match" do
+      check all(
+              omitted_edge <- StreamData.member_of(@exfiltration_edge_names),
+              max_runs: @runs
+            ) do
+        # Edges cannot be removed once created, so each generated case starts
+        # from an empty graph; an edge kept by an earlier case would otherwise
+        # survive into this one and complete the pattern.
+        Testing.clear_live_nodes()
+        build_exfiltration_graph(omit_edge: omitted_edge)
+
+        assert StreamingGraph.run_query(@enrichment_style_query, %{
+                 "that" => %{"fileId" => @file_id}
+               }) ==
+                 {:ok, []}
+      end
+    end
+  end
+
+  describe "acceptance against a hand-written graph" do
+    test "a scan query warns and returns every live node" do
+      NodeRouter.get_node_snapshot(@file_id)
+      NodeRouter.get_node_snapshot(@other_id)
+
+      logged =
+        capture_log(fn ->
+          assert {:ok, rows} = StreamingGraph.run_query(~s|MATCH (n) RETURN DISTINCT id(n) AS id|)
+
+          assert MapSet.new(rows) ==
+                   MapSet.new([%{"id" => @file_id}, %{"id" => @other_id}])
+        end)
+
+      assert logged =~ "scan"
+    end
+
+    test "a property filter returns the expected rows" do
+      :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "type", "WRITE"}])
+      :ok = NodeRouter.apply_write_operations(@other_id, [{:set_property, "type", "READ"}])
+
+      assert StreamingGraph.run_query(~s|MATCH (n) WHERE n.type = "WRITE" RETURN n|) ==
+               {:ok, [%{"n" => @file_id}]}
+    end
+
+    # The WITH-free form of Quine's slow-ingest example
+    # (https://quine.io/learn/troubleshooting/ingest/#slow-ingests): one pattern
+    # node is anchored from the payload's id, the other has no anchor, so it is
+    # bound by a scan over the live nodes and narrowed by a property filter.
+    @slow_ingest_query ~s"""
+    MATCH (order), (customer)
+    WHERE id(order) = idFrom($that.orderId)
+          AND customer.name = $that.forName
+    RETURN id(order)
+    """
+
+    test "the slow-ingest query anchors one node and scans the other" do
+      # The lowered plan pins the slow-ingest shape: an anchor computed from
+      # the payload, then a scan for the unanchored node, then its name filter.
+      assert {:ok, %Plan{steps: steps, columns: ["id(order)"]}} =
+               Cypher.parse_and_lower_one_shot_query(@slow_ingest_query, [])
+
+      assert [
+               {:anchor, "order",
+                {:node_id,
+                 %Expression.Function{
+                   name: "idFrom",
+                   arguments: [
+                     %Expression.Property{
+                       base: %Expression.Parameter{name: "that"},
+                       key: "orderId"
+                     }
+                   ]
+                 }}},
+               {:anchor, "customer", :scan},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{
+                    base: %Expression.Variable{name: "customer"},
+                    key: "name"
+                  },
+                  right: %Expression.Property{
+                    base: %Expression.Parameter{name: "that"},
+                    key: "forName"
+                  }
+                }},
+               {:project,
+                [
+                  {nil,
+                   %Expression.Function{
+                     name: "id",
+                     arguments: [%Expression.Variable{name: "order"}]
+                   }}
+                ], false}
+             ] = steps
+
+      # The order's id is computed from the payload, so the query answers even
+      # though only the customers are live nodes; the scan binds every live
+      # node id to customer and the name filter keeps the one the payload names.
+      order_id = NodeId.from_values(["order-42"])
+      NodeRouter.get_node_snapshot(order_id)
+      :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "name", "Jenny"}])
+      :ok = NodeRouter.apply_write_operations(@other_id, [{:set_property, "name", "Amanda"}])
+
+      logged =
+        capture_log(fn ->
+          assert {:ok, [%{"id(order)" => ^order_id}]} =
+                   StreamingGraph.run_query(@slow_ingest_query, %{
+                     "that" => %{"orderId" => "order-42", "forName" => "Jenny"}
+                   })
+        end)
+
+      assert logged =~ "scan"
+    end
+  end
+
+  # Builds the exfiltration fixture around @file_id: a planted
+  # write/read/delete/send chain. `omit_edge` names the one edge to leave out
+  # (or nil to build the full chain); no binding can complete the pattern with
+  # any of these edges missing.
+  defp build_exfiltration_graph(omit_edge: omit_edge) do
+    writer = NodeId.from_values(["executor-test", "writer"])
+    write_event = NodeId.from_values(["executor-test", "write-event"])
+    read_event = NodeId.from_values(["executor-test", "read-event"])
+    process = NodeId.from_values(["executor-test", "process"])
+    delete_event = NodeId.from_values(["executor-test", "delete-event"])
+    send_event = NodeId.from_values(["executor-test", "send-event"])
+    destination = NodeId.from_values(["executor-test", "destination"])
+
+    :ok =
+      NodeRouter.apply_write_operations(write_event, [
+        {:set_property, "type", "WRITE"},
+        {:set_property, "time", 10}
+      ])
+
+    :ok =
+      NodeRouter.apply_write_operations(read_event, [
+        {:set_property, "type", "READ"},
+        {:set_property, "time", 20}
+      ])
+
+    :ok =
+      NodeRouter.apply_write_operations(delete_event, [
+        {:set_property, "type", "DELETE"},
+        {:set_property, "time", 30}
+      ])
+
+    :ok =
+      NodeRouter.apply_write_operations(send_event, [
+        {:set_property, "type", "SEND"},
+        {:set_property, "time", 40}
+      ])
+
+    edge_pairs = [
+      {writer, write_event},
+      {write_event, @file_id},
+      {read_event, @file_id},
+      {process, read_event},
+      {delete_event, @file_id},
+      {process, delete_event},
+      {process, send_event},
+      {send_event, destination}
+    ]
+
+    @exfiltration_edge_names
+    |> Enum.zip(edge_pairs)
+    |> Enum.each(fn
+      {^omit_edge, _pair} -> :omitted
+      {_name, {source_id, target_id}} -> create_event_edge(source_id, target_id)
+    end)
+
+    Testing.wait_for_quiescence()
+    :ok
+  end
+
+  # Runs the plan in a spawned process traced for NodeRouter.get_node_snapshot
+  # calls, so the test can count the fetches the executor made.
+  defp run_traced(plan, parameters) do
+    snapshot_pattern = {NodeRouter, :get_node_snapshot, 1}
+    :erlang.trace_pattern(snapshot_pattern, [], [:local])
+
+    parent = self()
+
+    runner =
+      spawn(fn ->
+        receive do
+          {:run, plan, parameters} ->
+            send(parent, {:ran, Executor.run(plan, parameters)})
+
+            receive do
+              :stop -> :stopped
+            after
+              1_000 -> :stopped
+            end
+        after
+          1_000 -> :stopped
+        end
+      end)
+
+    :erlang.trace(runner, true, [:call, {:tracer, parent}])
+    send(runner, {:run, plan, parameters})
+
+    assert_receive({:ran, result}, 1_000)
+
+    :erlang.trace(runner, false, [:all])
+    send(runner, :stop)
+    :erlang.trace_pattern(snapshot_pattern, false, [:local])
+
+    result
+  end
+
+  # Counts the traced NodeRouter.get_node_snapshot calls still in the mailbox.
+  defp snapshot_fetch_count do
+    receive do
+      {:trace, _traced_pid, :call, {NodeRouter, :get_node_snapshot, [_node_id]}} ->
+        1 + snapshot_fetch_count()
+
+      {:trace, _traced_pid, :call, _other_mfa} ->
+        snapshot_fetch_count()
+    after
+      0 -> 0
+    end
+  end
+
+  describe "run_query" do
+    test "runs a lowered query against the graph and returns its rows" do
+      :ok = NodeRouter.apply_write_operations(@file_id, [{:add_label, "Process"}])
+
+      query = ~s|MATCH (n:Process) WHERE id(n) = $id RETURN n|
+
+      assert StreamingGraph.run_query(query, %{"id" => @file_id}) ==
+               {:ok, [%{"n" => @file_id}]}
+    end
+
+    test "surfaces a parse error" do
+      assert {:error, %Error{kind: :syntax}} = StreamingGraph.run_query("MATCH (")
+    end
+
+    test "surfaces an unsupported construct" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               StreamingGraph.run_query("MATCH (n) DELETE n")
+
+      assert message =~ "DELETE"
+    end
+
+    # Since M6.6 write clauses lower to plan steps; the executor rejects them
+    # at runtime until its write path lands in M6.8, and run_query/3 surfaces
+    # that rejection to the caller.
+    test "surfaces the executor's runtime rejection of lowered write steps" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               StreamingGraph.run_query(
+                 ~s|MATCH (n) WHERE id(n) = $id SET n.kind = "file"|,
+                 %{"id" => @file_id}
+               )
+
+      assert message =~ "M6.8"
+    end
+
+    test "surfaces a runtime evaluation error as a semantic error" do
+      assert {:error, %Error{kind: :semantic}} =
+               StreamingGraph.run_query("MATCH (n) WHERE id(n) = $missing RETURN n")
+    end
+
+    test "rejects parameters that are not a map" do
+      assert {:error, %Error{kind: :semantic, message: message}} =
+               StreamingGraph.run_query("MATCH (n) RETURN n", "nope")
+
+      assert message =~ "parameters must be a map"
+    end
+  end
+
+  defp parameter(name), do: %Expression.Parameter{name: name}
+
+  defp variable(name), do: %Expression.Variable{name: name}
+
+  defp property_on(variable_name, key),
+    do: %Expression.Property{base: variable(variable_name), key: key}
+
+  defp literal(value), do: %Expression.Literal{value: value}
+
+  defp binary(operator, left, right),
+    do: %Expression.Binary{operator: operator, left: left, right: right}
+
+  defp plan_with_columns(steps, columns), do: %Plan{steps: steps, columns: columns}
+
+  defp create_event_edge(source_id, target_id),
+    do: NodeRouter.create_edge(source_id, "EVENT", target_id)
+end

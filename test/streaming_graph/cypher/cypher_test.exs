@@ -95,6 +95,11 @@ defmodule StreamingGraph.CypherTest do
       assert %{min_args: 1, max_args: 16} =
                Cypher.default_catalog().functions |> Enum.find(&(&1.name == "idFrom"))
     end
+
+    test "default_catalog/0 declares recentNodes with the 1 argument arity" do
+      assert %{min_args: 1, max_args: 1} =
+               Cypher.default_catalog().procedures |> Enum.find(&(&1.name == "recentNodes"))
+    end
   end
 
   describe "standing query lowering" do
@@ -141,9 +146,9 @@ defmodule StreamingGraph.CypherTest do
 
     test "propagates unsupported clause errors naming the construct" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               Cypher.parse_and_lower_one_shot_query("MATCH (n) SET n.x = 1 RETURN n")
+               Cypher.parse_and_lower_one_shot_query("MATCH (n) DELETE n")
 
-      assert message =~ "SET"
+      assert message =~ "DELETE"
     end
 
     test "the tier-0 standing query text lowers to a scan-only read plan returning id(file) rows" do
