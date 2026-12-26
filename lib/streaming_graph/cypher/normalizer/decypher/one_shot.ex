@@ -103,7 +103,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   """
   @type patterns :: %{
           edges: [Pattern.edge()],
-          collect_variables_in_text_order: [String.t()],
+          pattern_variable_order: [String.t()],
           label_items: [{String.t(), String.t()}]
         }
 
@@ -118,7 +118,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
           steps: [Plan.step()],
           bindings: MapSet.t(String.t()),
           anchored: MapSet.t(String.t()),
-          collect_variables_in_text_order: [String.t()],
+          pattern_variable_order: [String.t()],
           pending_edges: [Pattern.edge()],
           label_items: [{String.t(), String.t()}],
           pending_filters: [Expression.t()]
@@ -173,7 +173,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
       steps: [],
       bindings: MapSet.new(),
       anchored: MapSet.new(),
-      collect_variables_in_text_order: [],
+      pattern_variable_order: [],
       pending_edges: [],
       label_items: [],
       pending_filters: []
@@ -615,10 +615,10 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
            bindings: MapSet.union(state.bindings, anchored_variables(anchors)),
            anchored: anchored,
            pending_edges: state.pending_edges ++ patterns.edges,
-           collect_variables_in_text_order:
-             merge_variables_in_text_order(
-               state.collect_variables_in_text_order,
-               patterns.collect_variables_in_text_order
+           pattern_variable_order:
+             merge_pattern_variable_order(
+               state.pattern_variable_order,
+               patterns.pattern_variable_order
              ),
            label_items: state.label_items ++ patterns.label_items,
            pending_filters: state.pending_filters ++ filters
@@ -732,7 +732,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     filters = Enum.map(state.label_items, &has_label_filter/1) ++ state.pending_filters
     {placements, unplaced} = split_placeable_filters(filters, state.steps, state.bindings)
 
-    case BFS.drain(state.pending_edges, state.collect_variables_in_text_order, %{
+    case BFS.drain(state.pending_edges, state.pattern_variable_order, %{
            bindings: state.bindings,
            steps: insert_filters(state.steps, placements),
            unplaced: unplaced
@@ -778,8 +778,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
           integer()
   defp compute_insertion_index(filter, binding_map) do
     filter
-    |> Expression.collect_variables()
-    |> MapSet.to_list()
+    |> Expression.collect_variables_in_text_order()
     |> Enum.map(&Map.fetch!(binding_map, &1))
     |> Enum.max(fn -> -1 end)
   end
@@ -848,7 +847,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     end
   end
 
-  defp empty_patterns, do: %{edges: [], collect_variables_in_text_order: [], label_items: []}
+  defp empty_patterns, do: %{edges: [], pattern_variable_order: [], label_items: []}
 
   # Returns the path parts of a MATCH clause's pattern.
   @spec pattern_parts(term()) :: {:ok, [term()]} | {:error, Error.t()}
@@ -881,8 +880,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
        %{
          edges: path.edges,
          label_items: label_items,
-         collect_variables_in_text_order:
-           collect_variables_in_text_order(start_variable, path.edges)
+         pattern_variable_order: collect_variables_in_text_order(start_variable, path.edges)
        }}
     end
   end
@@ -1023,10 +1021,10 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   defp merge_patterns(accumulated, lowered) do
     %{
       edges: accumulated.edges ++ lowered.edges,
-      collect_variables_in_text_order:
-        merge_variables_in_text_order(
-          accumulated.collect_variables_in_text_order,
-          lowered.collect_variables_in_text_order
+      pattern_variable_order:
+        merge_pattern_variable_order(
+          accumulated.pattern_variable_order,
+          lowered.pattern_variable_order
         ),
       label_items: accumulated.label_items ++ lowered.label_items
     }
@@ -1035,8 +1033,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # Appends the additional variables that are not collected yet, in text
   # order; the uniq also drops a duplicate a self-loop contributes within
   # one path.
-  @spec merge_variables_in_text_order([String.t()], [String.t()]) :: [String.t()]
-  defp merge_variables_in_text_order(existing, additional), do: Enum.uniq(existing ++ additional)
+  @spec merge_pattern_variable_order([String.t()], [String.t()]) :: [String.t()]
+  defp merge_pattern_variable_order(existing, additional), do: Enum.uniq(existing ++ additional)
 
   # Returns the RETURN clause map, or nil when the query has none (for
   # example an update-only query).
