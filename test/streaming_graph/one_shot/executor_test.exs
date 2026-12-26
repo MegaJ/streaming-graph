@@ -176,8 +176,13 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
+  # Coverage pins of a temporary state, not semantics: write clauses have
+  # lowered to plan steps (set_property/set_label/create_edge) since M6.6, and
+  # the executor rejects them at runtime only because its write path lands in
+  # M6.8. These tests keep that temporary rejection covered and are replaced
+  # by real write-path execution tests in M6.8.
   describe "write steps" do
-    test "a write step is rejected until the write path lands" do
+    test "rejects a write step until the M6.8 write path lands" do
       plan =
         plan_with_columns(
           [
@@ -191,7 +196,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       assert message =~ "M6.8"
     end
 
-    test "a set_property step is rejected until the write path lands" do
+    test "rejects a set_property step until the M6.8 write path lands" do
       plan =
         plan_with_columns(
           [
@@ -205,7 +210,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       assert message =~ "M6.8"
     end
 
-    test "a create_edge step is rejected until the write path lands" do
+    test "rejects a create_edge step until the M6.8 write path lands" do
       plan =
         plan_with_columns(
           [
@@ -905,6 +910,19 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
                StreamingGraph.run_query("MATCH (n) DELETE n")
 
       assert message =~ "DELETE"
+    end
+
+    # Since M6.6 write clauses lower to plan steps; the executor rejects them
+    # at runtime until its write path lands in M6.8, and run_query/3 surfaces
+    # that rejection to the caller.
+    test "surfaces the executor's runtime rejection of lowered write steps" do
+      assert {:error, %Error{kind: :unsupported, message: message}} =
+               StreamingGraph.run_query(
+                 ~s|MATCH (n) WHERE id(n) = $id SET n.kind = "file"|,
+                 %{"id" => @file_id}
+               )
+
+      assert message =~ "M6.8"
     end
 
     test "surfaces a runtime evaluation error as a semantic error" do

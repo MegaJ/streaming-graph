@@ -246,8 +246,9 @@ defmodule StreamingGraph.OneShot.Executor do
      )}
   end
 
-  # The read-only lowering never emits write steps, so reaching one here means
-  # a plan asked for writes the executor does not implement yet.
+  # Write clauses have lowered to plan steps since M6.6, so reaching one here
+  # is expected; the executor rejects it at runtime only because its write
+  # path lands in M6.8. The rejection disappears when write execution lands.
   defp execute_step(
          {:set_property, _variable, _property_key, _expression},
          _bindings,
