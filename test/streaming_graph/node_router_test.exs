@@ -111,6 +111,7 @@ defmodule StreamingGraph.NodeRouterTest do
       assert :ok = NodeRouter.apply_edge(source_id, "EVENT", target_id)
 
       assert NodeRouter.get_node_snapshot(source_id) == first_source
+
       assert MapSet.to_list(NodeRouter.get_node_snapshot(target_id).half_edges) ==
                [{:incoming, "EVENT", source_id}]
     end
