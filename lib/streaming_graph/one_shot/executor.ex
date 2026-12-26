@@ -319,33 +319,20 @@ defmodule StreamingGraph.OneShot.Executor do
          bindings,
          execution
        ) do
-    write_step_operations(bindings, variable, execution, fn context ->
-      with {:ok, value} <- evaluated_expression(expression, context) do
-        {:ok, {:set_property, property_key, value}}
-      end
-    end)
-  end
-
-  defp write_step_operations({:set_label, variable, label}, bindings, execution) do
-    write_step_operations(bindings, variable, execution, fn _context ->
-      {:ok, {:add_label, label}}
-    end)
-  end
-
-  # Builds one operation per binding from the step's variable. An unbound
-  # variable (the step's target was never anchored or expanded) fails the
-  # query before anything is written.
-  @spec write_step_operations([Plan.binding()], String.t(), t(), (OneShotExpression.Context.t() ->
-                                                                    {:ok, term()}
-                                                                    | {:error, term()})) ::
-          {:ok, [{NodeId.t(), term()}]} | {:error, Error.t()}
-  defp write_step_operations(bindings, variable, execution, operation_builder) do
     map_while_ok(bindings, fn binding ->
       context = binding_context(binding, execution)
 
       with {:ok, node_id} <- bound_node_id(binding, variable),
-           {:ok, operation} <- operation_builder.(context) do
-        {:ok, {node_id, operation}}
+           {:ok, value} <- evaluated_expression(expression, context) do
+        {:ok, {node_id, {:set_property, property_key, value}}}
+      end
+    end)
+  end
+
+  defp write_step_operations({:set_label, variable, label}, bindings, _execution) do
+    map_while_ok(bindings, fn binding ->
+      with {:ok, node_id} <- bound_node_id(binding, variable) do
+        {:ok, {node_id, {:add_label, label}}}
       end
     end)
   end

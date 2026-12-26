@@ -660,10 +660,8 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["event"]
         )
 
-      assert {{:ok, [%{"event" => ^event}]}, calls} =
+      assert {{:ok, [%{"event" => ^event}]}, [_call]} =
                run_traced(plan, %{"fileId" => @file_id}, {NodeRouter, :get_node_snapshot, 1})
-
-      assert length(calls) == 1
     end
   end
 
@@ -1027,15 +1025,13 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     {result, calls}
   end
 
-  # Collects the traced calls still in the mailbox.
-  defp collected_calls({module, function, arity} = mfa, calls) do
+  # Collects the traced calls still in the mailbox. The trace pattern targets
+  # exactly one MFA, so every reported call carries that function's argument
+  # list.
+  defp collected_calls({module, function, _arity} = mfa, calls) do
     receive do
-      {:trace, _traced_pid, :call, {^module, ^function, arguments}}
-      when length(arguments) == arity ->
+      {:trace, _traced_pid, :call, {^module, ^function, arguments}} ->
         collected_calls(mfa, calls ++ [arguments])
-
-      {:trace, _traced_pid, :call, _other_mfa} ->
-        collected_calls(mfa, calls)
     after
       0 -> calls
     end
