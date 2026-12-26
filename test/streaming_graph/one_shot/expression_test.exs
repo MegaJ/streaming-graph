@@ -244,7 +244,7 @@ defmodule StreamingGraph.OneShot.ExpressionTest do
         {:xor, binary(:xor, five, %Expression.Literal{value: true}), nil}
       ]
 
-      for {operator, expression, expected} <- operators do
+      for {_operator, expression, expected} <- operators do
         assert evaluate(expression, context()) == {:ok, expected}
       end
     end

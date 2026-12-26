@@ -7,7 +7,7 @@
 
     ## The `ci` alias runs coverage instead of a plain test suite.
     {:ex_unit, false},
-    {:coveralls, command: "mix coveralls", env: %{"MIX_ENV" => "test"}},
+    {:coveralls, command: "mix coveralls --warnings-as-errors", env: %{"MIX_ENV" => "test"}},
 
     ## Arguments previously spelled out in the `ci` alias, preserved here.
     {:credo, command: "mix credo --strict"},
