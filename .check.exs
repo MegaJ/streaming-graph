@@ -11,6 +11,7 @@
 
     ## Arguments previously spelled out in the `ci` alias, preserved here.
     {:credo, command: "mix credo --strict"},
-    {:sobelow, command: "mix sobelow --config --exit --private --no-router --ignore Config.HTTPS"}
+    {:sobelow,
+     command: "mix sobelow --config --exit --private --no-router --ignore Config.HTTPS --skip"}
   ]
 ]

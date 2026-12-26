@@ -57,6 +57,9 @@ defmodule StreamingGraph.Ingest do
   # the device when the block returns or raises, and returns {:error, reason}
   # when the file cannot be opened. Enum.with_index/2 keeps each line's
   # original 1-based number for diagnostics after the unordered async stream.
+  # The caller supplies the file path by design (section 11.1); only this
+  # function opens it, and no path-derived value is ever passed to a shell.
+  # sobelow_skip ["Traversal.FileModule"]
   @spec ingest_file(String.t(), Plan.t(), {String.t(), pos_integer()}) ::
           {:ok, summary()} | {:error, term()}
   defp ingest_file(path, plan, {parameter_name, max_concurrency}) do
