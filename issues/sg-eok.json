@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T01:56:49Z",
+  "description": "Implements GitHub issue #128 (one-shot lowering). ARCHITECTURE.md section 10.5 rule 5 lowers expansion with repeated text-order passes over not-yet-lowered edges (O(passes x edges) worst case, each edge revisited per pass). Replace with a single-visit frontier worklist:\n- An edge enqueues when its first endpoint binds; processed once at dequeue (FIFO).\n- Tie-breaks are pattern-text order everywhere: initial enqueue, edges newly ready from the same binding event, scan-root choice.\n- With one bound endpoint the step expands and discovers the other endpoint; with both bound it is an existence check.\n- When the queue empties with unbound variables, the first unbound variable in pattern order gets {:anchor, v, :scan} and its edges enqueue; the same loop continues (unifies the scan fallback; handles multi-anchor and multi-component patterns).\n- Filters attach inline: after emitting a step that binds v, attach every pending filter whose variables are all bound (rule 6 unchanged in wording); delete filter_placements/3 and insert_filters/2.\n- Cross-clause pooling stays (anchors may arrive in a later MATCH clause; per-clause flushing would scan-anchor prematurely).\nIMPORTANT: the emitted step order is NOT identical to the sweep (contrary to #128's claim): for the enrichment example the sweep order is E2,E3,E4,E5,E6,E7,E8,E1 while FIFO gives E2,E3,E5,E1,E4,E6,E7,E8. Same step content and filter placements; only expand order differs. Re-pin the affected plan tests (expand-order, cycle-check) and the documented acceptance plans, and rewrite rule 5 plus the worked example as a single-pass frontier table. Update/close #128 with the corrected claim.\nCoordination: sg-zhn.8 (executor write path) is in progress on the same file lib/streaming_graph/cypher/normalizer/decypher/one_shot.ex; land after or rebase carefully.",
+  "id": "sg-eok",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Replace rule-5 expand-order sweep with a ready-queue frontier worklist",
+  "type": "task",
+  "updated_at": "2026-12-26T01:56:49Z"
+}
