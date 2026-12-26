@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [
     "sg-jmo"
@@ -9,8 +9,8 @@
   "id": "sg-eok",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Replace rule-5 expand-order sweep with a ready-queue frontier worklist",
   "type": "task",
-  "updated_at": "2026-12-26T01:56:55Z"
+  "updated_at": "2026-12-26T01:56:56Z"
 }
