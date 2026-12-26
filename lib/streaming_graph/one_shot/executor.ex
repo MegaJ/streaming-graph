@@ -294,7 +294,7 @@ defmodule StreamingGraph.OneShot.Executor do
   # within a step, in binding order. A set_property evaluates its expression
   # against the binding (a read); a set_label needs no evaluation.
   @spec write_batches([Plan.step()], [Plan.binding()], t()) ::
-          {:ok, [{NodeId.t(), [term()]}]} | {:error, Error.t()}
+          {:ok, %{optional(NodeId.t()) => [term()]}} | {:error, Error.t()}
   defp write_batches(write_steps, bindings, execution) do
     with {:ok, operations} <- write_operations(write_steps, bindings, execution) do
       {:ok, group_by_node_id(operations)}
@@ -338,18 +338,13 @@ defmodule StreamingGraph.OneShot.Executor do
   end
 
   # Groups (node id, operation) pairs into one batch per node id, each node's
-  # operations in binding order (step order across steps, binding order within
-  # a step). Writes to distinct nodes are independent synchronous calls, so the
-  # batches themselves carry no order any reader depends on.
-  @spec group_by_node_id([{NodeId.t(), term()}]) :: [{NodeId.t(), [term()]}]
+  # operations in encounter order — step order across steps, binding order
+  # within a step — which Enum.group_by preserves. Writes to distinct nodes
+  # are independent synchronous calls, so the batches themselves carry no
+  # order any reader depends on.
+  @spec group_by_node_id([{NodeId.t(), term()}]) :: %{optional(NodeId.t()) => [term()]}
   defp group_by_node_id(operations) do
-    batches =
-      Enum.reduce(operations, %{}, fn {node_id, operation}, batch ->
-        Map.update(batch, node_id, [operation], &[operation | &1])
-      end)
-
-    for {node_id, reversed_operations} <- batches,
-        do: {node_id, Enum.reverse(reversed_operations)}
+    Enum.group_by(operations, &elem(&1, 0), &elem(&1, 1))
   end
 
   # Applies every batch, continuing only once each write is applied by its
@@ -358,7 +353,7 @@ defmodule StreamingGraph.OneShot.Executor do
   # node's pre-write state, so every later read in the same query — including
   # a first read that would otherwise happen after the write — keeps seeing
   # the state the node had before this query wrote to it.
-  @spec apply_write_batches([{NodeId.t(), [term()]}], t()) :: :ok
+  @spec apply_write_batches(%{optional(NodeId.t()) => [term()]}, t()) :: :ok
   defp apply_write_batches(batches, execution) do
     Enum.each(batches, fn {node_id, operations} ->
       execution.context_template.get_node_snapshot.(node_id)
