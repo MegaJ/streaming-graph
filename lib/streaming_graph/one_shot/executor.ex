@@ -270,8 +270,37 @@ defmodule StreamingGraph.OneShot.Executor do
   # leaves the bindings unchanged; a set_label step adds its label the same
   # way. Both go through the shared write-batch path, which groups the
   # operations by node id and applies one direct write batch per node.
-  defp execute_step({:create_edge, _source, _edge_type, _target}, _bindings, _execution),
-    do: {:error, Error.new(:unsupported, "create_edge steps are not executed yet")}
+  # A create_edge step creates one edge per binding through
+  # NodeRouter.apply_edge/3, which returns only after both endpoints applied
+  # their half-edges. Bindings pass through unchanged.
+  defp execute_step(
+         {:create_edge, source_variable, edge_type, target_variable},
+         bindings,
+         execution
+       ) do
+    with {:ok, _bindings} <-
+           map_while_ok(
+             bindings,
+             &create_binding_edge(&1, {source_variable, edge_type, target_variable}, execution)
+           ) do
+      {:ok, bindings}
+    end
+  end
+
+  # Creates the edge one binding names. Both endpoints' snapshots are warmed
+  # with their pre-write state first, so a read later in the same query keeps
+  # seeing the state the node had before this query created the edge.
+  @spec create_binding_edge(Plan.binding(), {String.t(), String.t(), String.t()}, t()) ::
+          {:ok, Plan.binding()} | {:error, Error.t()}
+  defp create_binding_edge(binding, {source_variable, edge_type, target_variable}, execution) do
+    with {:ok, source_id} <- bound_node_id(binding, source_variable),
+         {:ok, target_id} <- bound_node_id(binding, target_variable) do
+      warm_snapshot_cache(source_id, execution)
+      warm_snapshot_cache(target_id, execution)
+      :ok = NodeRouter.apply_edge(source_id, edge_type, target_id)
+      {:ok, binding}
+    end
+  end
 
   # Applies one run of write steps: every leading write step joins the run, so
   # the first non-write step (or the end of the plan) ends it.
@@ -366,11 +395,18 @@ defmodule StreamingGraph.OneShot.Executor do
   @spec apply_write_batches([{NodeId.t(), [term()]}], t()) :: :ok
   defp apply_write_batches(batches, execution) do
     Enum.each(batches, fn {node_id, operations} ->
-      execution.context_template.get_node_snapshot.(node_id)
+      warm_snapshot_cache(node_id, execution)
       :ok = NodeRouter.apply_write_operations(node_id, operations)
     end)
 
     :ok
+  end
+
+  # Fills the per-query snapshot cache with the node's current state so later
+  # reads in the query reuse it.
+  @spec warm_snapshot_cache(NodeId.t(), t()) :: NodeState.t() | nil
+  defp warm_snapshot_cache(node_id, execution) do
+    execution.context_template.get_node_snapshot.(node_id)
   end
 
   # Anchors one binding: the expression's value must be a 16-byte node id or a

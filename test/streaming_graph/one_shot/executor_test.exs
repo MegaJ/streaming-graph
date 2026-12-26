@@ -176,22 +176,100 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  # Edge creation still executes as a temporary rejection: the executor's
-  # write path for set_property and set_label has landed, and the create_edge
-  # step follows in the stacked edge-creation slice.
-  describe "create_edge steps" do
-    test "rejects a create_edge step until edge execution lands" do
+  describe "executing create_edge steps" do
+    test "a create_edge step adds both half-edges and leaves bindings unchanged" do
       plan =
         plan_with_columns(
           [
-            {:create_edge, "n", "EVENT", "other"},
-            {:project, [{nil, variable("n")}], false}
+            {:anchor, "source", {:node_id, parameter("sourceId")}},
+            {:anchor, "target", {:node_id, parameter("targetId")}},
+            {:create_edge, "source", "EVENT", "target"},
+            {:project, [{nil, variable("source")}, {nil, variable("target")}], false}
           ],
-          ["n"]
+          ["source", "target"]
         )
 
-      assert {:error, %Error{kind: :unsupported, message: message}} = Executor.run(plan, %{})
-      assert message =~ "create_edge"
+      assert {:ok, [%{"source" => @file_id, "target" => @other_id}]} =
+               Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) ==
+               [{:outgoing, "EVENT", @other_id}]
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@other_id).half_edges) ==
+               [{:incoming, "EVENT", @file_id}]
+    end
+
+    test "one edge per binding" do
+      left = NodeId.from_values(["executor-test", "edge-left"])
+      right = NodeId.from_values(["executor-test", "edge-right"])
+      create_event_edge(@file_id, left)
+      create_event_edge(@file_id, right)
+      Testing.wait_for_quiescence()
+
+      # The expand binds `n` once per existing neighbor, so the create_edge
+      # step runs once per binding and adds one LINK edge per neighbor.
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "from", {:node_id, parameter("fromId")}},
+            {:expand, "from", :outgoing, "EVENT", "n"},
+            {:create_edge, "from", "LINK", "n"}
+          ],
+          []
+        )
+
+      assert {:ok, []} = Executor.run(plan, %{"fromId" => @file_id})
+
+      assert MapSet.member?(
+               NodeRouter.get_node_snapshot(left).half_edges,
+               {:incoming, "LINK", @file_id}
+             )
+
+      assert MapSet.member?(
+               NodeRouter.get_node_snapshot(right).half_edges,
+               {:incoming, "LINK", @file_id}
+             )
+    end
+
+    test "a create_edge naming an unbound variable fails the query without creating" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:create_edge, "ghost", "EVENT", "n"}
+          ],
+          []
+        )
+
+      assert {:error,
+              %Error{
+                kind: :semantic,
+                details: %{reason: {:unbound_variable, "ghost"}}
+              }} = Executor.run(plan, %{"nId" => @file_id})
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) == []
+    end
+
+    test "an expansion later in the same query does not see the edge the query created" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "source", {:node_id, parameter("sourceId")}},
+            {:anchor, "target", {:node_id, parameter("targetId")}},
+            {:create_edge, "source", "EVENT", "target"},
+            {:expand, "source", :outgoing, "EVENT", "found"},
+            {:project, [{nil, variable("found")}], false}
+          ],
+          ["found"]
+        )
+
+      # The expansion reads the source's pre-write snapshot, so it does not
+      # discover the edge this query created; the edge exists once the query
+      # returns.
+      assert {:ok, []} = Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) ==
+               [{:outgoing, "EVENT", @other_id}]
     end
   end
 
