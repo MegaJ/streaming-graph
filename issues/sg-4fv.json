@@ -6,9 +6,15 @@
   "description": "",
   "id": "sg-4fv",
   "labels": [],
+  "comments": [
+    {
+      "text": "Root cause (subagent investigation, 2026-12-26): when a port's child dies just before Port.command, ERTS fails the write with EPIPE, closes the port WITHOUT delivering exit_status, and sends {:EXIT, port, :epipe} (atom :EXIT) to the connected process. DecypherPort does not trap exits, so the signal kills the server mid-request and the caller's GenServer.call exits :epipe instead of the friendly 'cypher port exited before responding' mapping. Upstream: erlang/otp#12233 (open, OTP 29). Reproduced under load: 3 crashes/~8k requests pre-fix; f49a2a8 fixed only the synchronous ArgumentError half. Proposed fix (validated locally RED-\u003eGREEN, format/warnings clean): (1) trap_exit in init/1, (2) await_port_response handles {:EXIT, ^port, reason} -\u003e friendly :port error + clear state.port, (3) handle_info({:EXIT, port, reason}) clears state.port so the next request reopens — the pattern requires the pid to equal state.port so real linked-process exits never match, (4) keep the ArgumentError rescue. Tests: 'maps a port death signal while a request is in flight' and 'clears a dead port on a death signal between requests', both deterministic (suspend/resume, no sleeps). Experiment files: /tmp/opencode/port_epipe/. NOT related to PR #163 (branch identical to main on both files). One small PR of its own.",
+      "timestamp": "2026-12-26T08:18:20Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Fix DecypherPort :epipe race: map a port death signal to the friendly error",
   "type": "task",
-  "updated_at": "2026-12-26T08:18:17Z"
+  "updated_at": "2026-12-26T08:18:20Z"
 }
