@@ -461,21 +461,21 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
 
       check all(
               edges <- StreamData.list_of(edge_generator, max_length: 8),
-              variable_order <- StreamData.shuffle(@variable_pool),
+              collect_variables_in_text_order <- StreamData.shuffle(@variable_pool),
               anchors <- StreamData.list_of(StreamData.member_of(@variable_pool), max_length: 5),
               max_runs: 50
             ) do
         bindings = MapSet.new(anchors)
 
         {:ok, %{steps: bfs_steps, bindings: bfs_bindings}} =
-          BFS.drain(edges, variable_order, %{
+          BFS.drain(edges, collect_variables_in_text_order, %{
             bindings: bindings,
             steps: [],
             unplaced: []
           })
 
         {sweep_steps, sweep_bindings} =
-          SweepOracle.lower_expansion(edges, variable_order, bindings)
+          SweepOracle.lower_expansion(edges, collect_variables_in_text_order, bindings)
 
         assert bfs_bindings == sweep_bindings
 

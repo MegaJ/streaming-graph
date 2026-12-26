@@ -38,7 +38,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
           steps: [Plan.step()],
           unplaced: [Expression.t()]
         }) :: {:ok, %{steps: [Plan.step()], bindings: MapSet.t(String.t())}} | {:error, Error.t()}
-  def drain(edges, variable_order, drain) do
+  def drain(edges, collect_variables_in_text_order, drain) do
     queue = compute_initial_queue(edges, drain.bindings)
 
     breadth_first_search(
@@ -54,7 +54,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
         steps: drain.steps,
         unplaced: drain.unplaced
       },
-      variable_order
+      collect_variables_in_text_order
     )
     |> settle()
   end
@@ -85,42 +85,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
     end
   end
 
-  @doc false
-  @spec expression_variables(Expression.t()) :: MapSet.t(String.t())
-  def expression_variables(%Expression.Variable{name: name}), do: MapSet.new([name])
-  def expression_variables(%Expression.Property{base: base}), do: expression_variables(base)
-  def expression_variables(%Expression.HasLabel{variable: variable}), do: MapSet.new([variable])
-
-  def expression_variables(%Expression.Function{arguments: arguments}) do
-    Enum.reduce(arguments, MapSet.new(), fn argument, variables ->
-      MapSet.union(variables, expression_variables(argument))
-    end)
-  end
-
-  def expression_variables(%Expression.Binary{left: left, right: right}),
-    do: MapSet.union(expression_variables(left), expression_variables(right))
-
-  def expression_variables(%Expression.Not{operand: operand}), do: expression_variables(operand)
-
-  def expression_variables(%Expression.IsNull{operand: operand}),
-    do: expression_variables(operand)
-
-  def expression_variables(%Expression.Literal{}), do: MapSet.new()
-  def expression_variables(%Expression.Parameter{}), do: MapSet.new()
-
-  @doc false
-  @spec compute_unbound_variables(Expression.t(), MapSet.t(String.t())) :: MapSet.t(String.t())
-  def compute_unbound_variables(expression, bindings),
-    do: MapSet.difference(expression_variables(expression), bindings)
-
-  @spec unbound_filter_variable(String.t()) :: {:error, Error.t()}
-  def unbound_filter_variable(variable) do
-    {:error,
-     Error.new(:unsupported, "filter references unbound variable #{variable}",
-       details: %{variable: variable}
-     )}
-  end
-
   defp compute_initial_queue(edges, bindings) do
     Enum.flat_map(Enum.with_index(edges), fn {edge, index} ->
       if MapSet.member?(bindings, edge.left) or MapSet.member?(bindings, edge.right),
@@ -145,13 +109,16 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
     |> Map.new(fn {variable, endpoints} -> {variable, Enum.uniq(endpoints)} end)
   end
 
-  defp breadth_first_search(frontier, variable_order) do
+  defp breadth_first_search(frontier, collect_variables_in_text_order) do
     frontier
     |> Stream.iterate(fn
-      %{queue: []} = frontier -> anchor_unbound_variable(frontier, variable_order)
-      frontier -> visit_level(frontier)
+      %{queue: []} = frontier ->
+        anchor_unbound_variable(frontier, collect_variables_in_text_order)
+
+      frontier ->
+        visit_level(frontier)
     end)
-    |> Enum.find(&search_complete?(&1, variable_order))
+    |> Enum.find(&search_complete?(&1, collect_variables_in_text_order))
   end
 
   # Inner loop: drain the current level while building the next one in an
@@ -177,8 +144,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
 
   # Nothing reaches the anchor step from an edge, so a scan is the only way
   # to bind this variable.
-  defp anchor_unbound_variable(frontier, variable_order) do
-    unbound_variable = Enum.find(variable_order, &(not MapSet.member?(frontier.bindings, &1)))
+  defp anchor_unbound_variable(frontier, collect_variables_in_text_order) do
+    unbound_variable =
+      Enum.find(collect_variables_in_text_order, &(not MapSet.member?(frontier.bindings, &1)))
 
     %{frontier | steps: frontier.steps ++ [{:anchor, unbound_variable, :scan}]}
     |> bind_variable(unbound_variable)
@@ -203,17 +171,17 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
   defp attach_placeable_filters(frontier) do
     {attached, unplaced} =
       Enum.split_with(frontier.unplaced, fn filter ->
-        MapSet.subset?(expression_variables(filter), frontier.bindings)
+        MapSet.subset?(Expression.collect_variables(filter), frontier.bindings)
       end)
 
     %{frontier | steps: frontier.steps ++ Enum.map(attached, &{:filter, &1}), unplaced: unplaced}
   end
 
   # Stop when the queue is empty and every pattern variable is bound.
-  defp search_complete?(%{queue: []} = frontier, variable_order),
-    do: Enum.all?(variable_order, &MapSet.member?(frontier.bindings, &1))
+  defp search_complete?(%{queue: []} = frontier, collect_variables_in_text_order),
+    do: Enum.all?(collect_variables_in_text_order, &MapSet.member?(frontier.bindings, &1))
 
-  defp search_complete?(_frontier, _variable_order), do: false
+  defp search_complete?(_frontier, _collect_variables_in_text_order), do: false
 
   # Every pattern variable is bound at this point, so a leftover filter
   # references a variable no step binds.
@@ -221,7 +189,12 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
     do: {:ok, %{steps: steps, bindings: bindings}}
 
   defp settle(%{unplaced: [filter | _rest], bindings: bindings}) do
-    unbound = compute_unbound_variables(filter, bindings)
-    unbound_filter_variable(Enum.min(MapSet.to_list(unbound)))
+    unbound = Expression.compute_unbound_variables(filter, bindings)
+    variable = Enum.min(MapSet.to_list(unbound))
+
+    {:error,
+     Error.new(:unsupported, "filter references unbound variable #{variable}",
+       details: %{variable: variable}
+     )}
   end
 end

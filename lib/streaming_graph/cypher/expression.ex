@@ -116,4 +116,34 @@ defmodule StreamingGraph.Cypher.Expression do
 
     defstruct operand: nil, negated: false
   end
+
+  # Collects the variable names one lowered expression references: the shared
+  # traversal of this IR, used for filter placement (rule 6 of section 10.5).
+  # Parser-agnostic by construction — it only sees these structs.
+  @doc false
+  @spec collect_variables(t()) :: MapSet.t(String.t())
+  def collect_variables(%Variable{name: name}), do: MapSet.new([name])
+  def collect_variables(%Property{base: base}), do: collect_variables(base)
+  def collect_variables(%HasLabel{variable: variable}), do: MapSet.new([variable])
+
+  def collect_variables(%Function{arguments: arguments}) do
+    Enum.reduce(arguments, MapSet.new(), fn argument, variables ->
+      MapSet.union(variables, collect_variables(argument))
+    end)
+  end
+
+  def collect_variables(%Binary{left: left, right: right}),
+    do: MapSet.union(collect_variables(left), collect_variables(right))
+
+  def collect_variables(%Not{operand: operand}), do: collect_variables(operand)
+  def collect_variables(%IsNull{operand: operand}), do: collect_variables(operand)
+  def collect_variables(%Literal{}), do: MapSet.new()
+  def collect_variables(%Parameter{}), do: MapSet.new()
+
+  # The variables one expression references that the given set does not bind:
+  # the difference between collect_variables and the bound set.
+  @doc false
+  @spec compute_unbound_variables(t(), MapSet.t(String.t())) :: MapSet.t(String.t())
+  def compute_unbound_variables(expression, bindings),
+    do: MapSet.difference(collect_variables(expression), bindings)
 end
