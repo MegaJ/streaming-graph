@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-26T09:31:12Z",
   "created": "2026-12-26T09:20:39Z",
   "description": "",
   "id": "sg-v96",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Docs: differentiate physical edge creation from subscription-graph construction (see #169)",
   "type": "task",
-  "updated_at": "2026-12-26T09:27:53Z"
+  "updated_at": "2026-12-26T09:31:12Z"
 }
