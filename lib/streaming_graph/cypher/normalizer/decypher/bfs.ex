@@ -5,10 +5,11 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
   their variables become bound (rule 6).
 
   The queue starts with the edges adjacent to the anchors, in pattern-text
-  order. Each level dequeues every queued edge exactly once: with one bound
-  endpoint the edge expands and binds the other endpoint; with both endpoints
-  bound it only checks the edge. The edges a level's bindings make ready
-  enqueue at the tail, in text order, and form the next level; a level that
+  order. Each outer pass visits one level: the inner loop drains the current
+  level's edges while building the next level in an empty queue — with one
+  bound endpoint an edge expands and binds the other endpoint; with both
+  endpoints bound it only checks the edge, and each binding event enqueues
+  the newly bound variable's ready edges, in text order. A level that
   empties with unbound variables remaining scan-anchors the first one in
   pattern order. Stop when the queue is empty and every pattern variable is
   bound.
@@ -18,6 +19,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
   alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.Cypher.Normalizer.Decypher.Pattern
   alias StreamingGraph.OneShot.Plan
+
+  require Logger
 
   @typedoc "The search state: per-variable (text position, edge) pairs in text order, the queue of pairs waiting for the next level, the positions not enqueued yet, the bound variables, the steps emitted so far, and the filters still waiting to attach."
   @type frontier :: %{
@@ -126,6 +129,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
     end)
   end
 
+  # Adjacency: one map entry per variable to its (text position, edge) pairs,
+  # in edge text order — the order the edges appear in the pattern text, so
+  # position ties adjacent variables' pairs together in one global order.
   # A self-loop appears once under its variable, not twice, so each edge
   # enqueues exactly once.
   defp build_edge_adjacency(edges) do
@@ -151,6 +157,10 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.BFS do
   # Inner loop: drain the current level while building the next one in an
   # empty queue.
   defp visit_level(%{queue: current_level} = frontier) do
+    Logger.debug(fn ->
+      "one-shot expand BFS: visiting level of #{length(current_level)} edge(s), bindings so far: #{inspect(MapSet.to_list(frontier.bindings))}"
+    end)
+
     Enum.reduce(current_level, %{frontier | queue: []}, &visit_edge/2)
   end
 
