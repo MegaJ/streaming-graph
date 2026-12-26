@@ -90,49 +90,19 @@ defmodule StreamingGraph.IngestTest do
     test "shuffled and duplicated endpoint records converge to the ordered graph", %{
       tmp_dir: tmp_dir
     } do
-      ordered_lines = Enum.map(@endpoint_records, &Jason.encode!/1)
-      :rand.seed(:exsss, {1, 2, 3})
-      shuffled_lines = (ordered_lines ++ Enum.take(ordered_lines, 2)) |> Enum.shuffle()
-
-      ordered =
-        ingest_and_snapshot(
-          Path.join(tmp_dir, "ordered.ndjson"),
-          {@endpoint_ingest_query, ordered_lines, endpoint_node_ids()}
-        )
-
-      Testing.clear_live_nodes()
-
-      shuffled =
-        ingest_and_snapshot(
-          Path.join(tmp_dir, "shuffled.ndjson"),
-          {@endpoint_ingest_query, shuffled_lines, endpoint_node_ids()}
-        )
-
-      assert shuffled == ordered
+      assert_convergence(
+        tmp_dir,
+        {"endpoint", @endpoint_ingest_query, @endpoint_records, &endpoint_node_ids/1, {1, 2, 3}}
+      )
     end
 
     test "shuffled and duplicated network records converge to the ordered graph", %{
       tmp_dir: tmp_dir
     } do
-      ordered_lines = Enum.map(@network_records, &Jason.encode!/1)
-      :rand.seed(:exsss, {4, 5, 6})
-      shuffled_lines = (ordered_lines ++ Enum.take(ordered_lines, 2)) |> Enum.shuffle()
-
-      ordered =
-        ingest_and_snapshot(
-          Path.join(tmp_dir, "ordered.ndjson"),
-          {@network_ingest_query, ordered_lines, network_node_ids()}
-        )
-
-      Testing.clear_live_nodes()
-
-      shuffled =
-        ingest_and_snapshot(
-          Path.join(tmp_dir, "shuffled.ndjson"),
-          {@network_ingest_query, shuffled_lines, network_node_ids()}
-        )
-
-      assert shuffled == ordered
+      assert_convergence(
+        tmp_dir,
+        {"network", @network_ingest_query, @network_records, &network_node_ids/1, {4, 5, 6}}
+      )
     end
   end
 
@@ -162,12 +132,8 @@ defmodule StreamingGraph.IngestTest do
 
       assert :ok = Testing.wait_for_quiescence()
 
-      event_id = NodeId.from_values(["endpoint_event", valid])
-
-      assert NodeRouter.get_node_snapshot(event_id).properties == %{
-               "type" => "WRITE",
-               "time" => 1
-             }
+      assert NodeRouter.get_node_snapshot(NodeId.from_values(["endpoint_event", valid])).properties ==
+               %{"type" => "WRITE", "time" => 1}
 
       assert NodeRouter.get_node_snapshot(NodeId.from_values(["endpoint_event", missing_field])).labels ==
                MapSet.new(["EndpointEvent"])
@@ -187,10 +153,7 @@ defmodule StreamingGraph.IngestTest do
     end
 
     test "accepts a custom parameter name and max concurrency", %{tmp_dir: tmp_dir} do
-      lines =
-        [%{"key" => "alpha"}, %{"key" => "beta"}]
-        |> Enum.map(&Jason.encode!/1)
-
+      lines = [%{"key" => "alpha"}, %{"key" => "beta"}] |> Enum.map(&Jason.encode!/1)
       path = write_ndjson!(Path.join(tmp_dir, "custom.ndjson"), lines)
 
       assert {:ok, %{records: 2, applied: 2, malformed_lines: 0, failed: 0}} =
@@ -201,14 +164,10 @@ defmodule StreamingGraph.IngestTest do
 
       assert :ok = Testing.wait_for_quiescence()
 
-      assert NodeRouter.get_node_snapshot(NodeId.from_values(["custom", "alpha"])).properties ==
-               %{
-                 "value" => "alpha"
-               }
-
-      assert NodeRouter.get_node_snapshot(NodeId.from_values(["custom", "beta"])).properties == %{
-               "value" => "beta"
-             }
+      for key <- ["alpha", "beta"] do
+        assert NodeRouter.get_node_snapshot(NodeId.from_values(["custom", key])).properties ==
+                 %{"value" => key}
+      end
     end
 
     test "returns the lowering error when the ingest query is invalid", %{tmp_dir: tmp_dir} do
@@ -217,6 +176,26 @@ defmodule StreamingGraph.IngestTest do
       assert {:error, %Error{kind: :syntax}} =
                StreamingGraph.ingest_ndjson_file(path, "NOT A CYPHER QUERY")
     end
+  end
+
+  defp assert_convergence(tmp_dir, {name, query, records, node_ids_fun, seed}) do
+    lines = Enum.map(records, &Jason.encode!/1)
+    node_ids = node_ids_fun.(records)
+    :rand.seed(:exsss, seed)
+    shuffled_lines = (lines ++ Enum.take(lines, 2)) |> Enum.shuffle()
+
+    ordered =
+      ingest_and_snapshot(Path.join(tmp_dir, "#{name}-ordered.ndjson"), {query, lines, node_ids})
+
+    Testing.clear_live_nodes()
+
+    shuffled =
+      ingest_and_snapshot(
+        Path.join(tmp_dir, "#{name}-shuffled.ndjson"),
+        {query, shuffled_lines, node_ids}
+      )
+
+    assert shuffled == ordered
   end
 
   defp ingest_and_snapshot(path, {query, lines, node_ids}) do
@@ -231,37 +210,34 @@ defmodule StreamingGraph.IngestTest do
   end
 
   defp write_ndjson!(path, lines) do
-    content =
-      lines
-      |> Enum.map_join("\n", fn line ->
-        if is_binary(line), do: line, else: Jason.encode!(line)
-      end)
-
+    content = Enum.map_join(lines, "\n", &if(is_binary(&1), do: &1, else: Jason.encode!(&1)))
     File.write!(path, if(content == "", do: "", else: content <> "\n"))
     path
   end
 
-  defp endpoint_node_ids do
-    for record <- @endpoint_records,
-        node_id <- [
-          NodeId.from_values(["process", record["pid"]]),
-          NodeId.from_values(["endpoint_event", record]),
-          NodeId.from_values(["object", record["object"]])
-        ] do
-      node_id
-    end
-    |> Enum.uniq()
+  defp endpoint_node_ids(records) do
+    Enum.uniq(
+      for record <- records,
+          id <- [
+            NodeId.from_values(["process", record["pid"]]),
+            NodeId.from_values(["endpoint_event", record]),
+            NodeId.from_values(["object", record["object"]])
+          ],
+          do: id
+    )
   end
 
-  defp network_node_ids do
-    for record <- @network_records,
-        node_id <- [
-          NodeId.from_values(["endpoint", record["src_ip"] <> ":" <> record["src_port"]]),
-          NodeId.from_values(["network_event", record]),
-          NodeId.from_values(["endpoint", record["dst_ip"] <> ":" <> record["dst_port"]])
-        ] do
-      node_id
-    end
-    |> Enum.uniq()
+  defp network_node_ids(records) do
+    Enum.uniq(
+      for record <- records,
+          endpoint = record["src_ip"] <> ":" <> record["src_port"],
+          dest = record["dst_ip"] <> ":" <> record["dst_port"],
+          id <- [
+            NodeId.from_values(["endpoint", endpoint]),
+            NodeId.from_values(["network_event", record]),
+            NodeId.from_values(["endpoint", dest])
+          ],
+          do: id
+    )
   end
 end
