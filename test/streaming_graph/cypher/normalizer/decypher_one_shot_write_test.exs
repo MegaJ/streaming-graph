@@ -58,7 +58,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (n) WHERE id(n) = $id SET n.x = 1 RETURN n"
                )
 
@@ -73,7 +73,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (n) WHERE id(n) = $id SET n:Person RETURN n"
                )
 
@@ -82,7 +82,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "lowers SET items in item order" do
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (n) WHERE id(n) = $id SET n.y = 1, n:Person RETURN n"
                )
 
@@ -96,7 +96,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "lowers each label of a multi-label item into its own set_label step" do
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot("MATCH (n) WHERE id(n) = $id SET n:A:B RETURN n")
+               Cypher.parse_and_lower_one_shot_query(
+                 "MATCH (n) WHERE id(n) = $id SET n:A:B RETURN n"
+               )
 
       assert [
                {:anchor, "n", {:node_id, %Expression.Parameter{name: "id"}}},
@@ -144,7 +146,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "rejects assigning a variable" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (n) WHERE id(n) = $id SET n = {x: 1} RETURN n"
                )
 
@@ -153,7 +155,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "rejects a dynamic property key" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (n) WHERE id(n) = $id SET n[$key] = 1 RETURN n"
                )
 
@@ -164,7 +166,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
     # the query; the normalizer still rejects the dynamic label.
     test "rejects a dynamic label" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (n), (e) WHERE id(n) = $id AND id(e) = $eId SET n:$(e.labels) RETURN n"
                )
 
@@ -173,7 +175,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "rejects setting a property on a non-variable expression" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (n) WHERE id(n) = $id SET n.a.b = 1 RETURN n"
                )
 
@@ -191,7 +193,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot("""
+               Cypher.parse_and_lower_one_shot_query("""
                MATCH (a), (b)
                WHERE id(a) = $aId AND id(b) = $bId
                CREATE (a)-[:R]->(b)
@@ -203,7 +205,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "follows the written direction: a left arrow creates from the right node" do
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot("""
+               Cypher.parse_and_lower_one_shot_query("""
                MATCH (a), (b)
                WHERE id(a) = $aId AND id(b) = $bId
                CREATE (a)<-[:R]-(b)
@@ -215,7 +217,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "lowers a chain into create_edge steps in path order" do
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot("""
+               Cypher.parse_and_lower_one_shot_query("""
                MATCH (a), (b), (c)
                WHERE id(a) = $aId AND id(b) = $bId AND id(c) = $cId
                CREATE (a)-[:R]->(b)-[:S]->(c)
@@ -253,7 +255,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot("""
+               Cypher.parse_and_lower_one_shot_query("""
                MATCH (a)-[:R]->(b)
                WHERE id(a) = $aId
                CREATE (a)-[:S]->(b)
@@ -265,7 +267,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "rejects an unbound endpoint naming the constraint" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot("""
+               Cypher.parse_and_lower_one_shot_query("""
                MATCH (a)
                WHERE id(a) = $aId
                CREATE (a)-[:R]->(b)
@@ -301,7 +303,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "rejects a relationship variable" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot("""
+               Cypher.parse_and_lower_one_shot_query("""
                MATCH (a), (b)
                WHERE id(a) = $aId AND id(b) = $bId
                CREATE (a)-[r:R]->(b)
@@ -337,7 +339,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "rejects INSERT naming the construct" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot("INSERT (a)-[:R]->(b)")
+               Cypher.parse_and_lower_one_shot_query("INSERT (a)-[:R]->(b)")
 
       assert message =~ "INSERT"
     end
@@ -352,7 +354,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps, columns: columns}} =
-               DecypherFragments.lower_one_shot("MATCH (n) WITH n AS m RETURN m")
+               Cypher.parse_and_lower_one_shot_query("MATCH (n) WITH n AS m RETURN m")
 
       assert steps == expected_steps
 
@@ -370,7 +372,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot("""
+               Cypher.parse_and_lower_one_shot_query("""
                MATCH (n)
                WITH n AS a
                MATCH (m)
@@ -383,7 +385,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "sets distinct? on the WITH project only" do
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot("MATCH (n) WITH DISTINCT n RETURN n")
+               Cypher.parse_and_lower_one_shot_query("MATCH (n) WITH DISTINCT n RETURN n")
 
       assert [
                {:anchor, "n", :scan},
@@ -394,7 +396,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "lowers a WHERE attached to WITH into a filter after the project" do
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot(~s|MATCH (n) WITH n WHERE n.x = 1 RETURN n|)
+               Cypher.parse_and_lower_one_shot_query(~s|MATCH (n) WITH n WHERE n.x = 1 RETURN n|)
 
       assert [
                {:anchor, "n", :scan},
@@ -411,7 +413,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "rejects WITH * naming the form" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot("MATCH (n) WITH * RETURN n")
+               Cypher.parse_and_lower_one_shot_query("MATCH (n) WITH * RETURN n")
 
       assert message =~ "WITH *"
     end
@@ -425,14 +427,14 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
 
     test "rejects ORDER BY on WITH naming the construct" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot("MATCH (n) WITH n ORDER BY n.x RETURN n")
+               Cypher.parse_and_lower_one_shot_query("MATCH (n) WITH n ORDER BY n.x RETURN n")
 
       assert message =~ "ORDER BY"
     end
 
     test "still rejects unsupported clauses after a WITH" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot("MATCH (n) WITH n DELETE n RETURN n")
+               Cypher.parse_and_lower_one_shot_query("MATCH (n) WITH n DELETE n RETURN n")
 
       assert message =~ "DELETE"
     end
@@ -454,7 +456,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps, columns: columns}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (n) SET n.x = 1 MATCH (m)-[:R]->(k) RETURN id(k)"
                )
 
@@ -472,7 +474,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot("MATCH (n) MATCH (m)-[:R]->(k) RETURN id(k)")
+               Cypher.parse_and_lower_one_shot_query("MATCH (n) MATCH (m)-[:R]->(k) RETURN id(k)")
 
       assert steps == expected_steps
     end
@@ -488,7 +490,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (n) SET n.x = 1 MATCH (m)-[:R]->(k) SET k.y = 2 RETURN m"
                )
 
@@ -510,7 +512,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (n) SET n.x = 1 MATCH (m) WHERE m.b = n.x RETURN m"
                )
 
@@ -535,7 +537,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps, columns: columns}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (file)-[:EVENT]->(event) WHERE event.time < $before " <>
                    "MATCH (event)-[:WHO]->(process) RETURN process"
                )
@@ -556,7 +558,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot(
+               Cypher.parse_and_lower_one_shot_query(
                  "MATCH (n), (n2) SET n.x = 1 CREATE (n)-[:R]->(n2) MATCH (m) RETURN m"
                )
 
@@ -573,7 +575,9 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot("MATCH (n) SET n.x = 1 WITH n MATCH (m) RETURN m")
+               Cypher.parse_and_lower_one_shot_query(
+                 "MATCH (n) SET n.x = 1 WITH n MATCH (m) RETURN m"
+               )
 
       assert steps == expected_steps
     end
@@ -597,7 +601,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       assert {:ok, %Plan{steps: steps, columns: []}} =
-               DecypherFragments.lower_one_shot(@tier0_ingest_endpoint_event)
+               Cypher.parse_and_lower_one_shot_query(@tier0_ingest_endpoint_event)
 
       assert steps == expected_steps
     end
@@ -633,7 +637,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       {:ok, %Plan{steps: steps, columns: []}} =
-        DecypherFragments.lower_one_shot(@tier0_ingest_network_event)
+        Cypher.parse_and_lower_one_shot_query(@tier0_ingest_network_event)
 
       assert steps == expected_steps
     end
@@ -715,7 +719,7 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       ]
 
       {:ok, %Plan{steps: steps, columns: columns}} =
-        DecypherFragments.lower_one_shot(@tier0_enrichment_query)
+        Cypher.parse_and_lower_one_shot_query(@tier0_enrichment_query)
 
       assert steps == expected_steps
 
