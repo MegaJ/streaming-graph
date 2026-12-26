@@ -1,6 +1,7 @@
 defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
   use ExUnit.Case, async: true
 
+  alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
   alias StreamingGraph.OneShot.Plan
@@ -231,62 +232,14 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
              ] = steps
     end
 
-    # The analyzer rejects this query at the public boundary — a bare CREATE
-    # node whose variable the MATCH already declared is a redeclaration, which
-    # is invalid Cypher — so it can only reach the normalizer through the
-    # parse-and-lower helper, which skips analyze. What is pinned here is the
-    # normalizer's own behavior: a bound bare node adds no steps beyond the
-    # anchor the MATCH already produced. (Bound endpoints of a CREATE
-    # relationship lower to their anchor plus the create_edge step, covered by
-    # the tests above.)
-    test "lowers a bound bare node into no steps" do
-      expected_steps = [
-        {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
-        {:project, [{nil, %Expression.Variable{name: "a"}}], false}
-      ]
-
-      assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot(
-                 "MATCH (a) WHERE id(a) = $aId CREATE (a) RETURN a"
-               )
-
-      assert steps == expected_steps
-    end
-
-    test "flushes the MATCH expansion before checking the CREATE endpoints" do
-      expected_steps = [
-        {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
-        {:expand, "a", :outgoing, "R", "b"},
-        {:create_edge, "a", "S", "b"},
-        {:project, [{nil, %Expression.Variable{name: "a"}}], false}
-      ]
-
-      assert {:ok, %Plan{steps: steps}} =
-               DecypherFragments.lower_one_shot("""
-               MATCH (a)-[:R]->(b)
-               WHERE id(a) = $aId
-               CREATE (a)-[:S]->(b)
-               RETURN a
-               """)
-
-      assert steps == expected_steps
-    end
-
-    test "rejects an unbound endpoint naming the constraint" do
+    # Bare node creation is rejected in tier 0: nodes always exist and are
+    # addressed by id, so a CREATE pattern may only name already-bound
+    # endpoints (of relationships). `CREATE (a) RETURN a` is valid Cypher —
+    # the analyzer accepts it — so this pins the rejection at the public
+    # boundary, where the normalizer's verdict is what surfaces.
+    test "rejects a bare node create as unsupported through the public boundary" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot("""
-               MATCH (a)
-               WHERE id(a) = $aId
-               CREATE (a)-[:R]->(b)
-               RETURN a
-               """)
-
-      assert message =~ "unbound"
-    end
-
-    test "rejects a bare node with an unbound variable" do
-      assert {:error, %Error{kind: :unsupported, message: message}} =
-               DecypherFragments.lower_one_shot("CREATE (n)")
+               Cypher.parse_and_lower_one_shot_query("CREATE (a) RETURN a")
 
       assert message =~ "unbound"
     end

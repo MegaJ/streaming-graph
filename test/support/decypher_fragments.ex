@@ -22,8 +22,7 @@ defmodule StreamingGraph.Testing.DecypherFragments do
   # nothing for them; the rest deliberately pin the normalizer's own rule
   # for input the analyzer also rejects — a WHERE over a variable a
   # later MATCH binds, a LET projection, a label or a property map on a bound
-  # CREATE node, a bound bare CREATE node (the MATCH already declared the
-  # variable), and an undirected or untyped CREATE relationship — where the
+  # CREATE node, and an undirected or untyped CREATE relationship — where the
   # analyzer's semantic message would hide the pinned behavior. (Hand-built ASTs
   # cannot run analyze at all: they have no query text.)
   def lower_one_shot(query_text) do
