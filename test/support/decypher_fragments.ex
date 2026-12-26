@@ -20,10 +20,11 @@ defmodule StreamingGraph.Testing.DecypherFragments do
   # `StreamingGraph.Cypher.parse_and_lower_one_shot_query/2` runs analyze in
   # between. Most fixtures are analyzer-valid, so skipping analyze changes
   # nothing for them; the rest deliberately pin the normalizer's own rule
-  # message for input the analyzer also rejects — a WHERE over a variable a
+  # for input the analyzer also rejects — a WHERE over a variable a
   # later MATCH binds, a LET projection, a label or a property map on a bound
-  # CREATE node, and an undirected or untyped CREATE relationship — where the
-  # analyzer's semantic message would hide the pinned one. (Hand-built ASTs
+  # CREATE node, a bound bare CREATE node (the MATCH already declared the
+  # variable), and an undirected or untyped CREATE relationship — where the
+  # analyzer's semantic message would hide the pinned behavior. (Hand-built ASTs
   # cannot run analyze at all: they have no query text.)
   def lower_one_shot(query_text) do
     with {:ok, parsed} <- DecypherPort.parse(query_text) do
