@@ -23,8 +23,8 @@ defmodule StreamingGraph.Testing.SweepOracle do
   """
   @spec lower_expansion([Pattern.edge()], [String.t()], MapSet.t(String.t())) ::
           {[Plan.step()], MapSet.t(String.t())}
-  def lower_expansion(edges, collect_variables_in_text_order, bindings) do
-    sweep_pass(edges, collect_variables_in_text_order, %{steps: [], bindings: bindings})
+  def lower_expansion(edges, pattern_variable_order, bindings) do
+    sweep_pass(edges, pattern_variable_order, %{steps: [], bindings: bindings})
   end
 
   # One pass over the pending edges in text order; recursion continues until
@@ -34,7 +34,7 @@ defmodule StreamingGraph.Testing.SweepOracle do
           steps: [Plan.step()],
           bindings: MapSet.t(String.t())
         }) :: {[Plan.step()], MapSet.t(String.t())}
-  defp sweep_pass(pending_edges, collect_variables_in_text_order, state) do
+  defp sweep_pass(pending_edges, pattern_variable_order, state) do
     {pass_steps, bindings_after_pass, remaining} =
       Enum.reduce(pending_edges, {[], state.bindings, []}, fn edge,
                                                               {steps_acc, bindings_acc,
@@ -53,20 +53,19 @@ defmodule StreamingGraph.Testing.SweepOracle do
 
     state_after_pass = %{steps: state.steps ++ pass_steps, bindings: bindings_after_pass}
 
-    unbound =
-      Enum.reject(collect_variables_in_text_order, &MapSet.member?(bindings_after_pass, &1))
+    unbound = Enum.reject(pattern_variable_order, &MapSet.member?(bindings_after_pass, &1))
 
     cond do
       remaining == [] and unbound == [] ->
         {state_after_pass.steps, state_after_pass.bindings}
 
       pass_steps != [] ->
-        sweep_pass(remaining, collect_variables_in_text_order, state_after_pass)
+        sweep_pass(remaining, pattern_variable_order, state_after_pass)
 
       true ->
         scan_unbound(
           remaining,
-          collect_variables_in_text_order,
+          pattern_variable_order,
           Map.put(state_after_pass, :unbound, unbound)
         )
     end
@@ -81,20 +80,15 @@ defmodule StreamingGraph.Testing.SweepOracle do
           steps: [Plan.step()],
           bindings: MapSet.t(String.t())
         }) :: {[Plan.step()], MapSet.t(String.t())}
-  defp scan_unbound(
-         remaining,
-         collect_variables_in_text_order,
-         %{unbound: [variable | _rest]} = state
-       ) do
+  defp scan_unbound(remaining, pattern_variable_order, %{unbound: [variable | _rest]} = state) do
     scanned = %{
       state
       | steps: state.steps ++ [{:anchor, variable, :scan}],
         bindings: MapSet.put(state.bindings, variable)
     }
 
-    sweep_pass(remaining, collect_variables_in_text_order, scanned)
+    sweep_pass(remaining, pattern_variable_order, scanned)
   end
 
-  defp scan_unbound(_remaining, _collect_variables_in_text_order, state),
-    do: {state.steps, state.bindings}
+  defp scan_unbound(_remaining, _pattern_variable_order, state), do: {state.steps, state.bindings}
 end
