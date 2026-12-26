@@ -26,6 +26,9 @@ duplicate design detail here; follow the links.
 
 - **RED → GREEN → REFACTOR.** Write the failing test first, make it pass with
   the smallest change, then clean up. No implementation without a test.
+- **Name functions with verb phrases** — `compute_insertion_points`,
+  `build_edge_adjacency`, `scan_unbound` — never noun phrases
+  (`placeable_placements`); functional programming names the action.
 - Commit and PR slicing discipline: see [`docs/process.md`](docs/process.md).
 - Elixir >= 1.20.5 / OTP >= 29. Run `mix ci` before pushing: compile with warnings
   as errors, format check, tests, strict Credo (including Jump checks), ExDNA

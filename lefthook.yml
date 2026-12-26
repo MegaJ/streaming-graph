@@ -2,11 +2,18 @@ pre-push:
   parallel: false
   commands:
     format:
-      run: mix format --check-formatted
+      # Remove stale Emacs lock symlinks (.#foo.ex) first: they are
+      # untracked editor artifacts that dangle when the file was deleted,
+      # and mix format matches them via the .formatter.exs globs and
+      # crashes trying to read the broken link target.
+      run: |
+        find . \( -name .git -o -name _build -o -name deps -o -name node_modules \) -prune \
+          -o -name '.#*' -type l -exec rm -f {} +
+        mix format --check-formatted
     credo:
       run: mix credo --strict
     test:
-      run: mix test
+      run: mix test --warnings-as-errors
 
 post-checkout:
   commands:
