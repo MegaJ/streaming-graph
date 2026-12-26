@@ -281,19 +281,18 @@ defmodule StreamingGraph.OneShot.Executor do
   # operations by node id and applies one direct write batch per node.
   # A create_edge step creates one edge per binding through
   # NodeRouter.apply_edge/3, which returns only after both endpoints applied
-  # their half-edges. Bindings pass through unchanged.
+  # their half-edges. The step binds nothing: each binding names both
+  # endpoints and passes through unchanged, so the per-binding results are
+  # the bindings themselves.
   defp execute_step(
          {:create_edge, source_variable, edge_type, target_variable},
          bindings,
          execution
        ) do
-    with {:ok, _bindings} <-
-           map_while_ok(
-             bindings,
-             &create_binding_edge(&1, {source_variable, edge_type, target_variable}, execution)
-           ) do
-      {:ok, bindings}
-    end
+    map_while_ok(
+      bindings,
+      &create_binding_edge(&1, {source_variable, edge_type, target_variable}, execution)
+    )
   end
 
   # Creates the edge one binding names. After the edge applies, both
