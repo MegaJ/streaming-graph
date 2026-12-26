@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T01:32:48Z",
+  "description": "Standalone follow-up to PR #130: commit 9d6a865 (catalog recentNodes so the CALL rule is reachable through analyze) was removed from #130 at the reviewer's request and preserved on branch sg-zhn.6/catalog-recentNodes. Cherry-pick it onto post-#130 main as its own small PR. Note the CALL one-shot rejection pin remains; this only makes the procedure known to the port's catalog (see also issue #147 for the analyzer-verdict question and #149 for the CALL disposition).",
+  "id": "sg-8n8",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Restore recentNodes in the default catalog",
+  "type": "task",
+  "updated_at": "2026-12-26T01:32:48Z"
+}
