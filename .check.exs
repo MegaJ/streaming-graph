@@ -1,10 +1,9 @@
 [
   ## Tools run in parallel; output streams one tool at a time. See `mix help check`.
   tools: [
-    ## Not currently part of the `mix ci` gate; enable via their own follow-up
-    ## tickets once the pre-existing findings are resolved.
-    # Fails on security advisories (currently mint 1.11.0).
-    {:hex_audit, false},
+    ## The curated `:hex_audit` tool (enabled by default, no config needed)
+    ## fails `mix ci` when any locked dependency has a hex.pm security
+    ## advisory; bump the flagged package in mix.lock immediately.
 
     ## The `ci` alias runs coverage instead of a plain test suite.
     {:ex_unit, false},
