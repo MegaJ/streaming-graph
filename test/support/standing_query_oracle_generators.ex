@@ -166,7 +166,9 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
 
   # Generates a small set of directed edges between generated node names.
   #
-  # Total-case cap: at most `@edge_count_factor * length(names)` edges.
+  # Total-case cap: at most `@edge_count_factor * length(names)` edges, and never
+  # more than the number of possible unique edges for the case (which matters when
+  # the node/edge-type space is tiny).
   # A node may have more than `@edge_count_factor` incident edges; self-loops allowed.
   #
   # Example possible outputs (actual edge_type values here are "EVENT"/"NEXT"):
@@ -181,15 +183,19 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   #       %{source: "node_1", target: "node_0", edge_type: "NEXT"}
   #     ]
   defp edges(names) do
-    edge =
-      StreamData.fixed_map(%{
-        source: StreamData.member_of(names),
-        edge_type: StreamData.member_of(@edge_types),
-        target: StreamData.member_of(names)
-      })
+    possible_edges =
+      for source <- names,
+          target <- names,
+          edge_type <- @edge_types,
+          do: %{source: source, edge_type: edge_type, target: target}
 
-    max_total_edges = @edge_count_factor * length(names)
-    StreamData.uniq_list_of(edge, max_length: max_total_edges)
+    max_total_edges = min(@edge_count_factor * length(names), length(possible_edges))
+
+    StreamData.bind(StreamData.shuffle(possible_edges), fn shuffled_edges ->
+      StreamData.bind(StreamData.integer(0..max_total_edges), fn count ->
+        StreamData.constant(Enum.take(shuffled_edges, count))
+      end)
+    end)
   end
 
   # Builds stable node ids for one generated case.
