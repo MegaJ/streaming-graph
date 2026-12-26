@@ -5,6 +5,20 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   The port communicates over stdin/stdout using 4-byte big-endian packet framing
   and runs as a long-lived `GenServer` owning a persistent OS process.
 
+  ## Building the port executable
+
+  The Rust executable (`tools/cypher_ast_port/target/debug/cypher_ast_port`) is
+  built on demand with `cargo build` during `init/1`, before the port is opened.
+  A configured `executable_path` (application config, as in
+  `config/test.exs` and `test/test_helper.exs`) names the expected location; in
+  a fresh checkout or git worktree that binary does not exist yet, so the build
+  runs synchronously during application startup. This matters because
+  `mix test` starts the application before it requires `test/test_helper.exs`,
+  so the helper's own build fires too late to save a missing binary — the port
+  module itself must be able to build before the app finishes starting.
+  `test/test_helper.exs` keeps an equivalent pre-build as a fallback for
+  environments where the application is started outside this module.
+
   ## Example AST shape
 
   For `MATCH (n) RETURN n`, `parsed.ast` is the full string-keyed decypher JSON AST:
@@ -254,10 +268,24 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
     end
   end
 
+  # A configured `executable_path` (application config) is an expected location,
+  # not a hard requirement: Mix starts the application — and therefore init/1 —
+  # before test/test_helper.exs can build the port, so a fresh checkout or git
+  # worktree may point at a `target/debug` binary that does not exist yet. When
+  # the configured binary is missing, run the same on-demand `cargo build` used
+  # when nothing is configured instead of failing application startup with
+  # :enoent. Explicit `executable_path` options above stay fail-fast.
   defp configured_executable_path_or_build(options) do
     case config(:executable_path) do
-      path when is_binary(path) -> {:ok, path}
-      _ -> build_executable(options)
+      path when is_binary(path) ->
+        if File.exists?(path) do
+          {:ok, path}
+        else
+          build_executable(options)
+        end
+
+      _ ->
+        build_executable(options)
     end
   end
 
