@@ -4,13 +4,14 @@
     "sg-eok"
   ],
   "blocks": [],
+  "closed_at": "2026-12-26T08:21:36Z",
   "created": "2026-12-26T01:56:53Z",
   "description": "Deterministic ordering rule on top of sg-eok's frontier worklist (no cost model, no statistics): when a binding event (anchor or expand step) completes an edge -- both endpoints now bound -- that edge is emitted immediately as an existence check, before (1) any filter that just became placeable attaches and (2) the next expand pops from the queue. Multiple checks completed by the same binding event emit in pattern-text order. A check can never precede the binding step that made it ready; that is the 'if possible' bound.\nRationale (user decision 2026-12-25): checks prune rows and are cheap; emitting them at the earliest deterministic point keeps every later expand multiplying fewer rows, without any heuristic. Example from the discussion:\n  MATCH (b1)-[:EVENT]-\u003e(b2) WHERE id(b1) = $x AND id(b2) = $y AND functionA(b2.first_name, b1.last_name) = true\nlowers as anchor b1, anchor b2, check EVENT, filter functionA(...) -- the check precedes the filter deterministically.\nNote: eager emission removes completed checks from the queue (or they are never enqueued); the queue then only holds edges with exactly one bound endpoint. FIFO order among expands is unchanged.\nDocs: amend rule 5 and rule 6 wording and the worked example in section 10.5. Tests: pin check-before-filter on the anchored-pair example, multiple completed checks in text order, and the unchanged enrichment plan where the check already lands before later expands.",
   "id": "sg-jmo",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Emit ready edge-existence checks before filters and further expands",
   "type": "task",
-  "updated_at": "2026-12-26T08:05:42Z"
+  "updated_at": "2026-12-26T08:21:36Z"
 }
