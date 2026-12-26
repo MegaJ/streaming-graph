@@ -161,6 +161,9 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       assert message =~ "bare variable"
     end
 
+    # TODO(#167): this plan is hand-built; a lowering of an analyzer-valid
+    # query should be asserted to produce these steps. The sweep over the
+    # hand-crafted plans in this file is tracked in #167.
     test "an intermediate bare-variable project item names its column with the variable" do
       plan =
         plan_with_columns(
@@ -176,22 +179,139 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
   end
 
-  # Edge creation still executes as a temporary rejection: the executor's
-  # write path for set_property and set_label has landed, and the create_edge
-  # step follows in the stacked edge-creation slice.
-  describe "create_edge steps" do
-    test "rejects a create_edge step until edge execution lands" do
+  describe "executing create_edge steps" do
+    test "a create_edge step adds both half-edges and leaves bindings unchanged" do
       plan =
         plan_with_columns(
           [
-            {:create_edge, "n", "EVENT", "other"},
-            {:project, [{nil, variable("n")}], false}
+            {:anchor, "source", {:node_id, parameter("sourceId")}},
+            {:anchor, "target", {:node_id, parameter("targetId")}},
+            {:create_edge, "source", "EVENT", "target"},
+            {:project, [{nil, variable("source")}, {nil, variable("target")}], false}
           ],
-          ["n"]
+          ["source", "target"]
         )
 
-      assert {:error, %Error{kind: :unsupported, message: message}} = Executor.run(plan, %{})
-      assert message =~ "create_edge"
+      assert {:ok, [%{"source" => @file_id, "target" => @other_id}]} =
+               Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) ==
+               [{:outgoing, "EVENT", @other_id}]
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@other_id).half_edges) ==
+               [{:incoming, "EVENT", @file_id}]
+    end
+
+    test "an expansion after a create_edge step observes the edge the query created" do
+      # The Cypher-5 form of "create an edge between two anchored nodes, then
+      # project the other end": the write part and the read part are separate
+      # parts split by WITH, so the read observes the write. The lowering is
+      # the anchor pair, the create_edge, the WITH's project, and the read
+      # part's expand and project.
+      query = """
+      MATCH (source), (target)
+      WHERE id(source) = $sourceId AND id(target) = $targetId
+      CREATE (source)-[:EVENT]->(target)
+      WITH source
+      MATCH (source)-[:EVENT]->(found)
+      RETURN found
+      """
+
+      assert {:ok, plan} = Cypher.parse_and_lower_one_shot_query(query)
+
+      assert plan.steps ==
+               [
+                 {:anchor, "source", {:node_id, parameter("sourceId")}},
+                 {:anchor, "target", {:node_id, parameter("targetId")}},
+                 {:create_edge, "source", "EVENT", "target"},
+                 {:project, [{nil, variable("source")}], false},
+                 {:expand, "source", :outgoing, "EVENT", "found"},
+                 {:project, [{nil, variable("found")}], false}
+               ]
+
+      # The expansion reads the source's snapshot after the create applied, so
+      # it discovers the edge this query created and projects the other end.
+      assert {:ok, [%{"found" => @other_id}]} =
+               Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) ==
+               [{:outgoing, "EVENT", @other_id}]
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@other_id).half_edges) ==
+               [{:incoming, "EVENT", @file_id}]
+    end
+
+    test "one edge per binding" do
+      left = NodeId.from_values(["executor-test", "edge-left"])
+      right = NodeId.from_values(["executor-test", "edge-right"])
+      create_event_edge(@file_id, left)
+      create_event_edge(@file_id, right)
+      Testing.wait_for_quiescence()
+
+      # The expand binds `n` once per existing neighbor, so the create_edge
+      # step runs once per binding and adds one LINK edge per neighbor.
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "from", {:node_id, parameter("fromId")}},
+            {:expand, "from", :outgoing, "EVENT", "n"},
+            {:create_edge, "from", "LINK", "n"}
+          ],
+          []
+        )
+
+      assert {:ok, []} = Executor.run(plan, %{"fromId" => @file_id})
+
+      assert MapSet.member?(
+               NodeRouter.get_node_snapshot(left).half_edges,
+               {:incoming, "LINK", @file_id}
+             )
+
+      assert MapSet.member?(
+               NodeRouter.get_node_snapshot(right).half_edges,
+               {:incoming, "LINK", @file_id}
+             )
+    end
+
+    test "a create_edge naming an unbound variable fails the query without creating" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:create_edge, "ghost", "EVENT", "n"}
+          ],
+          []
+        )
+
+      assert {:error,
+              %Error{
+                kind: :semantic,
+                details: %{reason: {:unbound_variable, "ghost"}}
+              }} = Executor.run(plan, %{"nId" => @file_id})
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) == []
+    end
+
+    test "an expansion later in the same query sees the edge the query created" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "source", {:node_id, parameter("sourceId")}},
+            {:anchor, "target", {:node_id, parameter("targetId")}},
+            {:create_edge, "source", "EVENT", "target"},
+            {:expand, "source", :outgoing, "EVENT", "found"},
+            {:project, [{nil, variable("found")}], false}
+          ],
+          ["found"]
+        )
+
+      # The expansion reads the source's snapshot after the create applied, so
+      # it discovers the edge this query created and projects the other end.
+      assert {:ok, [%{"found" => @other_id}]} =
+               Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) ==
+               [{:outgoing, "EVENT", @other_id}]
     end
   end
 
@@ -222,7 +342,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).labels) == ["Process"]
     end
 
-    test "a read later in the same query does not see the query's own write" do
+    test "a read later in the same query sees the query's own write" do
       :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "kind", "old"}])
 
       plan =
@@ -235,10 +355,11 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["n.kind"]
         )
 
-      # The projection reads the node through the per-query snapshot cache, so
-      # it must still see the state the node had before the write, while the
-      # graph itself holds the written value once the query returns.
-      assert {:ok, [%{"n.kind" => "old"}]} = Executor.run(plan, %{"nId" => @file_id})
+      # The projection reads the node through the per-query snapshot cache,
+      # which the write refreshed, so it observes the value the query set —
+      # matching the Cypher rule that a clause observes every write done by
+      # the clauses before it.
+      assert {:ok, [%{"n.kind" => "new"}]} = Executor.run(plan, %{"nId" => @file_id})
       assert NodeRouter.get_node_snapshot(@file_id).properties["kind"] == "new"
     end
 

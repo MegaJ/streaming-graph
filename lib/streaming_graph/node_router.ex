@@ -48,6 +48,36 @@ defmodule StreamingGraph.NodeRouter do
   end
 
   @doc """
+  Applies one edge synchronously by delivering a half-edge to each endpoint.
+
+  Each half-edge is a direct write batch sent with `GenServer.call`, so the
+  function returns `:ok` only after both endpoints applied theirs. Re-creating
+  an existing edge is an idempotent set-add and changes nothing. Callers that
+  do not need to know when the edge exists use `create_edge/3`, which stays
+  asynchronous.
+
+  The half-edges are built through the `HalfEdge` helpers so the edge
+  representation stays in one place.
+  """
+  @spec apply_edge(NodeState.node_id(), String.t(), NodeState.node_id()) :: :ok
+  def apply_edge(source_id, edge_type, target_id) when is_binary(edge_type) do
+    # The source holds the outgoing half-edge naming the target; the target
+    # holds the incoming half-edge naming the source. `pointing_back/3` builds
+    # the half-edge one endpoint holds for the edge the other endpoint
+    # expressed: the target expressed `:incoming` toward the source, and the
+    # source expressed `:outgoing` toward the target.
+    :ok =
+      apply_write_operations(source_id, [
+        {:add_half_edge, HalfEdge.pointing_back(:incoming, edge_type, target_id)}
+      ])
+
+    :ok =
+      apply_write_operations(target_id, [
+        {:add_half_edge, HalfEdge.pointing_back(:outgoing, edge_type, source_id)}
+      ])
+  end
+
+  @doc """
   Applies a direct write batch to one node, returning once every write is applied.
 
   Direct writes use a call for the ack. Propagated node-to-node messages still

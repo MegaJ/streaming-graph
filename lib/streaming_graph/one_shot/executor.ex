@@ -22,9 +22,10 @@ defmodule StreamingGraph.OneShot.Executor do
   `set_label` steps evaluate their expressions for every binding, merge into
   one synchronous write batch per node (`NodeRouter.apply_write_operations/2`),
   and the execution continues only once every batch is applied. Reads within
-  one query never see the writes that same query issued: every read sees the
-  state a node had when the query first read it, and the first read of a
-  written node is pinned to its pre-write state.
+  one query follow the Cypher visibility rule: a read observes every write the
+  query issued before it, and never a write issued after it — each write batch
+  refreshes the node's cached snapshot, so a read after a write sees the
+  written state.
   """
 
   alias StreamingGraph.Cypher.Error
@@ -46,10 +47,14 @@ defmodule StreamingGraph.OneShot.Executor do
   @typedoc "Query parameter values by name (`$that` and friends)."
   @type parameters :: %{optional(String.t()) => term()}
 
-  defstruct [:plan, :context_template]
+  defstruct [:plan, :context_template, :snapshot_cache]
 
-  @typedoc "Per-query execution state: the plan and the shared evaluation template."
-  @type t :: %__MODULE__{plan: Plan.t(), context_template: OneShotExpression.Context.t()}
+  @typedoc "Per-query execution state: the plan, the shared evaluation template, and the cache."
+  @type t :: %__MODULE__{
+          plan: Plan.t(),
+          context_template: OneShotExpression.Context.t(),
+          snapshot_cache: :ets.tid()
+        }
 
   @doc """
   Runs a lowered plan against the graph, returning one row per surviving
@@ -63,7 +68,8 @@ defmodule StreamingGraph.OneShot.Executor do
         context_template: %OneShotExpression.Context{
           parameters: parameters,
           get_node_snapshot: cached_snapshot_lookup(cache)
-        }
+        },
+        snapshot_cache: cache
       }
 
       case execute_steps(plan.steps, [%{}], execution) do
@@ -76,9 +82,11 @@ defmodule StreamingGraph.OneShot.Executor do
   @cache_table_options [:set, :private, read_concurrency: true]
 
   # Runs the query with a per-query snapshot cache, so every read in the query
-  # sees the state a node had when it was first read in that query. The cache
-  # lives in a private ETS table owned by the calling process, because the
-  # context's lookup closure must fill it while expressions evaluate.
+  # sees the latest state the query has observed for the node: the first read
+  # fetches the node's state, and each write the query issues refreshes the
+  # entry. The cache lives in a private ETS table owned by the calling
+  # process, because the context's lookup closure must fill it while
+  # expressions evaluate.
   #
   # The table is created unnamed (no :named_table option), so the atom is only
   # a display name: :ets.new/2 hands back a fresh table id every call, and the
@@ -98,8 +106,9 @@ defmodule StreamingGraph.OneShot.Executor do
   end
 
   # The lookup the context uses: the first read of a node fetches its state
-  # through NodeRouter and fills the cache; later reads in the same query reuse
-  # the cached state.
+  # through NodeRouter and fills the cache; later reads in the same query
+  # reuse the cached state until the query writes to the node, which refreshes
+  # the entry through refresh_snapshot_cache/2.
   @spec cached_snapshot_lookup(term()) :: OneShotExpression.Context.snapshot_lookup()
   defp cached_snapshot_lookup(cache) do
     fn node_id ->
@@ -270,8 +279,39 @@ defmodule StreamingGraph.OneShot.Executor do
   # leaves the bindings unchanged; a set_label step adds its label the same
   # way. Both go through the shared write-batch path, which groups the
   # operations by node id and applies one direct write batch per node.
-  defp execute_step({:create_edge, _source, _edge_type, _target}, _bindings, _execution),
-    do: {:error, Error.new(:unsupported, "create_edge steps are not executed yet")}
+  # A create_edge step creates one edge per binding through
+  # NodeRouter.apply_edge/3, which returns only after both endpoints applied
+  # their half-edges. Every step maps bindings to bindings — expand and scan
+  # add variables, so they bind — but create_edge is pure creation: the edge
+  # carries no data in tier 0, so each binding maps to itself. Concretely,
+  # binding `%{"source" => s, "target" => t}` comes out unchanged after its
+  # edge applies. If a later tier lets an edge carry properties, the
+  # properties are their own write step and still add no variable.
+  defp execute_step(
+         {:create_edge, source_variable, edge_type, target_variable},
+         bindings,
+         execution
+       ) do
+    map_while_ok(
+      bindings,
+      &create_binding_edge(&1, {source_variable, edge_type, target_variable}, execution)
+    )
+  end
+
+  # Creates the edge one binding names. After the edge applies, both
+  # endpoints' cache entries are refreshed, so a read later in the same query
+  # observes the edge the query created.
+  @spec create_binding_edge(Plan.binding(), {String.t(), String.t(), String.t()}, t()) ::
+          {:ok, Plan.binding()} | {:error, Error.t()}
+  defp create_binding_edge(binding, {source_variable, edge_type, target_variable}, execution) do
+    with {:ok, source_id} <- bound_node_id(binding, source_variable),
+         {:ok, target_id} <- bound_node_id(binding, target_variable) do
+      :ok = NodeRouter.apply_edge(source_id, edge_type, target_id)
+      refresh_snapshot_cache(source_id, execution)
+      refresh_snapshot_cache(target_id, execution)
+      {:ok, binding}
+    end
+  end
 
   # Applies one run of write steps: every leading write step joins the run, so
   # the first non-write step (or the end of the plan) ends it.
@@ -348,19 +388,28 @@ defmodule StreamingGraph.OneShot.Executor do
   end
 
   # Applies every batch, continuing only once each write is applied by its
-  # node: NodeRouter's direct write path is a synchronous call. Before the
-  # first batch to a node, the per-query snapshot cache is warmed with the
-  # node's pre-write state, so every later read in the same query — including
-  # a first read that would otherwise happen after the write — keeps seeing
-  # the state the node had before this query wrote to it.
+  # node: NodeRouter's direct write path is a synchronous call. After each
+  # batch, the node's cache entry is refreshed with its new state, so reads
+  # later in the query observe the writes done by the batches before them —
+  # a clause in a Cypher query observes every write done by the clauses
+  # before it, and never the writes of clauses after it.
   @spec apply_write_batches(%{optional(NodeId.t()) => [term()]}, t()) :: :ok
   defp apply_write_batches(batches, execution) do
     Enum.each(batches, fn {node_id, operations} ->
-      execution.context_template.get_node_snapshot.(node_id)
       :ok = NodeRouter.apply_write_operations(node_id, operations)
+      refresh_snapshot_cache(node_id, execution)
     end)
 
     :ok
+  end
+
+  # Overwrites the per-query cache entry with the node's current state, so
+  # later reads in the same query observe what the query wrote.
+  @spec refresh_snapshot_cache(NodeId.t(), t()) :: NodeState.t()
+  defp refresh_snapshot_cache(node_id, execution) do
+    node_state = NodeRouter.get_node_snapshot(node_id)
+    true = :ets.insert(execution.snapshot_cache, {node_id, node_state})
+    node_state
   end
 
   # Anchors one binding: the expression's value must be a 16-byte node id or a

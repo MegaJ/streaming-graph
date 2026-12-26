@@ -494,7 +494,7 @@ Worked example, the enrichment query of section 10.2 with one match. Anchoring p
 
 Every step maps each input binding to zero or more output bindings, so anchors and expands can produce cartesian products.
 
-Node state is read with `NodeRouter.get_node_snapshot/1` through a **per-query snapshot cache**: the first read of a node in a query fetches its state, later reads in the same query reuse it. Anchoring computes an id and reads nothing; a node process starts on the first read or write. Shared with the standing-query engine: `Evaluator.predicate_holds?/2` and `Evaluator.neighbor_ids/3` are the only functions that interpret `NodeState`.
+Node state is read with `NodeRouter.get_node_snapshot/1` through a **per-query snapshot cache**: the first read of a node in a query fetches its state, later reads in the same query reuse it, and each write the query issues refreshes the entry (section 9.4). Anchoring computes an id and reads nothing; a node process starts on the first read or write. Shared with the standing-query engine: `Evaluator.predicate_holds?/2` and `Evaluator.neighbor_ids/3` are the only functions that interpret `NodeState`.
 
 ### 9.2 Anchoring
 
@@ -565,7 +565,7 @@ The struct is built once from the query text; the executor's fixed algorithm tur
 
 ### 9.4 Semantics
 
-- Reads see the state a node had when it was first read in the query (the snapshot cache). Writes issued by the same query are not visible to its later reads. (The public docs describe the same rule; see section 16.)
+- Reads follow the Cypher visibility rule: a read observes every write the query issued before it, and never a write issued after it. The per-query snapshot cache holds the latest state the query has observed for each node — the first read fetches it, and each write the query issues (each per-node write batch, each applied edge) refreshes the entry. (The public docs describe the same rule; see section 16.)
 - `CREATE` of an edge between two **bound** variables is an idempotent set-add. `CREATE` of a node (a pattern node that is not a bound variable, or one carrying labels or a property map) is rejected as unsupported in tier 0.
 - Result-row order is unspecified; callers must not depend on it.
 - Relationship uniqueness (Cypher forbids matching one relationship twice in a row) is not enforced: one edge may serve two `expand` steps of the same binding. Tree-shaped tier-0 queries are unaffected.
@@ -995,7 +995,7 @@ graph LR
 
 1. **Root with no local predicates.** In the exfiltration pattern the root (file) has no predicate, so every node subscribes to all its neighbors. Mitigations to evaluate later: root the tree at the most selective vertex and route the result back to the returned variable; cache neighbor properties; skip subscriptions whose child predicates obviously fail.
 2. **Re-emission semantics.** Should a root that flips `true -> false -> true` emit a second match? Check the public standing-query docs and decide; document it.
-3. **Same-query visibility.** For the MVP a query reads each node once (section 9.4), so its own writes are invisible to it. The public Cypher-differences page describes the same rule, while an older release note says ad hoc queries reflect `SET` made during the query. Verify against a local run when one is available.
+3. **Same-query visibility.** Resolved by review (M6.8, PR #156): a read observes every write the query issued before it and never a write issued after it — the Cypher clause-composition rule ("a clause can never observe writes made by a later clause, and will observe all writes done by the previous clauses", Neo4j Cypher 25 manual). Implemented as write-refreshes-cache; section 9.4 and the public docs describe the rule.
 4. **String `+` number.** Section 7 converts the non-string operand to text, matching the Neo4j manual. Quine's public pages do not state the behavior; confirm against a local run when one is available and record the result in `SOURCES.md`.
 5. **Memory growth.** No eviction without persistence. Acceptable for the MVP; a node-sleep design is needed before real workloads.
 6. **Stale property overwrites.** Last-write-wins can be regressed by replays of older records for mutable properties. Not an issue for the immutable data in the MVP.
