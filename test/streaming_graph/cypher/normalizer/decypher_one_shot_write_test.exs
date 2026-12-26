@@ -159,12 +159,12 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot.WriteTest do
       assert message =~ "dynamic property key"
     end
 
-    # `e` is bound by the MATCH, so the analyzer passes the query; the
-    # normalizer still rejects the dynamic label.
+    # `e.labels` is a property access on the bound `e`, so the analyzer passes
+    # the query; the normalizer still rejects the dynamic label.
     test "rejects a dynamic label" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
                DecypherFragments.lower_one_shot(
-                 "MATCH (n), (e) WHERE id(n) = $id AND id(e) = $eId SET n:$(e) RETURN n"
+                 "MATCH (n), (e) WHERE id(n) = $id AND id(e) = $eId SET n:$(e.labels) RETURN n"
                )
 
       assert message =~ "static label"
