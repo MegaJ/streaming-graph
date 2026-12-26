@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T01:31:12Z",
+  "description": "Issue: https://github.com/MegaJ/streaming-graph/issues/148\n\nCI/main compile with --warnings-as-errors fails due to unused `operator` binding in test/streaming_graph/one_shot/expression_test.exs:247.\n\nFix: remove or underscore the unused binding so mix compile --warnings-as-errors passes. Confirm why formatter/quokka did not catch it (compiler warning, not formatter).",
+  "id": "sg-j26",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Fix unused variable warning in expression operator test",
+  "type": "bug",
+  "updated_at": "2026-12-26T01:31:12Z"
+}
