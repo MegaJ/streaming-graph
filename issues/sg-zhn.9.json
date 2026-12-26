@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [
     "sg-zhn.8"
   ],
@@ -12,8 +12,8 @@
   "labels": [],
   "parent": "sg-zhn",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "M6.9: NDJSON ingest (ingest_ndjson_file/3)",
   "type": "task",
-  "updated_at": "2026-12-23T22:35:53Z"
+  "updated_at": "2026-12-26T09:27:40Z"
 }
