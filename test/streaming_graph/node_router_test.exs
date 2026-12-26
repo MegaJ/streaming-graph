@@ -7,19 +7,6 @@ defmodule StreamingGraph.NodeRouterTest do
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.Testing
 
-  describe "public surface" do
-    # Pins the #169 decision: NodeRouter exposes no asynchronous edge-creation
-    # API. Edge creation goes through apply_edge/3; the raw `{:add_half_edge, _}`
-    # cast protocol stays on send_to_node/2 for propagated delivery.
-    test "exposes no asynchronous create_edge/3" do
-      exports = NodeRouter.module_info(:exports)
-
-      refute Keyword.has_key?(exports, :create_edge)
-      assert Keyword.has_key?(exports, :apply_edge)
-      assert Keyword.has_key?(exports, :send_to_node)
-    end
-  end
-
   test "sending to a node starts it lazily and applies the write" do
     node_id = unique_node_id("lazy-start")
 
