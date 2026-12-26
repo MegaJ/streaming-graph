@@ -66,6 +66,9 @@ A default-suite test ingests synthetic endpoint and network events (section 14.3
 | node | A graph vertex, backed by one process. Always "exists" logically; state is created on first write. |
 | node id | 16-byte binary derived from data by `idFrom`. String form is UUID-style. |
 | half-edge | One endpoint's record of an edge: `{direction, edge_type, other_node_id}`. An edge is two half-edges, one on each endpoint. |
+| physical graph | The stored data: nodes (processes) holding properties, labels, and half-edges. Contrast with the subscription graph, which is superimposed on it. |
+| edge creation | Writing two half-edge records, one per endpoint, into the physical graph (section 6.1). A data change made by a caller — the query executor, an ingest, or an application. Not the same event as constructing the subscription graph. |
+| subscription graph | The communication structure standing queries build on top of the physical graph: nodes create their own subscriptions by asking neighbors to keep them informed (`:subscribe_to_subpattern` casts, section 8.4). Never stored as graph data; it exists only as subscription state inside node processes and changes as queries register and answers change. |
 | write operation | An idempotent change to one node's state (`set_property`, `add_label`, `add_half_edge`). |
 | standing query | A registered, persistent pattern. Reports a match whenever the graph newly satisfies it. |
 | subpattern | The part of a compiled standing query that one node is asked to satisfy. |
@@ -233,10 +236,11 @@ Because operations are set-like (add to a map, add to a set), applying them in a
 
 There is no cross-node transaction. For a short time only one endpoint may hold its half-edge. Section 8.4 explains why standing queries stay correct anyway.
 
-Two entry points deliver these operations:
+Creating an edge changes the **physical graph**: two half-edge records land in two node states, and any caller — the query executor, an ingest, an application — can make that change. It must not be conflated with constructing the **subscription graph** (section 8), which is superimposed on the physical graph and built by a distributed algorithm in which nodes create their own subscriptions through `:subscribe_to_subpattern` casts. Edge creation writes data; subscription construction only changes which protocol messages nodes send each other. "A standing query fired" and "an edge was created" are therefore independent events: a standing query observes the physical graph through the subscription graph, and creating an edge never constructs a subscription by itself.
 
-- `NodeRouter.create_edge(source_id, edge_type, target_id)` is asynchronous (two casts). Use it when the caller does not need to know when the edge exists.
-- `NodeRouter.apply_edge(source_id, edge_type, target_id)` is synchronous: each half-edge is a direct write batch sent with `GenServer.call`, and the function returns `:ok` only after both endpoints applied theirs. The one-shot executor uses it, so a query (and therefore an ingest) returns only after its edges exist.
+One entry point delivers these operations:
+
+- `NodeRouter.apply_edge(source_id, edge_type, target_id)` is synchronous: each half-edge is a direct write batch sent with `GenServer.call`, and the function returns `:ok` only after both endpoints applied theirs. The one-shot executor uses it, so a query (and therefore an ingest) returns only after its edges exist. Callers that do not need to know when the edge exists send the two `{:add_half_edge, _}` casts themselves through `send_to_node/2`, which stays asynchronous.
 
 ---
 
@@ -256,6 +260,8 @@ Evaluation rules, implemented in `Cypher.Values` and `OneShot.Expression` (secti
 ---
 
 ## 8. Standing queries
+
+The subscription protocol never writes graph data: nodes create their own subscriptions and exchange answers about the physical graph. (A standing query's outputs may later run an enrichment query, section 11, which writes edges through the executor like any other caller — that is a caller creating an edge, not the subscription protocol writing.) The distinction from edge creation is in section 6.1 and the glossary.
 
 ### 8.1 What is supported (MVP, `DISTINCT_ID` mode)
 
@@ -852,7 +858,7 @@ lib/streaming_graph/node_id.ex                 idFrom values, canonical encoding
 lib/streaming_graph/node.ex                    GenServer
 lib/streaming_graph/node_state.ex
 lib/streaming_graph/node_registry.ex
-lib/streaming_graph/node_router.ex             send_to_node/2, get_node_snapshot/1, apply_write_operations/2, create_edge/3, apply_edge/3 (M6)
+lib/streaming_graph/node_router.ex             send_to_node/2, get_node_snapshot/1, apply_write_operations/2, apply_edge/3 (M6)
 lib/streaming_graph/half_edge.ex
 lib/streaming_graph/write_operations.ex        apply_write_operation/2
 lib/streaming_graph/standing_query.ex          structs

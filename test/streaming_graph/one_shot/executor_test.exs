@@ -1233,5 +1233,5 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   defp plan_with_columns(steps, columns), do: %Plan{steps: steps, columns: columns}
 
   defp create_event_edge(source_id, target_id),
-    do: NodeRouter.create_edge(source_id, "EVENT", target_id)
+    do: NodeRouter.apply_edge(source_id, "EVENT", target_id)
 end

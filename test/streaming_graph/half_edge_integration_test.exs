@@ -2,6 +2,7 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
   use ExUnit.Case, async: false
   use ExUnitProperties
 
+  alias StreamingGraph.HalfEdge
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
@@ -13,11 +14,26 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
   @node_count 4
   @edge_types ["EVENT", "NEXT"]
 
-  test "create_edge writes reciprocal half-edges to both endpoints" do
+  # The three tests below deliberately cover the ASYNC delivery path: each edge
+  # is delivered as two raw `{:add_half_edge, _}` casts through send_to_node/2
+  # (the exact shape a propagated delivery takes), tracked by InFlightCounter
+  # and settled with wait_for_quiescence. They keep that coverage after the
+  # #169 removal of NodeRouter.create_edge/3. Seeding-only call sites use
+  # the synchronous NodeRouter.apply_edge/3 instead.
+
+  test "delivered half-edge casts write reciprocal halves to both endpoints" do
     source_id = fresh_node_id("source")
     target_id = fresh_node_id("target")
 
-    assert :ok = NodeRouter.create_edge(source_id, "EVENT", target_id)
+    forward_half_edge = {:outgoing, "EVENT", target_id}
+    :ok = NodeRouter.send_to_node(source_id, {:add_half_edge, forward_half_edge})
+
+    :ok =
+      NodeRouter.send_to_node(
+        target_id,
+        {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
+      )
+
     assert :ok = Testing.wait_for_quiescence(2_000)
     assert 0 == InFlightCounter.read()
 
@@ -35,18 +51,40 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
            )
   end
 
-  test "replaying create_edge leaves both endpoint states unchanged" do
+  test "replaying delivered half-edge casts leaves both endpoint states unchanged" do
     source_id = fresh_node_id("duplicate-source")
     target_id = fresh_node_id("duplicate-target")
 
-    assert :ok = NodeRouter.create_edge(source_id, "EVENT", target_id)
+    forward_half_edge = {:outgoing, "EVENT", target_id}
+    :ok = NodeRouter.send_to_node(source_id, {:add_half_edge, forward_half_edge})
+
+    :ok =
+      NodeRouter.send_to_node(
+        target_id,
+        {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
+      )
+
     assert :ok = Testing.wait_for_quiescence(2_000)
 
     first_source_snapshot = NodeRouter.get_node_snapshot(source_id)
     first_target_snapshot = NodeRouter.get_node_snapshot(target_id)
 
-    assert :ok = NodeRouter.create_edge(source_id, "EVENT", target_id)
-    assert :ok = NodeRouter.create_edge(source_id, "EVENT", target_id)
+    :ok = NodeRouter.send_to_node(source_id, {:add_half_edge, forward_half_edge})
+
+    :ok =
+      NodeRouter.send_to_node(
+        target_id,
+        {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
+      )
+
+    :ok = NodeRouter.send_to_node(source_id, {:add_half_edge, forward_half_edge})
+
+    :ok =
+      NodeRouter.send_to_node(
+        target_id,
+        {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
+      )
+
     assert :ok = Testing.wait_for_quiescence(2_000)
 
     assert NodeRouter.get_node_snapshot(source_id) == first_source_snapshot
@@ -54,7 +92,7 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
     assert 0 == InFlightCounter.read()
   end
 
-  property "create_edge converges under shuffled and duplicate deliveries" do
+  property "concurrent shuffled and duplicate edge deliveries converge" do
     check all(
             edges <- StreamData.list_of(edge_spec_generator(), min_length: 1, max_length: 8),
             shuffled_edges <- StreamData.shuffle(edges),
@@ -67,10 +105,15 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
       delivery_order
       |> Task.async_stream(
         fn {source_index, edge_type, target_index} ->
-          NodeRouter.create_edge(
-            Enum.at(node_ids, source_index),
-            edge_type,
-            Enum.at(node_ids, target_index)
+          source_id = Enum.at(node_ids, source_index)
+          target_id = Enum.at(node_ids, target_index)
+          forward_half_edge = {:outgoing, edge_type, target_id}
+
+          NodeRouter.send_to_node(source_id, {:add_half_edge, forward_half_edge})
+
+          NodeRouter.send_to_node(
+            target_id,
+            {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
           )
         end,
         max_concurrency: 4,
