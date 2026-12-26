@@ -6,7 +6,7 @@ defmodule StreamingGraph.IngestTest.CountingNormalizer do
 
   @behaviour StreamingGraph.Cypher.Normalizer.OneShot
 
-  @impl true
+  @impl StreamingGraph.Cypher.Normalizer.OneShot
   def normalize_one_shot_query(parsed, options) do
     send(self(), :one_shot_lowered)
     StreamingGraph.Cypher.Normalizer.Decypher.OneShot.normalize_one_shot_query(parsed, options)
@@ -141,21 +141,23 @@ defmodule StreamingGraph.IngestTest do
       tmp_dir: tmp_dir
     } do
       valid = hd(@endpoint_records)
+      missing_field = %{"pid" => "p-9", "event_type" => "WRITE"}
 
       lines = [
         "",
         "   ",
         Jason.encode!(valid),
         "{not json",
-        # A record without the required $that object has no properties to read;
-        # a missing field inside an object is null and still ingests.
+        # A missing field inside a decoded object evaluates to null and still
+        # ingests; a record without the $that object itself fails the plan.
+        Jason.encode!(missing_field),
         "42",
         Jason.encode!(valid)
       ]
 
       path = write_ndjson!(Path.join(tmp_dir, "mixed.ndjson"), lines)
 
-      assert {:ok, %{records: 3, applied: 2, malformed_lines: 1, failed: 1}} =
+      assert {:ok, %{records: 4, applied: 3, malformed_lines: 1, failed: 1}} =
                StreamingGraph.ingest_ndjson_file(path, @endpoint_ingest_query)
 
       assert :ok = Testing.wait_for_quiescence()
@@ -166,6 +168,9 @@ defmodule StreamingGraph.IngestTest do
                "type" => "WRITE",
                "time" => 1
              }
+
+      assert NodeRouter.get_node_snapshot(NodeId.from_values(["endpoint_event", missing_field])).labels ==
+               MapSet.new(["EndpointEvent"])
     end
 
     test "lowers the query once per invocation", %{tmp_dir: tmp_dir} do

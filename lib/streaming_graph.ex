@@ -2,13 +2,13 @@ defmodule StreamingGraph do
   @moduledoc """
   The public API of the streaming graph engine.
 
-  Today the module exposes `run_query/3`, the one-shot Cypher entry point;
-  the other public entry points (standing-query registration, ingest) land
-  in later slices and will appear here as they do.
+  Today the module exposes `run_query/3` and `ingest_ndjson_file/3`;
+  standing-query registration lands in a later slice.
   """
 
   alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Ingest
   alias StreamingGraph.OneShot.Executor
 
   @typedoc "One result row: output column name to Cypher value."
@@ -36,4 +36,24 @@ defmodule StreamingGraph do
 
   def run_query(_query_text, _parameters, _options),
     do: {:error, Error.new(:semantic, "parameters must be a map")}
+
+  @doc """
+  Ingests one NDJSON file using `ingest_query_text`, returning a summary.
+
+  The query is lowered once per invocation and its plan runs once per decoded
+  line, with `%{parameter_name => record}` as parameters (`:parameter_name`
+  defaults to `"that"`). Lines run concurrently under `:max_concurrency`
+  (default `System.schedulers_online/0`); order and duplicates do not change
+  the resulting graph. Blank lines are skipped; malformed JSON lines and
+  failing records are logged with their line numbers and counted in the
+  `%{records: n, applied: n, malformed_lines: n, failed: n}` summary.
+
+  Options also accept the `StreamingGraph.Cypher` injection options
+  (`:parser`, `:normalizer`, `:catalog`, `:one_shot_normalizer`).
+  """
+  @spec ingest_ndjson_file(String.t(), String.t(), keyword()) ::
+          {:ok, Ingest.summary()} | {:error, Error.t() | term()}
+  def ingest_ndjson_file(path, ingest_query_text, options \\ []) do
+    Ingest.ingest_ndjson_file(path, ingest_query_text, options)
+  end
 end
