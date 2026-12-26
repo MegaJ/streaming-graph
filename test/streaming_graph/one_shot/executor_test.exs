@@ -161,6 +161,9 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       assert message =~ "bare variable"
     end
 
+    # TODO(#167): this plan is hand-built; a lowering of an analyzer-valid
+    # query should be asserted to produce these steps. The sweep over the
+    # hand-crafted plans in this file is tracked in #167.
     test "an intermediate bare-variable project item names its column with the variable" do
       plan =
         plan_with_columns(
@@ -190,6 +193,45 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {:ok, [%{"source" => @file_id, "target" => @other_id}]} =
+               Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) ==
+               [{:outgoing, "EVENT", @other_id}]
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@other_id).half_edges) ==
+               [{:incoming, "EVENT", @file_id}]
+    end
+
+    test "an expansion after a create_edge step observes the edge the query created" do
+      # The Cypher-5 form of "create an edge between two anchored nodes, then
+      # project the other end": the write part and the read part are separate
+      # parts split by WITH, so the read observes the write. The lowering is
+      # the anchor pair, the create_edge, the WITH's project, and the read
+      # part's expand and project.
+      query = """
+      MATCH (source), (target)
+      WHERE id(source) = $sourceId AND id(target) = $targetId
+      CREATE (source)-[:EVENT]->(target)
+      WITH source
+      MATCH (source)-[:EVENT]->(found)
+      RETURN found
+      """
+
+      assert {:ok, plan} = Cypher.parse_and_lower_one_shot_query(query)
+
+      assert plan.steps ==
+               [
+                 {:anchor, "source", {:node_id, parameter("sourceId")}},
+                 {:anchor, "target", {:node_id, parameter("targetId")}},
+                 {:create_edge, "source", "EVENT", "target"},
+                 {:project, [{nil, variable("source")}], false},
+                 {:expand, "source", :outgoing, "EVENT", "found"},
+                 {:project, [{nil, variable("found")}], false}
+               ]
+
+      # The expansion reads the source's snapshot after the create applied, so
+      # it discovers the edge this query created and projects the other end.
+      assert {:ok, [%{"found" => @other_id}]} =
                Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
 
       assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) ==
@@ -250,7 +292,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) == []
     end
 
-    test "an expansion later in the same query does not see the edge the query created" do
+    test "an expansion later in the same query sees the edge the query created" do
       plan =
         plan_with_columns(
           [
@@ -263,10 +305,10 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["found"]
         )
 
-      # The expansion reads the source's pre-write snapshot, so it does not
-      # discover the edge this query created; the edge exists once the query
-      # returns.
-      assert {:ok, []} = Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
+      # The expansion reads the source's snapshot after the create applied, so
+      # it discovers the edge this query created and projects the other end.
+      assert {:ok, [%{"found" => @other_id}]} =
+               Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
 
       assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) ==
                [{:outgoing, "EVENT", @other_id}]
@@ -300,7 +342,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).labels) == ["Process"]
     end
 
-    test "a read later in the same query does not see the query's own write" do
+    test "a read later in the same query sees the query's own write" do
       :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "kind", "old"}])
 
       plan =
@@ -313,10 +355,11 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["n.kind"]
         )
 
-      # The projection reads the node through the per-query snapshot cache, so
-      # it must still see the state the node had before the write, while the
-      # graph itself holds the written value once the query returns.
-      assert {:ok, [%{"n.kind" => "old"}]} = Executor.run(plan, %{"nId" => @file_id})
+      # The projection reads the node through the per-query snapshot cache,
+      # which the write refreshed, so it observes the value the query set —
+      # matching the Cypher rule that a clause observes every write done by
+      # the clauses before it.
+      assert {:ok, [%{"n.kind" => "new"}]} = Executor.run(plan, %{"nId" => @file_id})
       assert NodeRouter.get_node_snapshot(@file_id).properties["kind"] == "new"
     end
 
