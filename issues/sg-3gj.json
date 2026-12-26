@@ -6,9 +6,15 @@
   "description": "Follow up on PR #8 / GH #14: the global InFlightCounter is only valid for closed-batch tests. Under continuous streaming it may never reach zero, so it cannot gate snapshots. Design batch/watermark-scoped completion: W tracks direct_pending + inflight tokens; commit when direct acks in and inflight(W)==0. Direct coordinator-\u003enode writes use handle_call with concurrent fanout; node-to-node standing-query/subscription propagation uses casts carrying W and deterministic dedupe IDs. On handling a W message: apply idempotent mutation, register k downstream W messages, emit, then mark current done (net +k-1); register before done. Timeout/uncertainty =\u003e replay W; redo handlers safely with dedupe (do not skip propagation on already-applied). Keep ordered durable watermark commits; continuous ingest must not starve older W. Remove/gate wait_for_quiescence/1 and update ARCHITECTURE.md §5/§5.1/§8/§11.1 when implemented.",
   "id": "sg-3gj",
   "labels": [],
+  "comments": [
+    {
+      "text": "Two-layer batch framing from the #172 review discussion: layer 2 = a record's operation batch (executor's per-node write batches, apply_edge per edge) — stays synchronous because intra-record read-after-write (ARCHITECTURE.md 9.4) requires the record's own writes to be visible to its later clauses. Layer 1 = the stream's record batch (Kafka offset range) — the watermark boundary; ingest loop issues all records' layer-2 writes, residual to track is only the subscription-cascade tail, commit offsets when inflight(W)==0 for the batch. Sync writes make the batch boundary cheap to detect (no edge writes in the tracked remainder); slow-graph backpressure lands in consumer lag (durable, replayable) rather than node mailboxes; replay-on-rebalance is safe because writes are idempotent set-adds. No per-record ack anywhere.",
+      "timestamp": "2026-12-26T10:49:59Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Redesign quiescence around ingestion batches",
   "type": "task",
-  "updated_at": "2026-12-02T00:12:08Z"
+  "updated_at": "2026-12-26T10:49:59Z"
 }
