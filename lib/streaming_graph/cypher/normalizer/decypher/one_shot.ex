@@ -718,33 +718,21 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   defp id_argument_variable(_expression), do: :error
 
   # Flushes the pending MATCH material into the steps (rules 5 and 6 of
-  # section 10.5): the frontier worklist lowers each pending edge exactly
-  # once, and every filter attaches right after the step that binds its last
-  # referenced variable. Write and projection clauses flush first so their
-  # bound-variable checks see every binding the MATCH contributes.
+  # section 10.5): a breadth-first search (BFS) lowers each pending edge
+  # exactly once, and every filter attaches right after the step that binds
+  # its last referenced variable. Write and projection clauses flush first
+  # so their bound-variable checks see every binding the MATCH contributes.
   @spec flush_pending(state()) :: {:ok, state()} | {:error, Error.t()}
   defp flush_pending(state) do
     filters = Enum.map(state.label_items, &has_label_filter/1) ++ state.pending_filters
 
-    with {:ok, placements, deferred} <-
+    with {:ok, placements, unplaced} <-
            split_placeable_filters(filters, state.steps, state.bindings) do
-      queue = initial_queue(state.pending_edges, state.bindings)
-
-      frontier = %{
-        edges: edge_index(state.pending_edges),
-        adjacency: edge_adjacency(state.pending_edges),
-        queue: queue,
-        unenqueued:
-          MapSet.difference(
-            MapSet.new(0..(length(state.pending_edges) - 1)),
-            MapSet.new(queue)
-          ),
-        bindings: state.bindings,
-        steps: insert_filters(state.steps, placements),
-        deferred: deferred
-      }
-
-      case drain_frontier(frontier, state.variable_order) do
+      case drain_expansion(state.pending_edges, state.variable_order, %{
+             bindings: state.bindings,
+             steps: insert_filters(state.steps, placements),
+             unplaced: unplaced
+           }) do
         {:ok, %{steps: steps, bindings: bindings}} ->
           {:ok,
            %{
@@ -762,51 +750,73 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     end
   end
 
+  # Runs the BFS over the pending edges (rule 5 of section 10.5) from a
+  # starting step list and unplaced filter list. Public for the sweep oracle
+  # in the test suite, which runs the pre-sg-eok text-order pass lowering
+  # next to this one and asserts both agree on what they lower.
+  @doc false
+  @spec drain_expansion([Pattern.edge()], [String.t()], %{
+          bindings: MapSet.t(String.t()),
+          steps: [Plan.step()],
+          unplaced: [Expression.t()]
+        }) ::
+          {:ok, %{steps: [Plan.step()], bindings: MapSet.t(String.t())}} | {:error, Error.t()}
+  def drain_expansion(edges, variable_order, drain) do
+    queue =
+      Enum.flat_map(Enum.with_index(edges), fn {edge, index} ->
+        bound? =
+          MapSet.member?(drain.bindings, edge.left) or
+            MapSet.member?(drain.bindings, edge.right)
+
+        if bound?, do: [{index, edge}], else: []
+      end)
+
+    drain_frontier(
+      %{
+        adjacency: build_edge_adjacency(edges),
+        queue: queue,
+        unenqueued:
+          MapSet.difference(
+            MapSet.new(0..(length(edges) - 1)),
+            MapSet.new(queue, &elem(&1, 0))
+          ),
+        bindings: drain.bindings,
+        steps: drain.steps,
+        unplaced: drain.unplaced
+      },
+      variable_order
+    )
+  end
+
   @typedoc """
-  One frontier drain: the pending edges by their text position, the
-  per-variable adjacency in text order, the FIFO queue of edge positions,
-  the positions not enqueued yet, the bound variables, the steps emitted so
-  far, and the filters still waiting to attach.
+  One BFS drain: the per-variable adjacency as (text position, edge) pairs in
+  text order, the queue of pairs waiting for the next level, the positions
+  not enqueued yet, the bound variables, the steps emitted so far, and the
+  filters still waiting to attach.
   """
   @type frontier :: %{
-          edges: %{optional(non_neg_integer()) => Pattern.edge()},
-          adjacency: %{optional(String.t()) => [non_neg_integer()]},
-          queue: [non_neg_integer()],
+          adjacency: %{optional(String.t()) => [{non_neg_integer(), Pattern.edge()}]},
+          queue: [{non_neg_integer(), Pattern.edge()}],
           unenqueued: MapSet.t(non_neg_integer()),
           bindings: MapSet.t(String.t()),
           steps: [Plan.step()],
-          deferred: [Expression.t()]
+          unplaced: [Expression.t()]
         }
 
-  # Indexes the pending edges by their text position.
-  @spec edge_index([Pattern.edge()]) :: %{optional(non_neg_integer()) => Pattern.edge()}
-  defp edge_index(edges) do
-    Map.new(Enum.with_index(edges), fn {edge, index} -> {index, edge} end)
-  end
-
-  # Maps each variable to the text positions of its edges, in edge text
-  # order.
-  @spec edge_adjacency([Pattern.edge()]) :: %{optional(String.t()) => [non_neg_integer()]}
-  defp edge_adjacency(edges) do
+  # Maps each variable to its (text position, edge) pairs, in edge text
+  # order; a self-loop appears once under its variable, not twice, so each
+  # edge enqueues exactly once.
+  @spec build_edge_adjacency([Pattern.edge()]) ::
+          %{optional(String.t()) => [{non_neg_integer(), Pattern.edge()}]}
+  defp build_edge_adjacency(edges) do
     edges
     |> Enum.with_index()
     |> Enum.reduce(%{}, fn {edge, index}, adjacency ->
       adjacency
-      |> Map.update(edge.left, [index], &(&1 ++ [index]))
-      |> Map.update(edge.right, [index], &(&1 ++ [index]))
+      |> Map.update(edge.left, [{index, edge}], &(&1 ++ [{index, edge}]))
+      |> Map.update(edge.right, [{index, edge}], &(&1 ++ [{index, edge}]))
     end)
-  end
-
-  # The initial queue (rule 5): the edges with at least one bound endpoint,
-  # in edge text order.
-  @spec initial_queue([Pattern.edge()], MapSet.t(String.t())) :: [non_neg_integer()]
-  defp initial_queue(edges, bindings) do
-    Enum.flat_map(Enum.with_index(edges), fn {edge, index} ->
-      bound? =
-        MapSet.member?(bindings, edge.left) or MapSet.member?(bindings, edge.right)
-
-      if bound?, do: [index], else: []
-    end)
+    |> Map.new(fn {variable, endpoints} -> {variable, Enum.uniq(endpoints)} end)
   end
 
   @spec anchored_variables([Plan.step()]) :: MapSet.t(String.t())
@@ -814,59 +824,54 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     MapSet.new(anchors, fn {:anchor, variable, _anchor} -> variable end)
   end
 
-  # Drains the frontier worklist (rule 5 of section 10.5): each queued edge
-  # is lowered exactly once — with one bound endpoint it expands and binds
-  # the other endpoint, with both endpoints bound it only checks the edge.
-  # Every binding event enqueues the newly bound variable's edges that are
-  # not queued yet and attaches the deferred filters whose variables are now
-  # all bound. When the queue empties while unbound variables remain, the
-  # first unbound variable in pattern order gets a scan anchor and the loop
+  # Drains the frontier as a breadth-first search (rule 5 of section 10.5).
+  # Each outer iteration is one BFS level: the inner `reduce_while` dequeues
+  # the whole level, lowering each edge exactly once — with one bound
+  # endpoint it expands and binds the other endpoint, with both endpoints
+  # bound it only checks the edge — and every binding event enqueues the
+  # newly bound variable's edges that are not queued yet (they form the next
+  # level) and attaches the unplaced filters whose variables are now all
+  # bound. When a level empties while unbound variables remain, the first
+  # unbound variable in pattern order gets a scan anchor and the search
   # continues.
   @spec drain_frontier(frontier(), [String.t()]) ::
           {:ok, %{steps: [Plan.step()], bindings: MapSet.t(String.t())}} | {:error, Error.t()}
   defp drain_frontier(%{queue: []} = frontier, variable_order) do
     case Enum.reject(variable_order, &MapSet.member?(frontier.bindings, &1)) do
       [] ->
-        settle_deferred_filters(frontier)
+        reject_unplaced_filters(frontier)
 
       [variable | _rest] ->
-        frontier
-        |> emit_step({:anchor, variable, :scan}, variable)
+        %{
+          frontier
+          | steps: frontier.steps ++ [{:anchor, variable, :scan}],
+            bindings: MapSet.put(frontier.bindings, variable)
+        }
         |> enqueue_incident_edges(variable)
         |> attach_placeable_filters()
         |> drain_frontier(variable_order)
     end
   end
 
-  defp drain_frontier(%{queue: [index | rest]} = frontier, variable_order) do
-    edge = Map.fetch!(frontier.edges, index)
+  defp drain_frontier(%{queue: queue} = frontier, variable_order) do
+    Enum.reduce_while(queue, %{frontier | queue: []}, fn
+      {_index, edge}, frontier ->
+        case expand_for_edge(edge, frontier.bindings) do
+          {:bind, step, variable} ->
+            {:cont,
+             %{
+               frontier
+               | steps: frontier.steps ++ [step],
+                 bindings: MapSet.put(frontier.bindings, variable)
+             }
+             |> enqueue_incident_edges(variable)
+             |> attach_placeable_filters()}
 
-    case expand_for_edge(edge, frontier.bindings) do
-      {:bind, step, variable} ->
-        frontier
-        |> Map.put(:queue, rest)
-        |> emit_step(step, variable)
-        |> enqueue_incident_edges(variable)
-        |> attach_placeable_filters()
-        |> drain_frontier(variable_order)
-
-      {:check, step} ->
-        drain_frontier(
-          %{frontier | queue: rest, steps: frontier.steps ++ [step]},
-          variable_order
-        )
-    end
-  end
-
-  # Emits one binding step: the step appends and the variable joins the
-  # bound set.
-  @spec emit_step(frontier(), Plan.step(), String.t()) :: frontier()
-  defp emit_step(frontier, step, variable) do
-    %{
-      frontier
-      | steps: frontier.steps ++ [step],
-        bindings: MapSet.put(frontier.bindings, variable)
-    }
+          {:check, step} ->
+            {:cont, %{frontier | steps: frontier.steps ++ [step]}}
+        end
+    end)
+    |> drain_frontier(variable_order)
   end
 
   # Enqueues the edges of one newly bound variable that are not queued yet,
@@ -877,57 +882,60 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     to_enqueue =
       frontier.adjacency
       |> Map.get(variable, [])
-      |> Enum.filter(&MapSet.member?(frontier.unenqueued, &1))
+      |> Enum.filter(&MapSet.member?(frontier.unenqueued, elem(&1, 0)))
 
-    unenqueued = MapSet.difference(frontier.unenqueued, MapSet.new(to_enqueue))
+    unenqueued = MapSet.difference(frontier.unenqueued, MapSet.new(to_enqueue, &elem(&1, 0)))
     %{frontier | queue: frontier.queue ++ to_enqueue, unenqueued: unenqueued}
   end
 
-  # Attaches the deferred filters whose variables are all bound (rule 6):
+  # Attaches the unplaced filters whose variables are all bound (rule 6):
   # each attaches right after the step just emitted, in filter order.
   @spec attach_placeable_filters(frontier()) :: frontier()
   defp attach_placeable_filters(frontier) do
-    {attached, deferred} =
-      Enum.split_with(frontier.deferred, fn filter ->
+    {attached, unplaced} =
+      Enum.split_with(frontier.unplaced, fn filter ->
         MapSet.subset?(expression_variables(filter), frontier.bindings)
       end)
 
     filter_steps = Enum.map(attached, &{:filter, &1})
-    %{frontier | steps: frontier.steps ++ filter_steps, deferred: deferred}
+    %{frontier | steps: frontier.steps ++ filter_steps, unplaced: unplaced}
   end
 
-  # Settles the deferred filters once every variable is bound: the drain
-  # attached each of them at its binding event, so a leftover names the
-  # variable no step binds.
-  @spec settle_deferred_filters(frontier()) ::
+  # Rejects the unplaced filters once every pattern variable is bound: the
+  # search attached the placeable ones at their binding event, so a leftover
+  # references a variable no step binds.
+  @spec reject_unplaced_filters(frontier()) ::
           {:ok, %{steps: [Plan.step()], bindings: MapSet.t(String.t())}} | {:error, Error.t()}
-  defp settle_deferred_filters(frontier) do
+  defp reject_unplaced_filters(frontier) do
     Enum.reduce_while(
-      frontier.deferred,
+      frontier.unplaced,
       {:ok, %{steps: frontier.steps, bindings: frontier.bindings}},
-      fn filter, {:ok, _} = settled ->
-        case first_unbound_variable(filter, frontier.bindings) do
-          nil -> {:cont, settled}
-          variable -> {:halt, unbound_filter_variable(variable)}
+      fn filter, {:ok, _} = lowered ->
+        unbound = compute_unbound_variables(filter, frontier.bindings)
+
+        if MapSet.size(unbound) == 0 do
+          {:cont, lowered}
+        else
+          {:halt, unbound_filter_variable(Enum.min(MapSet.to_list(unbound)))}
         end
       end
     )
   end
 
-  # The first variable of one expression that no step binds, or nil.
-  @spec first_unbound_variable(Expression.t(), MapSet.t(String.t())) :: String.t() | nil
-  defp first_unbound_variable(filter, bindings) do
-    filter
-    |> expression_variables()
-    |> MapSet.to_list()
-    |> Enum.find(&(not MapSet.member?(bindings, &1)))
+  # The variables of one expression that no step binds: the set difference
+  # between the expression's variables and the bound set.
+  @spec compute_unbound_variables(Expression.t(), MapSet.t(String.t())) :: MapSet.t(String.t())
+  defp compute_unbound_variables(expression, bindings) do
+    MapSet.difference(expression_variables(expression), bindings)
   end
 
   # Lowers one edge with at least one bound endpoint: one bound endpoint binds
   # the other; two bound endpoints only check the edge (the cycle check).
+  # Public for the sweep oracle in the test suite.
+  @doc false
   @spec expand_for_edge(Pattern.edge(), MapSet.t(String.t())) ::
           {:bind, Plan.step(), String.t()} | {:check, Plan.step()} | :none
-  defp expand_for_edge(edge, bindings) do
+  def expand_for_edge(edge, bindings) do
     left_bound = MapSet.member?(bindings, edge.left)
     right_bound = MapSet.member?(bindings, edge.right)
 
@@ -952,18 +960,18 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
 
   # Splits one flush's filters (rule 6): a filter whose variables are all
   # bound already gets its insertion point over the existing steps — its
-  # binding steps precede this flush — and the rest stay deferred, attaching
-  # inline during the worklist right after the step that binds the last
+  # binding steps precede this flush — and the rest stay unplaced, attaching
+  # inline during the BFS right after the step that binds the last
   # variable they reference. The MATCH labels come first (has_label filters),
   # then the WHERE conjuncts, both in query order.
   @spec split_placeable_filters([Expression.t()], [Plan.step()], MapSet.t(String.t())) ::
           {:ok, [{integer(), Expression.t()}], [Expression.t()]} | {:error, Error.t()}
   defp split_placeable_filters(filters, steps, bindings) do
-    {placeable, deferred} =
+    {placeable, unplaced} =
       Enum.split_with(filters, &MapSet.subset?(expression_variables(&1), bindings))
 
-    with {:ok, placements} <- placeable_placements(placeable, binding_indices(steps)) do
-      {:ok, placements, deferred}
+    with {:ok, placements} <- compute_insertion_points(placeable, binding_indices(steps)) do
+      {:ok, placements, unplaced}
     end
   end
 
@@ -971,9 +979,10 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   # immediately after the step that binds the last of the variables it
   # references; a filter that references no variable goes before the first
   # step.
-  @spec placeable_placements([Expression.t()], %{optional(String.t()) => non_neg_integer()}) ::
-          {:ok, [{integer(), Expression.t()}]} | {:error, Error.t()}
-  defp placeable_placements(placeable, binding_map) do
+  @spec compute_insertion_points([Expression.t()], %{
+          optional(String.t()) => non_neg_integer()
+        }) :: {:ok, [{integer(), Expression.t()}]} | {:error, Error.t()}
+  defp compute_insertion_points(placeable, binding_map) do
     Enum.reduce_while(placeable, {:ok, []}, fn filter, {:ok, placements} ->
       case placement_index(filter, binding_map) do
         {:ok, index} -> {:cont, {:ok, placements ++ [{index, filter}]}}
