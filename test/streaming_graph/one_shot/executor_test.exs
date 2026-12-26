@@ -1069,8 +1069,16 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   # Runs the plan in a spawned process traced for calls to `mfa`, returning
   # the run's result and, in call order, the argument list of every traced
   # call, so tests can count and inspect the NodeRouter traffic one run made.
+  # The module is loaded explicitly and the pattern's match count asserted,
+  # because trace_pattern silently matches nothing for a module that is not
+  # yet loaded (code loading is lazy), which would make the run report no
+  # calls. After the run, trace_delivered/1 waits until every trace message
+  # the runner generated up to sending {:ran, _} has reached this process —
+  # without that barrier, a drain of the mailbox could race a trace message
+  # still in flight and miss it.
   defp run_traced(plan, parameters, mfa) do
-    :erlang.trace_pattern(mfa, [], [:local])
+    {:module, _} = Code.ensure_loaded(elem(mfa, 0))
+    1 = :erlang.trace_pattern(mfa, [], [:local])
 
     parent = self()
 
@@ -1097,6 +1105,8 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
     :erlang.trace(runner, false, [:all])
     send(runner, :stop)
+    trace_ref = :erlang.trace_delivered(runner)
+    assert_receive({:trace_delivered, ^runner, ^trace_ref}, 1_000)
     calls = collected_calls(mfa, [])
     :erlang.trace_pattern(mfa, false, [:local])
 
@@ -1106,7 +1116,9 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   # Collects the traced calls still in the mailbox. The trace pattern targets
   # exactly one MFA, so every reported call carries that function's argument
   # list.
-  defp collected_calls({module, function, _arity} = mfa, calls) do
+  defp collected_calls(mfa, calls) do
+    {module, function, _arity} = mfa
+
     receive do
       {:trace, _traced_pid, :call, {^module, ^function, arguments}} ->
         collected_calls(mfa, calls ++ [arguments])
