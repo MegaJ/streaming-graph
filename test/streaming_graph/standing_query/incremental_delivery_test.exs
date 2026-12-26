@@ -86,10 +86,10 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     # Set up properties and full edges for write, read, and process->send,
     # plus only ONE half-edge between process and delete (delete holds :incoming,
     # process does NOT yet hold :outgoing back to delete).
-    NodeRouter.create_edge(write_id, @event_edge_type, file_id)
-    NodeRouter.create_edge(read_id, @event_edge_type, file_id)
-    NodeRouter.create_edge(delete_id, @event_edge_type, file_id)
-    NodeRouter.create_edge(process_id, @event_edge_type, send_id)
+    NodeRouter.apply_edge(write_id, @event_edge_type, file_id)
+    NodeRouter.apply_edge(read_id, @event_edge_type, file_id)
+    NodeRouter.apply_edge(delete_id, @event_edge_type, file_id)
+    NodeRouter.apply_edge(process_id, @event_edge_type, send_id)
 
     NodeRouter.send_to_node(write_id, {:set_property, "type", "WRITE"})
     NodeRouter.send_to_node(read_id, {:set_property, "type", "READ"})
@@ -132,7 +132,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     # Replay duplicate writes via both cast and call batch APIs.
     delete_id = node_id(run_id, "planted_delete_event")
     NodeRouter.send_to_node(delete_id, {:set_property, "type", "DELETE"})
-    NodeRouter.create_edge(delete_id, @event_edge_type, planted_file_id)
+    NodeRouter.apply_edge(delete_id, @event_edge_type, planted_file_id)
 
     :ok =
       NodeRouter.apply_write_operations(delete_id, [
@@ -225,7 +225,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
         {:set_property, "active", true}
       ])
 
-    :ok = NodeRouter.create_edge(self_node_id, "LOOP", self_node_id)
+    :ok = NodeRouter.apply_edge(self_node_id, "LOOP", self_node_id)
     assert :ok = Testing.wait_for_quiescence()
 
     assert_receive {:loop_match, %{"nodeId" => ^self_node_id}}, 1_000
@@ -607,7 +607,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
   defp connect(run_id, source_name, target_name) do
     :ok =
-      NodeRouter.create_edge(
+      NodeRouter.apply_edge(
         node_id(run_id, source_name),
         @event_edge_type,
         node_id(run_id, target_name)

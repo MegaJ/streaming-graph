@@ -29,32 +29,13 @@ defmodule StreamingGraph.NodeRouter do
   end
 
   @doc """
-  Creates an edge by delivering a half-edge to each endpoint.
-
-  Both deliveries go through `send_to_node/2`, so they are tracked for
-  quiescence. There is no cross-node transaction: one endpoint may temporarily
-  hold its half-edge before the other one does.
-  """
-  @spec create_edge(NodeState.node_id(), String.t(), NodeState.node_id()) :: :ok
-  def create_edge(source_id, edge_type, target_id) when is_binary(edge_type) do
-    forward_half_edge = {:outgoing, edge_type, target_id}
-    :ok = send_to_node(source_id, {:add_half_edge, forward_half_edge})
-
-    :ok =
-      send_to_node(
-        target_id,
-        {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
-      )
-  end
-
-  @doc """
   Applies one edge synchronously by delivering a half-edge to each endpoint.
 
   Each half-edge is a direct write batch sent with `GenServer.call`, so the
   function returns `:ok` only after both endpoints applied theirs. Re-creating
   an existing edge is an idempotent set-add and changes nothing. Callers that
-  do not need to know when the edge exists use `create_edge/3`, which stays
-  asynchronous.
+  do not need to know when the edge exists can still send the half-edge casts
+  themselves through `send_to_node/2`, which stays asynchronous.
 
   The half-edges are built through the `HalfEdge` helpers so the edge
   representation stays in one place.

@@ -233,10 +233,9 @@ Because operations are set-like (add to a map, add to a set), applying them in a
 
 There is no cross-node transaction. For a short time only one endpoint may hold its half-edge. Section 8.4 explains why standing queries stay correct anyway.
 
-Two entry points deliver these operations:
+One entry point delivers these operations:
 
-- `NodeRouter.create_edge(source_id, edge_type, target_id)` is asynchronous (two casts). Use it when the caller does not need to know when the edge exists.
-- `NodeRouter.apply_edge(source_id, edge_type, target_id)` is synchronous: each half-edge is a direct write batch sent with `GenServer.call`, and the function returns `:ok` only after both endpoints applied theirs. The one-shot executor uses it, so a query (and therefore an ingest) returns only after its edges exist.
+- `NodeRouter.apply_edge(source_id, edge_type, target_id)` is synchronous: each half-edge is a direct write batch sent with `GenServer.call`, and the function returns `:ok` only after both endpoints applied theirs. The one-shot executor uses it, so a query (and therefore an ingest) returns only after its edges exist. Callers that do not need to know when the edge exists send the two `{:add_half_edge, _}` casts themselves through `send_to_node/2`, which stays asynchronous.
 
 ---
 
@@ -852,7 +851,7 @@ lib/streaming_graph/node_id.ex                 idFrom values, canonical encoding
 lib/streaming_graph/node.ex                    GenServer
 lib/streaming_graph/node_state.ex
 lib/streaming_graph/node_registry.ex
-lib/streaming_graph/node_router.ex             send_to_node/2, get_node_snapshot/1, apply_write_operations/2, create_edge/3, apply_edge/3 (M6)
+lib/streaming_graph/node_router.ex             send_to_node/2, get_node_snapshot/1, apply_write_operations/2, apply_edge/3 (M6)
 lib/streaming_graph/half_edge.ex
 lib/streaming_graph/write_operations.ex        apply_write_operation/2
 lib/streaming_graph/standing_query.ex          structs
