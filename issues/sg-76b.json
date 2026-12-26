@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T04:09:53Z",
+  "description": "From PR #157 review thread r5058449085: the drain currently re-scans the unplaced filter list at every binding event (Enum.split_with over the filters) to find the ones whose variables just became fully bound. The review proposal: keep two KV structures -- Map 1 \u003cbinding variable -\u003e filters awaiting it\u003e and Map 2 \u003cfilter -\u003e variables still unbound for it\u003e. When a variable binds, look up its filters in Map 1, delete the binding from their Map 2 sets, attach a filter when its set empties (and remove it from Map 1's other entries). This removes the per-binding rescan.\nDo this when benchee lands and there is a measured reason; tier-0 filters per flush are small, and the current naive scan passes the whole suite. Ticket sg-eok's inline attachment is the correctness reference; any change must keep rule-6 placement byte-identical.",
+  "id": "sg-76b",
+  "labels": [],
+  "priority": 3,
+  "status": "open",
+  "title": "Index pending filters by binding for O(1) attachment in the BFS drain",
+  "type": "task",
+  "updated_at": "2026-12-26T04:09:53Z"
+}
