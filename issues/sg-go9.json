@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T02:05:43Z",
+  "description": "Complements #148 / PR #152: the CI coveralls gate now fails on test-file compiler warnings, but the lefthook pre-push hook runs `mix test` without --warnings-as-errors so unused bindings in test files pass locally and only fail in CI after push.\n\nChange lefthook.yml pre-push test command to `mix test --warnings-as-errors`. No Credo config changes.",
+  "id": "sg-go9",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Add --warnings-as-errors to pre-push mix test",
+  "type": "task",
+  "updated_at": "2026-12-26T02:05:43Z"
+}
