@@ -640,8 +640,91 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["event"]
         )
 
-      assert {:ok, [%{"event" => ^event}]} = run_traced(plan, %{"fileId" => @file_id})
-      assert snapshot_fetch_count() == 1
+      assert {{:ok, [%{"event" => ^event}]}, calls} =
+               run_traced(plan, %{"fileId" => @file_id}, {NodeRouter, :get_node_snapshot, 1})
+
+      assert length(calls) == 1
+    end
+  end
+
+  describe "write batching" do
+    test "consecutive write steps for one node merge into a single write batch" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:set_property, "n", "a", literal(1)},
+            {:set_property, "n", "b", literal(2)},
+            {:set_label, "n", "Process"},
+            {:set_label, "n", "File"}
+          ],
+          []
+        )
+
+      assert {{:ok, []}, calls} =
+               run_traced(plan, %{"nId" => @file_id}, {NodeRouter, :apply_write_operations, 2})
+
+      assert calls == [
+               [
+                 @file_id,
+                 [
+                   {:set_property, "a", 1},
+                   {:set_property, "b", 2},
+                   {:add_label, "Process"},
+                   {:add_label, "File"}
+                 ]
+               ]
+             ]
+    end
+
+    test "one write batch per node: operations are grouped by node id" do
+      left = NodeId.from_values(["executor-test", "batch-left"])
+      right = NodeId.from_values(["executor-test", "batch-right"])
+      :ok = NodeRouter.apply_write_operations(left, [{:set_property, "seed", 1}])
+      :ok = NodeRouter.apply_write_operations(right, [{:set_property, "seed", 2}])
+      create_event_edge(@file_id, left)
+      create_event_edge(@file_id, right)
+      Testing.wait_for_quiescence()
+
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "from", {:node_id, parameter("fromId")}},
+            {:expand, "from", :outgoing, "EVENT", "n"},
+            {:set_property, "n", "copy", property_on("n", "seed")}
+          ],
+          []
+        )
+
+      assert {{:ok, []}, calls} =
+               run_traced(plan, %{"fromId" => @file_id}, {NodeRouter, :apply_write_operations, 2})
+
+      assert MapSet.new(calls) ==
+               MapSet.new([
+                 [left, [{:set_property, "copy", 1}]],
+                 [right, [{:set_property, "copy", 2}]]
+               ])
+    end
+
+    test "write steps separated by a non-write step stay in separate batches" do
+      plan =
+        plan_with_columns(
+          [
+            {:anchor, "n", {:node_id, parameter("nId")}},
+            {:set_property, "n", "a", literal(1)},
+            {:filter, binary(:eq, literal(1), literal(1))},
+            {:set_property, "n", "b", literal(2)}
+          ],
+          []
+        )
+
+      assert {{:ok, []}, calls} =
+               run_traced(plan, %{"nId" => @file_id}, {NodeRouter, :apply_write_operations, 2})
+
+      assert calls == [
+               [@file_id, [{:set_property, "a", 1}]],
+               [@file_id, [{:set_property, "b", 2}]]
+             ]
     end
   end
 
@@ -887,11 +970,11 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     :ok
   end
 
-  # Runs the plan in a spawned process traced for NodeRouter.get_node_snapshot
-  # calls, so the test can count the fetches the executor made.
-  defp run_traced(plan, parameters) do
-    snapshot_pattern = {NodeRouter, :get_node_snapshot, 1}
-    :erlang.trace_pattern(snapshot_pattern, [], [:local])
+  # Runs the plan in a spawned process traced for calls to `mfa`, returning
+  # the run's result and, in call order, the argument list of every traced
+  # call, so tests can count and inspect the NodeRouter traffic one run made.
+  defp run_traced(plan, parameters, mfa) do
+    :erlang.trace_pattern(mfa, [], [:local])
 
     parent = self()
 
@@ -918,21 +1001,23 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
     :erlang.trace(runner, false, [:all])
     send(runner, :stop)
-    :erlang.trace_pattern(snapshot_pattern, false, [:local])
+    calls = collected_calls(mfa, [])
+    :erlang.trace_pattern(mfa, false, [:local])
 
-    result
+    {result, calls}
   end
 
-  # Counts the traced NodeRouter.get_node_snapshot calls still in the mailbox.
-  defp snapshot_fetch_count do
+  # Collects the traced calls still in the mailbox.
+  defp collected_calls({module, function, arity} = mfa, calls) do
     receive do
-      {:trace, _traced_pid, :call, {NodeRouter, :get_node_snapshot, [_node_id]}} ->
-        1 + snapshot_fetch_count()
+      {:trace, _traced_pid, :call, {^module, ^function, arguments}}
+      when length(arguments) == arity ->
+        collected_calls(mfa, calls ++ [arguments])
 
       {:trace, _traced_pid, :call, _other_mfa} ->
-        snapshot_fetch_count()
+        collected_calls(mfa, calls)
     after
-      0 -> 0
+      0 -> calls
     end
   end
 

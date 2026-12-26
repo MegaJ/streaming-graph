@@ -122,6 +122,18 @@ defmodule StreamingGraph.OneShot.Executor do
     end
   end
 
+  # A run of consecutive write steps (set_property and set_label) merges into
+  # one batch per node: each step's expression is evaluated for every binding,
+  # the operations are grouped by node id, and one direct write batch is
+  # applied per node. A SET clause lowers to consecutive write steps, so it
+  # costs one batch per node instead of one per item. The execution continues
+  # once every batch is applied; bindings pass through unchanged.
+  defp execute_steps([{:set_property, _, _, _} | _] = steps, bindings, execution),
+    do: execute_write_run(steps, bindings, execution)
+
+  defp execute_steps([{:set_label, _, _} | _] = steps, bindings, execution),
+    do: execute_write_run(steps, bindings, execution)
+
   defp execute_steps([step | rest], bindings, execution) do
     with {:ok, bindings} <- execute_step(step, bindings, execution) do
       execute_steps(rest, bindings, execution)
@@ -250,26 +262,25 @@ defmodule StreamingGraph.OneShot.Executor do
   # leaves the bindings unchanged; a set_label step adds its label the same
   # way. Both go through the shared write-batch path, which groups the
   # operations by node id and applies one direct write batch per node.
-  defp execute_step({:set_property, _var, _key, _expr} = step, bindings, execution),
-    do: execute_write_step(step, bindings, execution)
-
-  defp execute_step({:set_label, _variable, _label} = step, bindings, execution),
-    do: execute_write_step(step, bindings, execution)
-
   defp execute_step({:create_edge, _source, _edge_type, _target}, _bindings, _execution),
     do: {:error, Error.new(:unsupported, "create_edge steps are not executed yet")}
 
-  # Applies one write step: the operations it yields for every binding,
-  # grouped by node id in binding order, are applied as one direct write batch
-  # per node. Bindings pass through unchanged; a write never binds or drops.
-  @spec execute_write_step(Plan.step(), [Plan.binding()], t()) ::
+  # Applies one run of write steps: every leading write step joins the run, so
+  # the first non-write step (or the end of the plan) ends it.
+  @spec execute_write_run([Plan.step()], [Plan.binding()], t()) ::
           {:ok, [Plan.binding()]} | {:error, Error.t()}
-  defp execute_write_step(step, bindings, execution) do
-    with {:ok, batches} <- write_batches([step], bindings, execution) do
+  defp execute_write_run(steps, bindings, execution) do
+    {write_steps, remaining} = Enum.split_while(steps, &write_step?/1)
+
+    with {:ok, batches} <- write_batches(write_steps, bindings, execution) do
       :ok = apply_write_batches(batches)
-      {:ok, bindings}
+      execute_steps(remaining, bindings, execution)
     end
   end
+
+  defp write_step?({:set_property, _, _, _}), do: true
+  defp write_step?({:set_label, _, _}), do: true
+  defp write_step?(_other), do: false
 
   # One operation per binding per write step, accumulated in step order and,
   # within a step, in binding order. A set_property evaluates its expression
