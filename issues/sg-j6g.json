@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T07:37:17Z",
+  "description": "StreamData uniq_list_of in StandingQueryOracleGenerators.edges/1 can exhaust retries when the possible unique edge space is tiny (e.g. 1 node, 2 edge types). Replace with deterministic sampling from the enumerated unique edge space (shuffle + take count capped by available edges) to avoid TooManyDuplicatesError while preserving case bounds.",
+  "id": "sg-j6g",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Fix intermittent oracle property edge-generator duplicate exhaustion",
+  "type": "bug",
+  "updated_at": "2026-12-26T07:37:17Z"
+}
