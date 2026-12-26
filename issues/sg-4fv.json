@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T08:18:17Z",
+  "description": "",
+  "id": "sg-4fv",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Fix DecypherPort :epipe race: map a port death signal to the friendly error",
+  "type": "task",
+  "updated_at": "2026-12-26T08:18:17Z"
+}
