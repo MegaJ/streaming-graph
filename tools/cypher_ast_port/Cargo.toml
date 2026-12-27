@@ -5,6 +5,6 @@ edition = "2024"
 publish = false
 
 [dependencies]
-decypher = { version = "=0.6.1", features = ["serde"] }
+decypher = { version = "=0.7.0", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

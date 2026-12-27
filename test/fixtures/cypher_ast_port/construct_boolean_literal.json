@@ -1,0 +1,228 @@
+{
+  "ok": true,
+  "ast": {
+    "statements": [
+      {
+        "options": [],
+        "body": {
+          "SingleQuery": {
+            "use_clause": null,
+            "kind": {
+              "SinglePart": {
+                "clauses": [
+                  {
+                    "Reading": {
+                      "Match": {
+                        "optional": false,
+                        "mode": null,
+                        "pattern": {
+                          "parts": [
+                            {
+                              "variable": null,
+                              "selector": null,
+                              "anonymous": {
+                                "element": {
+                                  "Path": {
+                                    "start": {
+                                      "variable": {
+                                        "name": {
+                                          "name": "n",
+                                          "span": {
+                                            "start": 7,
+                                            "end": 8
+                                          }
+                                        }
+                                      },
+                                      "labels": [],
+                                      "properties": null,
+                                      "where_clause": null,
+                                      "span": {
+                                        "start": 6,
+                                        "end": 9
+                                      }
+                                    },
+                                    "chains": []
+                                  }
+                                }
+                              },
+                              "span": {
+                                "start": 6,
+                                "end": 9
+                              }
+                            }
+                          ],
+                          "span": {
+                            "start": 6,
+                            "end": 9
+                          }
+                        },
+                        "hints": [],
+                        "where_clause": {
+                          "BinaryOp": {
+                            "op": "And",
+                            "lhs": {
+                              "Comparison": {
+                                "lhs": {
+                                  "PropertyLookup": {
+                                    "base": {
+                                      "Variable": {
+                                        "name": {
+                                          "name": "n",
+                                          "span": {
+                                            "start": 16,
+                                            "end": 17
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "property": {
+                                      "name": {
+                                        "name": "active",
+                                        "span": {
+                                          "start": 18,
+                                          "end": 24
+                                        }
+                                      }
+                                    },
+                                    "span": {
+                                      "start": 16,
+                                      "end": 24
+                                    }
+                                  }
+                                },
+                                "operators": [
+                                  [
+                                    "Eq",
+                                    {
+                                      "Literal": {
+                                        "Boolean": {
+                                          "value": true,
+                                          "span": {
+                                            "start": 27,
+                                            "end": 31
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                ],
+                                "span": {
+                                  "start": 16,
+                                  "end": 31
+                                }
+                              }
+                            },
+                            "rhs": {
+                              "Comparison": {
+                                "lhs": {
+                                  "PropertyLookup": {
+                                    "base": {
+                                      "Variable": {
+                                        "name": {
+                                          "name": "n",
+                                          "span": {
+                                            "start": 36,
+                                            "end": 37
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "property": {
+                                      "name": {
+                                        "name": "deleted",
+                                        "span": {
+                                          "start": 38,
+                                          "end": 45
+                                        }
+                                      }
+                                    },
+                                    "span": {
+                                      "start": 36,
+                                      "end": 45
+                                    }
+                                  }
+                                },
+                                "operators": [
+                                  [
+                                    "Eq",
+                                    {
+                                      "Literal": {
+                                        "Boolean": {
+                                          "value": false,
+                                          "span": {
+                                            "start": 48,
+                                            "end": 53
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                ],
+                                "span": {
+                                  "start": 36,
+                                  "end": 53
+                                }
+                              }
+                            },
+                            "span": {
+                              "start": 16,
+                              "end": 53
+                            }
+                          }
+                        },
+                        "search": null,
+                        "span": {
+                          "start": 0,
+                          "end": 53
+                        }
+                      }
+                    }
+                  }
+                ],
+                "body": {
+                  "Return": {
+                    "group_by": null,
+                    "distinct": false,
+                    "star": false,
+                    "items": [
+                      {
+                        "expression": {
+                          "Variable": {
+                            "name": {
+                              "name": "n",
+                              "span": {
+                                "start": 61,
+                                "end": 62
+                              }
+                            }
+                          }
+                        },
+                        "alias": null,
+                        "expression_text": "n",
+                        "expression_span": {
+                          "start": 61,
+                          "end": 62
+                        }
+                      }
+                    ],
+                    "order": null,
+                    "skip": null,
+                    "limit": null,
+                    "span": {
+                      "start": 54,
+                      "end": 62
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "span": {
+      "start": 0,
+      "end": 62
+    }
+  }
+}

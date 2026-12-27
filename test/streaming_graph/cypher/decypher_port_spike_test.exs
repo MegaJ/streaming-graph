@@ -57,7 +57,16 @@ defmodule StreamingGraph.Cypher.DecypherPortSpikeTest do
     "construct_set_label" => "MATCH (n) SET n:Person RETURN n",
     "construct_chained_create" => "MATCH (a), (b), (c) CREATE (a)-[:R]->(b)-[:R]->(c)",
     "construct_return_distinct_as" => "MATCH (n) RETURN DISTINCT id(n) AS nodeId",
-    "construct_string_plus" => ~s|RETURN "a" + ":" + "b" AS value|
+    "construct_string_plus" => ~s|RETURN "a" + ":" + "b" AS value|,
+    "construct_number_literal" => "MATCH (n) WHERE n.count = 42 AND n.ratio = 1.5 RETURN n",
+    "construct_boolean_literal" =>
+      "MATCH (n) WHERE n.active = true AND n.deleted = false RETURN n",
+    "construct_less_than" => "MATCH (n) WHERE n.time < n.limit RETURN n",
+    "construct_or" => ~s|MATCH (n) WHERE n.status = "open" OR n.status = "closed" RETURN n|,
+    "construct_not" => "MATCH (n) WHERE NOT n.active RETURN n",
+    "construct_is_null" => "MATCH (n) WHERE n.x IS NULL RETURN n",
+    "construct_is_not_null" => "MATCH (n) WHERE n.x IS NOT NULL RETURN n",
+    "construct_bare_parameter" => "MATCH (n) WHERE n.tenant = $that RETURN n"
   }
 
   test "tier-0 and construct checklist fixtures match the decypher port golden JSON" do

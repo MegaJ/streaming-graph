@@ -25,6 +25,8 @@ struct CatalogSpec {
     #[serde(default)]
     functions: Vec<FunctionSpec>,
     #[serde(default)]
+    procedures: Vec<FunctionSpec>,
+    #[serde(default)]
     strict: bool,
 }
 
@@ -223,6 +225,10 @@ fn build_catalog(spec: CatalogSpec) -> Result<Catalog, String> {
 
     for function in &spec.functions {
         catalog.register_function(&function.name, build_signature(function)?);
+    }
+
+    for procedure in &spec.procedures {
+        catalog.register_procedure(&procedure.name, build_signature(procedure)?);
     }
 
     Ok(catalog)

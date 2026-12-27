@@ -9,14 +9,35 @@ defmodule StreamingGraph.MixProject do
 
     [
       app: :streaming_graph,
-      version: "0.1.0",
+      version: "0.0.0-dev",
       elixir: @minimum_elixir_requirement,
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
       test_coverage: [tool: ExCoveralls],
       deps: deps(),
       aliases: aliases(),
-      usage_rules: usage_rules()
+      usage_rules: usage_rules(),
+
+      # Documentation pipeline (preview locally via `mix docs`; publishing to
+      # hex.pm is intentionally deferred — see docs/process.md).
+      description:
+        "A clean-room reimagining of a streaming graph engine on the BEAM: " <>
+          "data arrives as a stream, nodes are processes, and standing queries " <>
+          "fire as soon as a pattern completes.",
+      source_url: "https://github.com/MegaJ/streaming-graph",
+      package: [
+        licenses: ["MIT"],
+        links: %{"GitHub" => "https://github.com/MegaJ/streaming-graph"}
+      ],
+      docs: [
+        main: "readme",
+        logo: "logos/streaming-graph-logo.png",
+        # Copy the logos directory into the doc output so the README's
+        # repo-relative <img>/<source> paths resolve in `doc/` (file://,
+        # and on a future hexdocs) exactly as they do on GitHub.
+        assets: %{"logos" => "logos"},
+        extras: ["README.md"]
+      ]
     ]
   end
 
@@ -85,6 +106,9 @@ defmodule StreamingGraph.MixProject do
   defp deps do
     [
       # Elixir Vibe quality stack (Dialyzer excluded, per project convention).
+      # ex_check runs the independent quality tools of the `ci` alias in
+      # parallel via `mix check`.
+      {:ex_check, "~> 0.17", only: [:dev, :test], runtime: false},
       {:ex_slop, "~> 0.4", only: [:dev, :test], runtime: false},
       {:reach, "~> 2.0", only: [:dev, :test], runtime: false},
       {:ex_dna, "~> 1.0", only: [:dev, :test], runtime: false},
@@ -99,20 +123,22 @@ defmodule StreamingGraph.MixProject do
       {:telemetry, "~> 1.0"},
       {:jason, "~> 1.4"},
       {:stream_data, "~> 1.0", only: :test},
-      {:excoveralls, "~> 0.18", only: :test}
+      {:excoveralls, "~> 0.18", only: :test},
+      # Documentation generation (`mix docs`, `mix hex.build`). Never a runtime
+      # dependency of the engine; available in :test so the ex_check batch of
+      # `mix ci` (which runs in the test env) can build the docs as a gate.
+      {:ex_doc, "~> 0.40", only: [:dev, :test], runtime: false}
     ]
   end
 
   defp aliases do
     [
       ci: [
+        # Warnings fail fast before the parallel batch starts.
         "compile --warnings-as-errors",
-        "format --check-formatted",
-        "usage_rules.sync --check",
-        "deps.audit",
-        "coveralls",
-        "credo --strict",
-        "sobelow --config --exit --private --no-router --ignore Config.HTTPS",
+        # Independent quality tools run in parallel via ex_check.
+        "check",
+        # Analysis tools ex_check doesn't know about stay sequential here.
         "ex_dna --max-clones 0",
         "reach.check --arch --smells"
       ]

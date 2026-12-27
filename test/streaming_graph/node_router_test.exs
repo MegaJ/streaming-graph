@@ -85,6 +85,47 @@ defmodule StreamingGraph.NodeRouterTest do
            end)
   end
 
+  describe "apply_edge" do
+    test "delivers both half-edges synchronously" do
+      source_id = unique_node_id("edge-source")
+      target_id = unique_node_id("edge-target")
+
+      # No quiescence wait: the :ok must mean both endpoints already applied
+      # their half-edge.
+      assert :ok = NodeRouter.apply_edge(source_id, "EVENT", target_id)
+
+      source_snapshot = NodeRouter.get_node_snapshot(source_id)
+      target_snapshot = NodeRouter.get_node_snapshot(target_id)
+
+      assert MapSet.to_list(source_snapshot.half_edges) == [{:outgoing, "EVENT", target_id}]
+      assert MapSet.to_list(target_snapshot.half_edges) == [{:incoming, "EVENT", source_id}]
+    end
+
+    test "creating the same edge again is unchanged" do
+      source_id = unique_node_id("edge-replay-source")
+      target_id = unique_node_id("edge-replay-target")
+
+      assert :ok = NodeRouter.apply_edge(source_id, "EVENT", target_id)
+      first_source = NodeRouter.get_node_snapshot(source_id)
+
+      assert :ok = NodeRouter.apply_edge(source_id, "EVENT", target_id)
+
+      assert NodeRouter.get_node_snapshot(source_id) == first_source
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(target_id).half_edges) ==
+               [{:incoming, "EVENT", source_id}]
+    end
+
+    test "an edge counts as in flight until both half-edges are applied" do
+      source_id = unique_node_id("edge-quiescence-source")
+      target_id = unique_node_id("edge-quiescence-target")
+
+      assert :ok = NodeRouter.apply_edge(source_id, "NET_TRAFFIC", target_id)
+      assert :ok = Testing.wait_for_quiescence(1_000)
+      assert 0 == InFlightCounter.read()
+    end
+  end
+
   defp unique_node_id(prefix),
     do: NodeId.from_values([prefix, System.unique_integer([:positive])])
 end

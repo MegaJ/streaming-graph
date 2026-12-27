@@ -25,7 +25,11 @@
         # Tooling tests intentionally inspect config files, not application code.
         {Jump.CredoChecks.VacuousTest,
          files: %{
-           excluded: ["test/hooks/lefthook_test.exs", "test/scripts/observability_test.exs"]
+           excluded: [
+             "test/hooks/lefthook_test.exs",
+             "test/scripts/observability_test.exs",
+             "test/scripts/setup_worktree_test.exs"
+           ]
          }},
         {Jump.CredoChecks.WeakAssertion, []}
       ]

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Trusts the mise config for this worktree so mise-managed tools (mix, elixir)
+# work without a manual `mise trust` after `git worktree add`.
+worktree_root() {
+  if [[ -n "${SETUP_WORKTREE_ROOT:-}" ]]; then
+    printf '%s\n' "$SETUP_WORKTREE_ROOT"
+  else
+    git rev-parse --show-toplevel 2>/dev/null || pwd
+  fi
+}
+
+root="$(worktree_root)"
+config="$root/mise.toml"
+
+if [[ ! -f "$config" ]]; then
+  exit 0
+fi
+
+if ! command -v mise >/dev/null 2>&1; then
+  echo "setup-worktree: mise not found; skipping mise trust for $config" >&2
+  exit 0
+fi
+
+mise trust "$config"
+echo "setup-worktree: trusted $config"
