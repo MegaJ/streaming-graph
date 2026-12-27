@@ -15,12 +15,15 @@ end
 
 defmodule StreamingGraph.IngestTest do
   use ExUnit.Case, async: false
+  use ExUnitProperties
 
   alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Ingest.NDJSONFile
   alias StreamingGraph.IngestTest.CountingNormalizer
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.Testing
+  alias StreamingGraph.Testing.SyntheticAptRecords
 
   @moduletag :tmp_dir
 
@@ -53,33 +56,6 @@ defmodule StreamingGraph.IngestTest do
   SET node.value = $record.key
   """
 
-  @endpoint_records [
-    %{"pid" => "p-1", "event_type" => "WRITE", "time" => 1, "object" => "/tmp/a.txt"},
-    %{"pid" => "p-2", "event_type" => "READ", "time" => 2, "object" => "/tmp/a.txt"},
-    %{"pid" => "p-3", "event_type" => "CONNECT", "time" => 3, "object" => "10.0.0.1:443"}
-  ]
-
-  @network_records [
-    %{
-      "src_ip" => "10.0.0.1",
-      "src_port" => "80",
-      "dst_ip" => "10.0.0.2",
-      "dst_port" => "443",
-      "proto" => "tcp",
-      "time" => 7,
-      "detail" => "syn"
-    },
-    %{
-      "src_ip" => "10.0.0.2",
-      "src_port" => "443",
-      "dst_ip" => "10.0.0.3",
-      "dst_port" => "8080",
-      "proto" => "udp",
-      "time" => 9,
-      "detail" => "ack"
-    }
-  ]
-
   setup do
     Testing.clear_live_nodes()
     on_exit(fn -> Testing.clear_live_nodes() end)
@@ -90,18 +66,22 @@ defmodule StreamingGraph.IngestTest do
     test "shuffled and duplicated endpoint records converge to the ordered graph", %{
       tmp_dir: tmp_dir
     } do
+      records = Enum.take(SyntheticAptRecords.endpoint_records(), 12)
+
       assert_convergence(
         tmp_dir,
-        {"endpoint", @endpoint_ingest_query, @endpoint_records, &endpoint_node_ids/1, {1, 2, 3}}
+        {"endpoint", @endpoint_ingest_query, records, &endpoint_node_ids/1, {1, 2, 3}}
       )
     end
 
     test "shuffled and duplicated network records converge to the ordered graph", %{
       tmp_dir: tmp_dir
     } do
+      records = Enum.take(SyntheticAptRecords.network_records(), 10)
+
       assert_convergence(
         tmp_dir,
-        {"network", @network_ingest_query, @network_records, &network_node_ids/1, {4, 5, 6}}
+        {"network", @network_ingest_query, records, &network_node_ids/1, {4, 5, 6}}
       )
     end
   end
@@ -110,7 +90,7 @@ defmodule StreamingGraph.IngestTest do
     test "counts blank lines, malformed JSON, and failing records without aborting", %{
       tmp_dir: tmp_dir
     } do
-      valid = hd(@endpoint_records)
+      valid = %{"pid" => "p-1", "event_type" => "WRITE", "time" => 1, "object" => "/tmp/a.txt"}
       missing_field = %{"pid" => "p-9", "event_type" => "WRITE"}
 
       lines = [
@@ -128,7 +108,7 @@ defmodule StreamingGraph.IngestTest do
       path = write_ndjson!(Path.join(tmp_dir, "mixed.ndjson"), lines)
 
       assert {:ok, %{records: 4, applied: 3, malformed_lines: 1, failed: 1}} =
-               StreamingGraph.ingest_ndjson_file(path, @endpoint_ingest_query)
+               StreamingGraph.ingest_records(%NDJSONFile{path: path}, @endpoint_ingest_query)
 
       assert :ok = Testing.wait_for_quiescence()
 
@@ -140,11 +120,17 @@ defmodule StreamingGraph.IngestTest do
     end
 
     test "lowers the query once per invocation", %{tmp_dir: tmp_dir} do
-      lines = @endpoint_records |> Enum.take(2) |> Enum.map(&Jason.encode!/1)
+      lines =
+        [
+          %{"pid" => "p-1", "event_type" => "WRITE", "time" => 1, "object" => "/tmp/a.txt"},
+          %{"pid" => "p-2", "event_type" => "READ", "time" => 2, "object" => "/tmp/a.txt"}
+        ]
+        |> Enum.map(&Jason.encode!/1)
+
       path = write_ndjson!(Path.join(tmp_dir, "two.ndjson"), lines)
 
       assert {:ok, %{records: 2, applied: 2, malformed_lines: 0, failed: 0}} =
-               StreamingGraph.ingest_ndjson_file(path, @endpoint_ingest_query,
+               StreamingGraph.ingest_records(%NDJSONFile{path: path}, @endpoint_ingest_query,
                  one_shot_normalizer: CountingNormalizer
                )
 
@@ -157,7 +143,7 @@ defmodule StreamingGraph.IngestTest do
       path = write_ndjson!(Path.join(tmp_dir, "custom.ndjson"), lines)
 
       assert {:ok, %{records: 2, applied: 2, malformed_lines: 0, failed: 0}} =
-               StreamingGraph.ingest_ndjson_file(path, @custom_parameter_query,
+               StreamingGraph.ingest_records(%NDJSONFile{path: path}, @custom_parameter_query,
                  parameter_name: "record",
                  max_concurrency: 1
                )
@@ -174,7 +160,55 @@ defmodule StreamingGraph.IngestTest do
       path = write_ndjson!(Path.join(tmp_dir, "empty.ndjson"), [])
 
       assert {:error, %Error{kind: :syntax}} =
-               StreamingGraph.ingest_ndjson_file(path, "NOT A CYPHER QUERY")
+               StreamingGraph.ingest_records(%NDJSONFile{path: path}, "NOT A CYPHER QUERY")
+    end
+  end
+
+  describe "committed synthetic fixture" do
+    test "ingests the deterministic endpoint fixture and materializes the planted file" do
+      path = "test/fixtures/apt_detection/endpoint.ndjson"
+      lines = path |> File.read!() |> String.split("\n", trim: true)
+
+      assert {:ok, %{records: count, applied: count, malformed_lines: 0, failed: 0}} =
+               StreamingGraph.ingest_records(%NDJSONFile{path: path}, @endpoint_ingest_query)
+
+      assert count == length(lines)
+      assert :ok = Testing.wait_for_quiescence()
+
+      planted = NodeId.from_values(["object", SyntheticAptRecords.planted_file()])
+
+      assert NodeRouter.get_node_snapshot(planted).properties["data"] ==
+               SyntheticAptRecords.planted_file()
+    end
+  end
+
+  property "generated endpoint records converge regardless of order and duplicates", %{
+    tmp_dir: tmp_dir
+  } do
+    check all(
+            records <- list_of(endpoint_record_generator(), min_length: 1, max_length: 8),
+            max_runs: 15
+          ) do
+      Testing.clear_live_nodes()
+      lines = Enum.map(records, &Jason.encode!/1)
+      node_ids = endpoint_node_ids(records)
+      shuffled = (lines ++ Enum.take(lines, min(2, length(lines)))) |> Enum.shuffle()
+
+      ordered =
+        ingest_and_snapshot(
+          Path.join(tmp_dir, "p-ordered.ndjson"),
+          {@endpoint_ingest_query, lines, node_ids}
+        )
+
+      Testing.clear_live_nodes()
+
+      shuffled_snap =
+        ingest_and_snapshot(
+          Path.join(tmp_dir, "p-shuffled.ndjson"),
+          {@endpoint_ingest_query, shuffled, node_ids}
+        )
+
+      assert shuffled_snap == ordered
     end
   end
 
@@ -203,7 +237,7 @@ defmodule StreamingGraph.IngestTest do
     count = length(lines)
 
     assert {:ok, %{records: ^count, applied: ^count, malformed_lines: 0, failed: 0}} =
-             StreamingGraph.ingest_ndjson_file(path, query)
+             StreamingGraph.ingest_records(%NDJSONFile{path: path}, query)
 
     :ok = Testing.wait_for_quiescence()
     Map.new(node_ids, &{&1, NodeRouter.get_node_snapshot(&1)})
@@ -230,8 +264,8 @@ defmodule StreamingGraph.IngestTest do
   defp network_node_ids(records) do
     Enum.uniq(
       for record <- records,
-          endpoint = record["src_ip"] <> ":" <> record["src_port"],
-          dest = record["dst_ip"] <> ":" <> record["dst_port"],
+          endpoint = record["src_ip"] <> ":" <> to_string(record["src_port"]),
+          dest = record["dst_ip"] <> ":" <> to_string(record["dst_port"]),
           id <- [
             NodeId.from_values(["endpoint", endpoint]),
             NodeId.from_values(["network_event", record]),
@@ -239,5 +273,31 @@ defmodule StreamingGraph.IngestTest do
           ],
           do: id
     )
+  end
+
+  defp endpoint_record_generator do
+    gen all(
+          pid <- one_of([integer(1..50_000), string(:alphanumeric, min_length: 1, max_length: 8)]),
+          event_type <- member_of(~w(WRITE READ DELETE SEND RECEIVE SPAWN OPEN)),
+          time <- integer(1_638_338_400_000..1_638_400_000_000),
+          object <- endpoint_object_generator(),
+          seq <- integer(1..100_000)
+        ) do
+      %{
+        "pid" => pid,
+        "event_type" => event_type,
+        "time" => time,
+        "object" => object,
+        "sequence" => Integer.to_string(seq)
+      }
+    end
+  end
+
+  defp endpoint_object_generator do
+    one_of([
+      map(string(:alphanumeric, min_length: 1, max_length: 12), &"/tmp/#{&1}.data"),
+      map(integer(1..65_535), &"10.1.2.3:#{&1}"),
+      integer(1..20_000)
+    ])
   end
 end

@@ -1,19 +1,20 @@
-# NDJSON file ingest (docs/ARCHITECTURE.md section 11.1). One call is one
-# stream: the ingest query is lowered once, then every decoded line reuses
+# NDJSON/file ingest core (docs/ARCHITECTURE.md section 11.1). One call is one
+# stream: the ingest query is lowered once, then every decoded record reuses
 # that plan through OneShot.Executor.run/2. Write operations are set-like, so
-# lines may run in any order and duplicates converge to the same graph.
+# records may run in any order and duplicates converge to the same graph.
 
 defmodule StreamingGraph.Ingest do
   @moduledoc """
-  Drives NDJSON file ingest with a lowered one-shot plan.
+  Drives record ingest with a lowered one-shot plan.
 
-  Each non-blank line is decoded with `Jason`, wrapped as
-  `%{parameter_name => record}`, and run through `OneShot.Executor.run/2`.
-  Lines are processed with `Task.async_stream/3` (`ordered: false`), so the
-  result must not depend on record order. Returned rows are discarded; the
-  executor's writes are synchronous, so the call returns only after every
-  record's writes have been applied. Malformed JSON lines and records whose
-  plan fails are logged with their line numbers and never abort the ingest.
+  A source strategy struct supplies the record stream; this module lowers the
+  query once, runs each record concurrently through `OneShot.Executor.run/2`,
+  and returns a summary. Lines/items are processed with `Task.async_stream/3`
+  (`ordered: false`), so the result must not depend on record order. Returned
+  rows are discarded; the executor's writes are synchronous, so the call
+  returns only after every record's writes have been applied. Malformed items
+  and records whose plan fails are logged with their origin and never abort
+  the ingest.
   """
 
   alias StreamingGraph.Cypher
@@ -23,7 +24,7 @@ defmodule StreamingGraph.Ingest do
 
   require Logger
 
-  @typedoc "Counts for one pass over an NDJSON file (docs/ARCHITECTURE.md section 11.1)."
+  @typedoc "Counts for one pass over an ingest source (docs/ARCHITECTURE.md section 11.1)."
   @type summary :: %{
           records: non_neg_integer(),
           applied: non_neg_integer(),
@@ -31,80 +32,75 @@ defmodule StreamingGraph.Ingest do
           failed: non_neg_integer()
         }
 
-  @doc """
-  Ingests one NDJSON file with `ingest_query_text`, returning the summary.
+  @typedoc "One item yielded by an ingest source strategy."
+  @type item ::
+          {:record, String.t(), term()}
+          | {:malformed, String.t(), String.t()}
+          | {:skip, String.t()}
 
-  The query is lowered once per call with
-  `StreamingGraph.Cypher.parse_and_lower_one_shot_query/2`. Options
-  `:max_concurrency` (default `System.schedulers_online/0`) and
-  `:parameter_name` (default `"that"`) configure the stream; every other
-  option is passed through to `StreamingGraph.Cypher` (`:parser`,
-  `:normalizer`, `:catalog`, `:one_shot_normalizer`).
+  @doc """
+  Ingests records from `source` using `ingest_query_text`, returning a summary.
+
+  `source` is a strategy struct whose module implements `stream/1`, returning
+  `{:ok, enumerable}` of tagged items or `{:error, reason}`. The query is
+  lowered once per call with `StreamingGraph.Cypher.parse_and_lower_one_shot_query/2`.
+
+  Options `:max_concurrency` (default `System.schedulers_online/0`) and
+  `:parameter_name` (default `"that"`) configure execution; every other option
+  is passed through to `StreamingGraph.Cypher` (`:parser`, `:normalizer`,
+  `:catalog`, `:one_shot_normalizer`).
   """
-  @spec ingest_ndjson_file(String.t(), String.t(), keyword()) ::
+  @spec ingest_records(struct(), String.t(), keyword()) ::
           {:ok, summary()} | {:error, Error.t() | term()}
-  def ingest_ndjson_file(path, ingest_query_text, options \\ [])
-      when is_binary(path) and is_binary(ingest_query_text) and is_list(options) do
+  def ingest_records(%module{} = source, ingest_query_text, options \\ [])
+      when is_binary(ingest_query_text) and is_list(options) do
     parameter_name = Keyword.get(options, :parameter_name, "that")
     max_concurrency = Keyword.get(options, :max_concurrency, System.schedulers_online())
 
-    with {:ok, plan} <- Cypher.parse_and_lower_one_shot_query(ingest_query_text, options) do
-      ingest_file(path, plan, {parameter_name, max_concurrency})
+    with {:ok, plan} <- Cypher.parse_and_lower_one_shot_query(ingest_query_text, options),
+         {:ok, items} <- module.stream(source) do
+      {:ok, run_items(items, plan, {parameter_name, max_concurrency})}
     end
   end
 
-  # Streams one file's lines concurrently through the plan. File.open/3 closes
-  # the device when the block returns or raises, and returns {:error, reason}
-  # when the file cannot be opened. Enum.with_index/2 keeps each line's
-  # original 1-based number for diagnostics after the unordered async stream.
-  # The caller supplies the file path by design (section 11.1); only this
-  # function opens it, and no path-derived value is ever passed to a shell.
-  # sobelow_skip ["Traversal.FileModule"]
-  @spec ingest_file(String.t(), Plan.t(), {String.t(), pos_integer()}) ::
-          {:ok, summary()} | {:error, term()}
-  defp ingest_file(path, plan, {parameter_name, max_concurrency}) do
-    File.open(path, [:read, :utf8], fn file ->
-      file
-      |> IO.stream(:line)
-      |> Enum.with_index(1)
-      |> Stream.reject(fn {line, _line_number} -> String.trim(line) == "" end)
-      |> Task.async_stream(&ingest_line(&1, {plan, parameter_name}),
-        max_concurrency: max_concurrency,
-        ordered: false
-      )
-      |> Enum.reduce(empty_summary(), &accumulate_outcome/2)
-    end)
+  # Runs decoded source items concurrently through the plan. Each item carries
+  # its origin string for diagnostics; skips are dropped before execution.
+  @spec run_items(Enumerable.t(), Plan.t(), {String.t(), pos_integer()}) :: summary()
+  defp run_items(items, plan, {parameter_name, max_concurrency}) do
+    items
+    |> Stream.reject(&match?({:skip, _origin}, &1))
+    |> Task.async_stream(&ingest_item(&1, {plan, parameter_name}),
+      max_concurrency: max_concurrency,
+      ordered: false
+    )
+    |> Enum.reduce(empty_summary(), &accumulate_outcome/2)
   end
 
-  # Decodes and runs one line. A decoding failure never reaches the executor;
-  # an executor error is captured with its line number instead of raising.
-  @spec ingest_line({String.t(), pos_integer()}, {Plan.t(), String.t()}) ::
-          {:applied, pos_integer(), nil}
-          | {:malformed, pos_integer(), String.t()}
-          | {:failed, pos_integer(), String.t()}
-  defp ingest_line({line, line_number}, {plan, parameter_name}) do
-    case Jason.decode(line) do
-      {:ok, record} ->
-        case Executor.run(plan, %{parameter_name => record}) do
-          {:ok, _rows} -> {:applied, line_number, nil}
-          {:error, error} -> {:failed, line_number, describe_error(error)}
-        end
-
-      {:error, reason} ->
-        {:malformed, line_number, inspect(reason)}
+  # Handles one source item. A malformed item never reaches the executor; an
+  # executor error is captured with its origin instead of raising.
+  @spec ingest_item(item(), {Plan.t(), String.t()}) ::
+          {:applied, String.t(), nil}
+          | {:malformed, String.t(), String.t()}
+          | {:failed, String.t(), String.t()}
+  defp ingest_item({:record, origin, record}, {plan, parameter_name}) do
+    case Executor.run(plan, %{parameter_name => record}) do
+      {:ok, _rows} -> {:applied, origin, nil}
+      {:error, error} -> {:failed, origin, describe_error(error)}
     end
   end
 
-  # Logs any non-applied line with its number and folds its outcome into the
+  defp ingest_item({:malformed, origin, reason}, _plan), do: {:malformed, origin, reason}
+
+  # Logs any non-applied item with its origin and folds its outcome into the
   # summary. Task.async_stream wraps each result in {:ok, outcome}.
   @spec accumulate_outcome({:ok, tuple()}, summary()) :: summary()
-  defp accumulate_outcome({:ok, {kind, line_number, detail}}, summary) do
-    log_outcome(kind, line_number, detail)
+  defp accumulate_outcome({:ok, {kind, origin, detail}}, summary) do
+    log_outcome(kind, origin, detail)
     count_outcome(kind, summary)
   end
 
-  # Updates the summary for one line's outcome; skipped blank lines never
-  # appear here, and malformed lines were never decoded into records.
+  # Updates the summary for one item's outcome; malformed items were never
+  # decoded into records.
   @spec count_outcome(atom(), summary()) :: summary()
   defp count_outcome(:applied, summary),
     do: %{summary | records: summary.records + 1, applied: summary.applied + 1}
@@ -118,14 +114,14 @@ defmodule StreamingGraph.Ingest do
   @spec empty_summary() :: summary()
   defp empty_summary, do: %{records: 0, applied: 0, malformed_lines: 0, failed: 0}
 
-  @spec log_outcome(atom(), pos_integer(), String.t() | nil) :: :ok
-  defp log_outcome(:applied, _line_number, _detail), do: :ok
+  @spec log_outcome(atom(), String.t(), String.t() | nil) :: :ok
+  defp log_outcome(:applied, _origin, _detail), do: :ok
 
-  defp log_outcome(:malformed, line_number, detail),
-    do: Logger.warning("NDJSON ingest line #{line_number}: malformed JSON (#{detail})")
+  defp log_outcome(:malformed, origin, detail),
+    do: Logger.warning("ingest #{origin}: malformed JSON (#{detail})")
 
-  defp log_outcome(:failed, line_number, detail),
-    do: Logger.warning("NDJSON ingest line #{line_number}: record failed (#{detail})")
+  defp log_outcome(:failed, origin, detail),
+    do: Logger.warning("ingest #{origin}: record failed (#{detail})")
 
   @spec describe_error(Error.t() | term()) :: String.t()
   defp describe_error(%Error{message: message}), do: message

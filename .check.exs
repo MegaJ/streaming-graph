@@ -11,6 +11,8 @@
 
     ## Arguments previously spelled out in the `ci` alias, preserved here.
     {:credo, command: "mix credo --strict"},
+    # --skip lets inline `# sobelow_skip ["Traversal.FileModule"]` annotations
+    # apply; ingest opens a caller-supplied path by design (section 11.1).
     {:sobelow,
      command: "mix sobelow --config --exit --private --no-router --ignore Config.HTTPS --skip"}
   ]

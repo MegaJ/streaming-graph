@@ -46,7 +46,7 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 - A Cypher subset (grown in tiers, section 10), parsed by `decypher` run as a Port.
 - **One-shot queries**, including ingest queries and result-enrichment queries.
 - **Standing queries** in `DISTINCT_ID` mode over tree-shaped patterns.
-- Ingest of newline-delimited JSON files, driven by an ingest query.
+- Ingest driven by an ingest query through source strategies (NDJSON file in M6; other file formats and stream sources later).
 - Output of standing-query matches to a callback, optionally after an enrichment query.
 
 ### 2.2 MVP: out (do not build yet)
@@ -55,7 +55,7 @@ REST API, exploration UI, persistence/journals/snapshots, historical (time-trave
 
 ### 2.3 MVP acceptance
 
-A default-suite test ingests synthetic endpoint and network events (section 14.3), registers the exfiltration standing query, and observes **exactly one** match, for the correct file node. The enrichment query then creates `NEXT` edges and returns a URL-shaped string. The same assertion runs against the published sample data behind the opt-in `@tag :external_data`.
+A default-suite test ingests synthetic endpoint and network events (section 14.3), registers the exfiltration standing query, and observes **exactly one** match, for the correct file node. The enrichment query then creates `NEXT` edges and returns a URL-shaped string. The same assertion may be run manually against the published sample data as a local sanity check; the sample data is never downloaded by the default suite or committed.
 
 ---
 
@@ -787,18 +787,19 @@ Rules: a chained comparison (`a < b < c`) is `:unsupported` in tier 0. `IS NULL`
 ### 11.1 Ingest
 
 ```elixir
-StreamingGraph.ingest_ndjson_file(path, ingest_query_text, options \\ []) ::
+StreamingGraph.ingest_records(source, ingest_query_text, options \\ []) ::
   {:ok, StreamingGraph.Ingest.summary()} | {:error, StreamingGraph.Cypher.Error.t() | term()}
 ```
 
-- The query is lowered **once per invocation**, and one invocation serves one ingest stream — in M6 a stream is one file and one invocation is one call of this function. Every record of the stream reuses the plan (section 9.3): nothing is lowered per record, and the plan depends only on the query text, never on the records' shape. The library keeps no plan cache, so an application that runs the same ingest against many streams lowers once per stream; an application that wants to lower once and reuse the plan across streams holds the plan itself and passes it to the records-based entry point (milestone not settled). Each line is decoded with `Jason` and run with `%{parameter_name => decoded_record}` as the parameters; `parameter_name` defaults to `"that"`. Returned rows are discarded.
-- Lines are processed with `Task.async_stream/3` (`ordered: false`; `:max_concurrency` defaults to `System.schedulers_online/0`). Correctness must not depend on record order: write operations are set-like (section 6), so any order and any number of duplicates converge to the same state.
+- `source` is an ingest strategy struct that owns format/source concerns and yields decoded records. The core lowers the ingest query **once per invocation**, then runs the plan once per decoded record — one invocation serves one ingest stream. Every record of the stream reuses the plan (section 9.3): nothing is lowered per record, and the plan depends only on the query text, never on the records' shape. The library keeps no plan cache, so an application that runs the same ingest against many streams lowers once per stream; an application that wants to lower once and reuse the plan across streams holds the plan itself and passes it to a records-based entry point (milestone not settled). Each decoded record is run with `%{parameter_name => record}` as the parameters; `parameter_name` defaults to `"that"`. Returned rows are discarded.
+- The first strategy is `%StreamingGraph.Ingest.NDJSONFile{path: path}` (newline-delimited JSON). Future strategies cover other file formats (CSV, Apache/Nginx logs, etc.) and stream sources (Kafka, SSE, SQS, Redis streams, MQTT, etc.); they plug into the same core and are not implemented in the MVP.
+- Records are processed with `Task.async_stream/3` (`ordered: false`; `:max_concurrency` defaults to `System.schedulers_online/0`). Correctness must not depend on record order: write operations are set-like (section 6), so any order and any number of duplicates converge to the same state.
 - Options: `:max_concurrency`, `:parameter_name`, and the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
-- **Many streams at once.** Concurrent calls are independent callers that lower their own queries and send write batches to the shared graph, so calls with different files or different queries interleave safely. Standing queries are global to the graph, so one match may be completed by records from several streams.
-- **Per-stream state.** In M6 the library keeps none: one call is one complete pass over one file, and the only recovery is running it again — correct, because write operations are set-like (section 6), so a replay converges to the same state. A stream that must resume rather than replay needs per-stream state (at least a read pointer): a Kafka consumer tracks its watermark so it knows where to read after a restart, a file follower starts at a byte offset. In M6 the caller owns that state. A library-owned stateful source is a later milestone, together with the non-file sources themselves; the MVP supports NDJSON files only.
+- **Many streams at once.** Concurrent calls are independent callers that lower their own queries and send write batches to the shared graph, so calls with different sources or different queries interleave safely. Standing queries are global to the graph, so one match may be completed by records from several streams.
+- **Per-stream state.** In M6 the library keeps none: one call is one complete pass over one source, and the only recovery is running it again — correct, because write operations are set-like (section 6), so a replay converges to the same state. A stream that must resume rather than replay needs per-stream state (at least a read pointer): a Kafka consumer tracks its watermark so it knows where to read after a restart, a file follower starts at a byte offset. In M6 the caller owns that state. A library-owned stateful source is a later milestone, together with non-file sources themselves.
 - The call returns only after every record's writes have been applied, because the executor's writes are synchronous (section 9.5). Standing-query cascades may still be running; `Testing.wait_for_quiescence/1` waits for them.
-- Blank lines are skipped. Malformed JSON lines are counted and logged with their line number; they are not fatal. A record whose plan fails (a missing parameter, for example) is logged with its line number and counted as failed; it does not abort the ingest.
-- The summary is `%{records: n, applied: n, malformed_lines: n, failed: n}`: `records` counts decoded lines, `applied` the records whose plan ran without error.
+- Blank NDJSON lines are skipped. Malformed source items (for example malformed JSON lines) are counted and logged with their origin; they are not fatal. A record whose plan fails (a missing parameter, for example) is logged with its origin and counted as failed; it does not abort the ingest.
+- The summary is `%{records: n, applied: n, malformed_lines: n, failed: n}`: `records` counts decoded records, `applied` the records whose plan ran without error, `malformed_lines` counts source items that could not be decoded into records.
 
 ### 11.2 Standing query outputs
 
@@ -842,6 +843,7 @@ StreamingGraph.Testing.wait_for_quiescence(timeout_in_milliseconds \\ 5_000)
 - A `row` is a map of column name to Cypher value (section 9.1); a node value is its 16-byte node id.
 - `parameters` is a map of `String.t() => term()`. `options` are the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
 - `definition` is the map shown in section 11.2. A malformed definition (an unknown mode, a missing name, or an output without a destination) returns `{:error, {:invalid_definition, description}}`.
+- `source` is an ingest strategy struct (section 11.1), e.g. `%StreamingGraph.Ingest.NDJSONFile{path: path}`.
 - Starting the engine is not part of this API: the application supervision tree does it (section 5).
 
 ---
@@ -884,7 +886,8 @@ lib/streaming_graph/cypher/normalizer/decypher/one_shot.ex        plan lowering 
 lib/streaming_graph/one_shot/plan.ex           plan IR (M6, section 9.3)
 lib/streaming_graph/one_shot/expression.ex     expression evaluation against a binding (M6)
 lib/streaming_graph/one_shot/executor.ex       step execution (M6, section 9)
-lib/streaming_graph/ingest.ex                  ingest_ndjson_file/3 (M6, section 11.1)
+lib/streaming_graph/ingest.ex                  ingest core (M6, section 11.1)
+lib/streaming_graph/ingest/ndjson_file.ex      NDJSON file strategy (M6)
 lib/streaming_graph/testing.ex                 quiescence, helpers
 test/support/batch_matcher.ex                  brute-force oracle (section 14.2)
 test/support/synthetic_apt_data.ex             write-operation fixture generator (M3 and M4 tests)
@@ -968,10 +971,10 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 - **M6.6. Write clauses and multi-part lowering.** `SET`, `CREATE`, and `WITH`. *Done when:* both ingest queries and the enrichment query lower to the exact documented plans.
 - **M6.7. Executor read path.** Anchor, expand, filter, and project steps, and `run_query/3`. *Done when:* queries against a hand-written graph return the expected rows and scans warn.
 - **M6.8. Executor write path.** `anchor`, `filter`, the write steps, and `NodeRouter.apply_edge/3`. *Done when:* one record of each ingest query builds the expected graph and a second run changes nothing.
-- **M6.9. Ingest.** `ingest_ndjson_file/3`. *Done when:* shuffled and duplicated lines produce the same graph, malformed lines are counted, and the query is lowered once per call.
+- **M6.9. Ingest.** `ingest_records/3` with the `NDJSONFile` strategy. *Done when:* shuffled and duplicated lines produce the same graph, malformed lines are counted, and the query is lowered once per call.
 - **M6.10. Outputs with enrichment.** `register_standing_query/1`, `StandingQuery.Output`, and `TaskSupervisor`. *Done when:* a match runs the enrichment query and delivers its rows outside the manager process, and callback errors are isolated.
 - **M6.11. Acceptance from Cypher text.** Synthetic NDJSON records and the section 2.3 test in the default suite.
-- **M6.12. Published sample data (can be deferred).** `mix streaming_graph.fetch_sample_data` and the `@tag :external_data` acceptance test.
+- **M6.12. Published sample data (deferred).** Optional local/manual validation against the published APT sample data; no default-suite download and no committed sample data.
 
 The ingest path does not depend on the read path: M6.8 is gated by M6.6 alone, M6.9 (ingest) by M6.8, and M6.7 (read path) runs in parallel with M6.6/M6.8 or later. M6.10 needs both M6.7 and M6.9.
 
@@ -1009,7 +1012,7 @@ graph LR
 9. **Non-monotonic changes.** Property overwrites and (later) deletions can retract answers; retraction of emitted matches is unspecified.
 10. **Scans are expensive.** A scan visits every live node on each execution, so an unanchored variable costs work proportional to the graph. Ingest queries anchor every variable; ad hoc queries should too.
 11. **Reads can create empty nodes.** Reading a node that was never written starts an empty node process for it, the same effect as the snapshot loop in GitHub #69. A query does this whenever it reads an anchored node that does not exist yet, for example `MATCH (n) WHERE id(n) = idFrom("process", 1) RETURN n.pid`. A scan does not, because it visits only live nodes. Empty node processes hold no data but stay registered until they exit. The mirror image is a scan's blind spot (GitHub #96): an id that should logically exist — a future record will write to it, but nothing has reified it yet — is invisible to a scan until a node process exists. For the MVP a scan covers the reified nodes the registry knows; extending scans to un-reified ids is future work.
-12. **Ingest completion.** `ingest_ndjson_file/3` returns when the records' writes are applied, but standing-query cascades are only observable through the global in-flight counter. Batch-scoped completion (sg-3gj) replaces that counter later; the ingest API shape does not depend on it.
+12. **Ingest completion.** `ingest_records/3` returns when the records' writes are applied, but standing-query cascades are only observable through the global in-flight counter. Batch-scoped completion (sg-3gj) replaces that counter later; the ingest API shape does not depend on it.
 13. **Enrichment IR.** The enrichment task reuses the executor's step vocabulary (anchors, expands, filters, projections, section 9.3) and the shared `Expression` IR, but it is a single fan-out read from the matched node, not a general query execution. Whether the enrichment query lowers into an `OneShot.Plan` walked by the task or into a dedicated struct is settled when the outputs slice (sg-zhn.10) is implemented; the mechanism is the same either way.
 
 ---
