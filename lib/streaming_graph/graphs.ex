@@ -13,10 +13,13 @@ defmodule StreamingGraph.Graphs do
   (`via_tuple/2`), so no dynamic atoms are needed and a caller-supplied string
   `graph_id` (a UUID or display name) can name any graph. Callers resolve only
   the component they need through `fetch_component/2` on each use and never
-  store a resource in long-lived state.
+  store a resource in long-lived state. `fetch_context/1` resolves all
+  components into a `StreamingGraph.Graph.Context` struct for inspection and
+  debugging.
   """
 
-  @registry_name __MODULE__
+  alias StreamingGraph.Graph.Context
+  alias StreamingGraph.NodeRegistry
 
   @typedoc "The caller-chosen id of one graph instance."
   @type graph_id :: String.t()
@@ -40,7 +43,7 @@ defmodule StreamingGraph.Graphs do
   @doc "Returns the child specification for the graphs registry."
   @spec child_spec(keyword()) :: map()
   def child_spec(options \\ []) do
-    Registry.child_spec(Keyword.merge([keys: :unique, name: @registry_name], options))
+    Registry.child_spec(Keyword.merge([keys: :unique, name: __MODULE__], options))
   end
 
   @doc """
@@ -48,8 +51,7 @@ defmodule StreamingGraph.Graphs do
   registered in this registry. Pass it as the `:name` option of `start_link/1`.
   """
   @spec via_tuple(graph_id(), component()) :: via_tuple()
-  def via_tuple(graph_id, component),
-    do: {:via, Registry, {@registry_name, {graph_id, component}}}
+  def via_tuple(graph_id, component), do: {:via, Registry, {__MODULE__, {graph_id, component}}}
 
   @doc """
   Registers `resource` under `{graph_id, component}` on behalf of the calling
@@ -57,7 +59,7 @@ defmodule StreamingGraph.Graphs do
   """
   @spec register_component(graph_id(), component(), resource()) :: :ok
   def register_component(graph_id, component, resource) do
-    {:ok, _owner_pid} = Registry.register(@registry_name, {graph_id, component}, resource)
+    {:ok, _owner_pid} = Registry.register(__MODULE__, {graph_id, component}, resource)
     :ok
   end
 
@@ -67,7 +69,7 @@ defmodule StreamingGraph.Graphs do
   """
   @spec fetch_component(graph_id(), component()) :: resource()
   def fetch_component(graph_id, component) do
-    case Registry.lookup(@registry_name, {graph_id, component}) do
+    case Registry.lookup(__MODULE__, {graph_id, component}) do
       [{_owner_pid, resource}] ->
         resource
 
@@ -77,10 +79,30 @@ defmodule StreamingGraph.Graphs do
     end
   end
 
+  @doc """
+  Returns the addressed graph's context, raising when the graph is not running.
+
+  Resolves every component from its live registration on each call, so the
+  snapshot reflects component restarts and is useful for inspection and
+  debugging. Normal callers resolve only the component they need with
+  `fetch_component/2`; nothing is cached.
+  """
+  @spec fetch_context(graph_id()) :: Context.t()
+  def fetch_context(graph_id) do
+    %Context{
+      graph_id: graph_id,
+      node_registry: NodeRegistry.registry_name(),
+      node_supervisor: fetch_component(graph_id, :node_supervisor),
+      standing_query_table: fetch_component(graph_id, :standing_query_registry),
+      in_flight_counter: fetch_component(graph_id, :in_flight_counter),
+      standing_query_manager: fetch_component(graph_id, :standing_query_manager)
+    }
+  end
+
   @doc "Returns the ids of every currently running graph."
   @spec list_graph_ids() :: [graph_id()]
   def list_graph_ids do
-    @registry_name
+    __MODULE__
     |> Registry.select([{{{:"$1", :_}, :_, :_}, [], [:"$1"]}])
     |> Enum.uniq()
   end

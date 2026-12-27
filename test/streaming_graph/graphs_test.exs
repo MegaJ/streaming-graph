@@ -1,7 +1,9 @@
 defmodule StreamingGraph.GraphsTest do
   use ExUnit.Case, async: false
 
+  alias StreamingGraph.Graph.Context
   alias StreamingGraph.Graphs
+  alias StreamingGraph.NodeRegistry
 
   @default_graph_id StreamingGraph.default_graph_id()
 
@@ -32,6 +34,35 @@ defmodule StreamingGraph.GraphsTest do
                    ~r/component :graph_supervisor of graph "#{@default_graph_id}" is not running/,
                    fn ->
                      Graphs.fetch_component(@default_graph_id, :graph_supervisor)
+                   end
+    end
+  end
+
+  describe "fetch_context/1" do
+    test "builds a context of the default graph's live handles for inspection" do
+      assert %Context{} = context = Graphs.fetch_context(@default_graph_id)
+
+      assert context.graph_id == @default_graph_id
+      assert context.node_registry == NodeRegistry.registry_name()
+
+      assert context.node_supervisor ==
+               Graphs.fetch_component(@default_graph_id, :node_supervisor)
+
+      assert context.standing_query_table ==
+               Graphs.fetch_component(@default_graph_id, :standing_query_registry)
+
+      assert context.in_flight_counter ==
+               Graphs.fetch_component(@default_graph_id, :in_flight_counter)
+
+      assert context.standing_query_manager ==
+               Graphs.fetch_component(@default_graph_id, :standing_query_manager)
+    end
+
+    test "raises when the addressed graph is not running" do
+      assert_raise ArgumentError,
+                   ~r/component :node_supervisor of graph "graphs-test-missing-.*" is not running/,
+                   fn ->
+                     Graphs.fetch_context("graphs-test-missing-#{unique_integer()}")
                    end
     end
   end
