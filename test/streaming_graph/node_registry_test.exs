@@ -41,8 +41,10 @@ defmodule StreamingGraph.NodeRegistryTest do
 
     assert GenServer.whereis(NodeRegistry.via_tuple(default_table, node_id)) == default_node
     assert GenServer.whereis(NodeRegistry.via_tuple(other_table, node_id)) == other_node
-    assert [node_id] == NodeRegistry.list_node_ids(default_table)
-    assert [node_id] == NodeRegistry.list_node_ids(other_table)
+    assert [{^node_id, ^default_node}] = :ets.lookup(default_table, node_id)
+    assert [{^node_id, ^other_node}] = :ets.lookup(other_table, node_id)
+    assert node_id in NodeRegistry.list_node_ids(default_table)
+    assert node_id in NodeRegistry.list_node_ids(other_table)
   end
 
   test "concurrent starters of the same node elect one winner" do
@@ -57,8 +59,7 @@ defmodule StreamingGraph.NodeRegistryTest do
       end)
       |> Enum.map(fn {:ok, result} -> result end)
 
-    assert length(for {:ok, _pid} <- results, do: :ok) == 1
-    winner = hd(for {:ok, pid} <- results, do: pid)
+    assert [winner] = for({:ok, pid} <- results, do: pid)
 
     assert Enum.all?(results, fn
              {:ok, ^winner} -> true
@@ -89,6 +90,48 @@ defmodule StreamingGraph.NodeRegistryTest do
     GenServer.stop(new_pid)
   end
 
+  test "the via send callback delivers to a registered node and raises for an unknown one" do
+    table = Graphs.fetch_component(@default_graph_id, :node_table)
+    node_id = NodeId.from_values(["node-registry-test-via-#{unique_integer()}"])
+    name = NodeRegistry.via_tuple(table, node_id)
+
+    {:ok, pid} = GenServer.start_link(NodeRegistryTestProcess, :ok, name: name)
+    assert :ok = GenServer.cast(name, {:ping, self()})
+    assert_receive :pong
+    assert pid == GenServer.whereis(name)
+    GenServer.stop(pid)
+
+    unknown_id = NodeId.from_values(["node-registry-test-via-unknown-#{unique_integer()}"])
+
+    assert_raise ArgumentError, ~r/argument error/, fn ->
+      NodeRegistry.send({table, unknown_id}, :ping)
+    end
+  end
+
+  test "register_name is idempotent for the owner and unregister_name drops its own entry" do
+    table = Graphs.fetch_component(@default_graph_id, :node_table)
+    node_id = NodeId.from_values(["node-registry-test-claim-#{unique_integer()}"])
+    via_name = NodeRegistry.via_tuple(table, node_id)
+    name = {table, node_id}
+
+    assert :yes = NodeRegistry.register_name(name, self())
+    assert :yes = NodeRegistry.register_name(name, self())
+
+    {:ok, other_pid} = GenServer.start_link(NodeRegistryTestProcess, :ok)
+    assert :no = NodeRegistry.register_name(name, other_pid)
+
+    assert :ok = NodeRegistry.unregister_name(name)
+    assert :ok = NodeRegistry.unregister_name(name)
+    assert [] == :ets.lookup(table, node_id)
+
+    assert :yes = NodeRegistry.register_name(name, other_pid)
+    assert [{^node_id, ^other_pid}] = :ets.lookup(table, node_id)
+    assert other_pid == GenServer.whereis(via_name)
+
+    GenServer.stop(other_pid)
+    assert eventually(fn -> [] == :ets.lookup(table, node_id) end)
+  end
+
   defp eventually(fun), do: eventually(fun, 50)
 
   defp eventually(fun, 0), do: fun.()
@@ -109,4 +152,9 @@ defmodule NodeRegistryTestProcess do
   use GenServer
 
   def init(:ok), do: {:ok, :ok}
+
+  def handle_cast({:ping, from}, state) do
+    send(from, :pong)
+    {:noreply, state}
+  end
 end

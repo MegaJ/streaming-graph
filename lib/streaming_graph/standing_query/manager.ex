@@ -234,7 +234,10 @@ defmodule StreamingGraph.StandingQuery.Manager do
   # Sends one message to every node that is currently alive.
   @spec broadcast_to_live_nodes(term()) :: :ok
   defp broadcast_to_live_nodes(message) do
-    NodeRegistry.list_node_ids()
+    node_table = Graphs.fetch_component(StreamingGraph.default_graph_id(), :node_table)
+
+    node_table
+    |> NodeRegistry.list_node_ids()
     |> Enum.each(fn node_id -> NodeRouter.send_to_node(node_id, message) end)
 
     :ok

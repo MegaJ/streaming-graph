@@ -109,13 +109,9 @@ defmodule StreamingGraph.NodeRegistry do
   end
 
   @impl GenServer
-  def handle_call(
-        {:register_name, node_id, pid},
-        _from,
-        %{table: table, monitors: monitors} = state
-      ) do
-    {answer, monitors} = claim_node(table, node_id, pid, monitors)
-    {:reply, answer, %{state | monitors: monitors}}
+  def handle_call({:register_name, node_id, pid}, _from, state) do
+    {answer, state} = claim_node(state, node_id, pid)
+    {:reply, answer, state}
   end
 
   @impl GenServer
@@ -133,19 +129,19 @@ defmodule StreamingGraph.NodeRegistry do
     end
   end
 
-  defp claim_node(table, node_id, pid, monitors) do
+  defp claim_node(%{table: table, monitors: monitors} = state, node_id, pid) do
     case whereis_name({table, node_id}) do
       ^pid ->
-        {:yes, monitors}
+        {:yes, state}
 
       live_pid when is_pid(live_pid) ->
-        {:no, monitors}
+        {:no, state}
 
       :undefined ->
         :ets.match_delete(table, {node_id, :_})
         true = :ets.insert_new(table, {node_id, pid})
         ref = Process.monitor(pid)
-        {:yes, Map.put(monitors, ref, {node_id, pid})}
+        {:yes, %{state | monitors: Map.put(monitors, ref, {node_id, pid})}}
     end
   end
 end
