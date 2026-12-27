@@ -25,6 +25,10 @@ defmodule StreamingGraph.IngestTest do
   alias StreamingGraph.Testing
   alias StreamingGraph.Testing.SyntheticAptRecords
 
+  @default_graph_id StreamingGraph.default_graph_id()
+
+  @endpoint_fixture "test/fixtures/apt_detection/endpoint.ndjson"
+
   @moduletag :tmp_dir
 
   @endpoint_ingest_query ~S"""
@@ -66,22 +70,22 @@ defmodule StreamingGraph.IngestTest do
     test "shuffled and duplicated endpoint records converge to the ordered graph", %{
       tmp_dir: tmp_dir
     } do
-      records = Enum.take(SyntheticAptRecords.endpoint_records(), 12)
+      records = SyntheticAptRecords.generate_endpoint(seed: 101, noise_count: 12).records
 
       assert_convergence(
         tmp_dir,
-        {"endpoint", @endpoint_ingest_query, records, &endpoint_node_ids/1, {1, 2, 3}}
+        {"endpoint", @endpoint_ingest_query, records, &endpoint_node_ids/1}
       )
     end
 
     test "shuffled and duplicated network records converge to the ordered graph", %{
       tmp_dir: tmp_dir
     } do
-      records = Enum.take(SyntheticAptRecords.network_records(), 10)
+      records = SyntheticAptRecords.generate_network(seed: 202, count: 10).records
 
       assert_convergence(
         tmp_dir,
-        {"network", @network_ingest_query, records, &network_node_ids/1, {4, 5, 6}}
+        {"network", @network_ingest_query, records, &network_node_ids/1}
       )
     end
   end
@@ -110,7 +114,7 @@ defmodule StreamingGraph.IngestTest do
       assert {:ok, %{records: 4, applied: 3, malformed_lines: 1, failed: 1}} =
                StreamingGraph.ingest_records(%NDJSONFile{path: path}, @endpoint_ingest_query)
 
-      assert :ok = Testing.wait_for_quiescence()
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
 
       assert NodeRouter.get_node_snapshot(NodeId.from_values(["endpoint_event", valid])).properties ==
                %{"type" => "WRITE", "time" => 1}
@@ -148,7 +152,7 @@ defmodule StreamingGraph.IngestTest do
                  max_concurrency: 1
                )
 
-      assert :ok = Testing.wait_for_quiescence()
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
 
       for key <- ["alpha", "beta"] do
         assert NodeRouter.get_node_snapshot(NodeId.from_values(["custom", key])).properties ==
@@ -165,20 +169,22 @@ defmodule StreamingGraph.IngestTest do
   end
 
   describe "committed synthetic fixture" do
-    test "ingests the deterministic endpoint fixture and materializes the planted file" do
-      path = "test/fixtures/apt_detection/endpoint.ndjson"
-      lines = path |> File.read!() |> String.split("\n", trim: true)
+    test "ingests the committed endpoint fixture and materializes the planted file" do
+      lines = @endpoint_fixture |> File.read!() |> String.split("\n", trim: true)
+      records = Enum.map(lines, &Jason.decode!/1)
+      planted_file = planted_file_from_fixture!(records)
 
       assert {:ok, %{records: count, applied: count, malformed_lines: 0, failed: 0}} =
-               StreamingGraph.ingest_records(%NDJSONFile{path: path}, @endpoint_ingest_query)
+               StreamingGraph.ingest_records(
+                 %NDJSONFile{path: @endpoint_fixture},
+                 @endpoint_ingest_query
+               )
 
       assert count == length(lines)
-      assert :ok = Testing.wait_for_quiescence()
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
 
-      planted = NodeId.from_values(["object", SyntheticAptRecords.planted_file()])
-
-      assert NodeRouter.get_node_snapshot(planted).properties["data"] ==
-               SyntheticAptRecords.planted_file()
+      planted = NodeId.from_values(["object", planted_file])
+      assert NodeRouter.get_node_snapshot(planted).properties["data"] == planted_file
     end
   end
 
@@ -212,10 +218,9 @@ defmodule StreamingGraph.IngestTest do
     end
   end
 
-  defp assert_convergence(tmp_dir, {name, query, records, node_ids_fun, seed}) do
+  defp assert_convergence(tmp_dir, {name, query, records, node_ids_fun}) do
     lines = Enum.map(records, &Jason.encode!/1)
     node_ids = node_ids_fun.(records)
-    :rand.seed(:exsss, seed)
     shuffled_lines = (lines ++ Enum.take(lines, 2)) |> Enum.shuffle()
 
     ordered =
@@ -239,7 +244,7 @@ defmodule StreamingGraph.IngestTest do
     assert {:ok, %{records: ^count, applied: ^count, malformed_lines: 0, failed: 0}} =
              StreamingGraph.ingest_records(%NDJSONFile{path: path}, query)
 
-    :ok = Testing.wait_for_quiescence()
+    :ok = Testing.wait_for_quiescence(@default_graph_id)
     Map.new(node_ids, &{&1, NodeRouter.get_node_snapshot(&1)})
   end
 
@@ -299,5 +304,20 @@ defmodule StreamingGraph.IngestTest do
       map(integer(1..65_535), &"10.1.2.3:#{&1}"),
       integer(1..20_000)
     ])
+  end
+
+  # The committed fixture keeps the planted file stable, but the generator can
+  # vary it on regeneration; recover it from the planted exfil shape.
+  defp planted_file_from_fixture!(records) do
+    write_objects =
+      for %{"event_type" => "WRITE", "object" => object} <- records, is_binary(object), do: object
+
+    planted =
+      Enum.find(write_objects, fn object ->
+        Enum.any?(records, &(&1["event_type"] == "READ" and &1["object"] == object)) and
+          Enum.any?(records, &(&1["event_type"] == "DELETE" and &1["object"] == object))
+      end)
+
+    planted || flunk("committed endpoint fixture missing a planted exfil file object")
   end
 end

@@ -12,6 +12,8 @@ defmodule StreamingGraph.Ingest.NDJSONFile do
   read-only and line-oriented so large files do not need to fit in memory.
   """
 
+  @behaviour StreamingGraph.Ingest.Source
+
   @enforce_keys [:path]
   defstruct [:path]
 
@@ -22,7 +24,8 @@ defmodule StreamingGraph.Ingest.NDJSONFile do
   # strategy opens it, and no path-derived value is ever passed to a shell.
   # sobelow_skip ["Traversal.FileModule"]
   @doc "Streams one NDJSON file as tagged ingest items."
-  @spec stream(t()) :: {:ok, Enumerable.t()} | {:error, term()}
+  @impl StreamingGraph.Ingest.Source
+  @spec stream(t()) :: {:ok, Enumerable.t(StreamingGraph.Ingest.Source.item())} | {:error, term()}
   def stream(%__MODULE__{path: path}) when is_binary(path) do
     case File.open(path, [:read, :utf8]) do
       {:ok, device} -> {:ok, line_stream(device)}
@@ -31,7 +34,7 @@ defmodule StreamingGraph.Ingest.NDJSONFile do
   end
 
   # Builds a lazy line stream with 1-based origins.
-  @spec line_stream(File.io_device()) :: Enumerable.t()
+  @spec line_stream(File.io_device()) :: Enumerable.t(StreamingGraph.Ingest.Source.item())
   defp line_stream(device) do
     Stream.resource(
       fn -> {device, 1} end,
@@ -42,7 +45,7 @@ defmodule StreamingGraph.Ingest.NDJSONFile do
 
   # Reads one line and tags it with its 1-based line origin.
   @spec next_line({File.io_device(), pos_integer()}) ::
-          {[StreamingGraph.Ingest.item()], {File.io_device(), pos_integer()}}
+          {[StreamingGraph.Ingest.Source.item()], {File.io_device(), pos_integer()}}
           | {:halt, {File.io_device(), pos_integer()}}
   defp next_line({device, line_number}) do
     case IO.read(device, :line) do
@@ -53,7 +56,7 @@ defmodule StreamingGraph.Ingest.NDJSONFile do
   end
 
   # Decodes one JSON line; blank lines are skipped.
-  @spec decode_line(iodata(), pos_integer()) :: StreamingGraph.Ingest.item()
+  @spec decode_line(iodata(), pos_integer()) :: StreamingGraph.Ingest.Source.item()
   defp decode_line(line, line_number) do
     origin = "line #{line_number}"
 

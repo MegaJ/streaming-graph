@@ -19,6 +19,7 @@ defmodule StreamingGraph.Ingest do
 
   alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Ingest.Source
   alias StreamingGraph.OneShot.Executor
   alias StreamingGraph.OneShot.Plan
 
@@ -32,18 +33,13 @@ defmodule StreamingGraph.Ingest do
           failed: non_neg_integer()
         }
 
-  @typedoc "One item yielded by an ingest source strategy."
-  @type item ::
-          {:record, String.t(), term()}
-          | {:malformed, String.t(), String.t()}
-          | {:skip, String.t()}
-
   @doc """
   Ingests records from `source` using `ingest_query_text`, returning a summary.
 
-  `source` is a strategy struct whose module implements `stream/1`, returning
-  `{:ok, enumerable}` of tagged items or `{:error, reason}`. The query is
-  lowered once per call with `StreamingGraph.Cypher.parse_and_lower_one_shot_query/2`.
+  `source` is a strategy struct whose module implements
+  `StreamingGraph.Ingest.Source` (`stream/1` returns `{:ok, enumerable}` of
+  tagged items or `{:error, reason}`). The query is lowered once per call with
+  `StreamingGraph.Cypher.parse_and_lower_one_shot_query/2`.
 
   Options `:max_concurrency` (default `System.schedulers_online/0`) and
   `:parameter_name` (default `"that"`) configure execution; every other option
@@ -65,7 +61,8 @@ defmodule StreamingGraph.Ingest do
 
   # Runs decoded source items concurrently through the plan. Each item carries
   # its origin string for diagnostics; skips are dropped before execution.
-  @spec run_items(Enumerable.t(), Plan.t(), {String.t(), pos_integer()}) :: summary()
+  @spec run_items(Enumerable.t(Source.item()), Plan.t(), {String.t(), pos_integer()}) ::
+          summary()
   defp run_items(items, plan, {parameter_name, max_concurrency}) do
     items
     |> Stream.reject(&match?({:skip, _origin}, &1))
@@ -78,10 +75,10 @@ defmodule StreamingGraph.Ingest do
 
   # Handles one source item. A malformed item never reaches the executor; an
   # executor error is captured with its origin instead of raising.
-  @spec ingest_item(item(), {Plan.t(), String.t()}) ::
-          {:applied, String.t(), nil}
-          | {:malformed, String.t(), String.t()}
-          | {:failed, String.t(), String.t()}
+  @spec ingest_item(Source.item(), {Plan.t(), String.t()}) ::
+          {:applied, Source.origin(), nil}
+          | {:malformed, Source.origin(), String.t()}
+          | {:failed, Source.origin(), String.t()}
   defp ingest_item({:record, origin, record}, {plan, parameter_name}) do
     case Executor.run(plan, %{parameter_name => record}) do
       {:ok, _rows} -> {:applied, origin, nil}
@@ -114,7 +111,7 @@ defmodule StreamingGraph.Ingest do
   @spec empty_summary() :: summary()
   defp empty_summary, do: %{records: 0, applied: 0, malformed_lines: 0, failed: 0}
 
-  @spec log_outcome(atom(), String.t(), String.t() | nil) :: :ok
+  @spec log_outcome(atom(), Source.origin(), String.t() | nil) :: :ok
   defp log_outcome(:applied, _origin, _detail), do: :ok
 
   defp log_outcome(:malformed, origin, detail),
