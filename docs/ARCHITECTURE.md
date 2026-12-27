@@ -153,7 +153,7 @@ Motivation:
 
 #### Component lookup
 
-`StreamingGraph.Graphs` is one atom-named `Registry` process mapping `{graph_id, component}` to that component's live resource (a pid, an ETS table ref, or a `:counters` ref). Every public entry point takes the **graph id as its first argument**; callers resolve only the component they need through `Graphs.fetch_component/2` on each use and never store a resource in long-lived state. Per-graph processes are named with `:via` tuples built by `Graphs.via_tuple/2`, so no dynamic atoms are needed and `graph_id` can be any caller-supplied string (a UUID or display name).
+`StreamingGraph.Graphs` is one atom-named `Registry` process mapping `{graph_id, component}` to that component's live resource (a pid, an ETS table ref, or a `:counters` ref). Every public entry point takes the **graph id as its first argument**; callers resolve only the component they need through `Graphs.fetch_component/2` on each use and never store a resource in long-lived state. `Graphs.fetch_context/1` resolves all components into a `StreamingGraph.Graph.Context` struct from live registrations on each call, for whole-graph inspection and debugging. Per-graph processes are named with `:via` tuples built by `Graphs.via_tuple/2`, so no dynamic atoms are needed and `graph_id` can be any caller-supplied string (a UUID or display name).
 
 #### Lifecycle
 
