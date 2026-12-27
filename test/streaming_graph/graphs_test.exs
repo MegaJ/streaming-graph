@@ -1,38 +1,42 @@
 defmodule StreamingGraph.GraphsTest do
   use ExUnit.Case, async: false
 
-  alias StreamingGraph.Graph.Context
   alias StreamingGraph.Graphs
 
   @default_graph_id StreamingGraph.default_graph_id()
 
-  describe "context/1" do
-    test "the default graph exists at boot with every component resolved" do
-      assert {:ok, %Context{} = context} = Graphs.context(@default_graph_id)
+  describe "fetch_component/2" do
+    test "resolves each live component of the default graph" do
+      assert is_pid(Graphs.fetch_component(@default_graph_id, :node_supervisor))
 
-      assert context.graph_id == @default_graph_id
-      assert context.node_registry == StreamingGraph.NodeRegistry
+      assert :ets.info(Graphs.fetch_component(@default_graph_id, :standing_query_registry)) !=
+               :undefined
 
-      assert Process.alive?(context.node_supervisor)
-      assert :ets.info(context.standing_query_table) != :undefined
-      assert is_reference(elem(context.in_flight_counter, 1))
-      assert Process.alive?(context.standing_query_manager)
+      assert is_reference(elem(Graphs.fetch_component(@default_graph_id, :in_flight_counter), 1))
+      assert is_pid(Graphs.fetch_component(@default_graph_id, :standing_query_manager))
     end
 
-    test "returns :error for a graph id that was never started" do
-      assert :error == Graphs.context("graphs-test-never-started-#{unique_integer()}")
+    test "raises for a component of a graph that was never started" do
+      assert_raise ArgumentError,
+                   ~r/component :node_supervisor of graph "graphs-test-missing-.*" is not running/,
+                   fn ->
+                     Graphs.fetch_component(
+                       "graphs-test-missing-#{unique_integer()}",
+                       :node_supervisor
+                     )
+                   end
+    end
+
+    test "raises for a component that is not registered for a running graph" do
+      assert_raise ArgumentError,
+                   ~r/component :graph_supervisor of graph "#{@default_graph_id}" is not running/,
+                   fn ->
+                     Graphs.fetch_component(@default_graph_id, :graph_supervisor)
+                   end
     end
   end
 
-  describe "fetch_context/1" do
-    test "raises when the addressed graph is not running" do
-      assert_raise ArgumentError, ~r/graph "graphs-test-missing-.*" is not running/, fn ->
-        Graphs.fetch_context("graphs-test-missing-#{unique_integer()}")
-      end
-    end
-  end
-
-  describe "component/2 and list_graph_ids/0" do
+  describe "via_tuple/2, register_component/3 and list_graph_ids/0" do
     test "round-trip a component registration and list the graph" do
       graph_id = "graphs-test-components-#{unique_integer()}"
 
@@ -40,12 +44,31 @@ defmodule StreamingGraph.GraphsTest do
 
       :ok = Graphs.register_component(graph_id, :node_supervisor, self())
 
-      assert {:ok, self()} == Graphs.component(graph_id, :node_supervisor)
-      assert :error == Graphs.component(graph_id, :in_flight_counter)
+      assert self() == Graphs.fetch_component(graph_id, :node_supervisor)
       assert graph_id in Graphs.list_graph_ids()
       assert @default_graph_id in Graphs.list_graph_ids()
+    end
+
+    test "names a per-graph process through this registry without dynamic atoms" do
+      graph_id = "graphs-test-name-#{unique_integer()}"
+      name = Graphs.via_tuple(graph_id, :node_registry)
+
+      assert {:via, Registry, {Graphs, {^graph_id, :node_registry}}} = name
+      refute graph_id in Graphs.list_graph_ids()
+
+      {:ok, pid} = GenServer.start_link(RegistryNameTestProcess, :ok, name: name)
+      assert GenServer.whereis(name) == pid
+      assert graph_id in Graphs.list_graph_ids()
+
+      GenServer.stop(pid)
     end
   end
 
   defp unique_integer, do: System.unique_integer([:positive])
+end
+
+defmodule RegistryNameTestProcess do
+  use GenServer
+
+  def init(:ok), do: {:ok, :ok}
 end
