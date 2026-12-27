@@ -49,8 +49,9 @@ defmodule StreamingGraph.ApplicationTest do
 
   test "the node registry uses unique node-id keys" do
     node_id = NodeId.from_values(["application-test-unused"])
+    table = StreamingGraph.Graphs.fetch_component(StreamingGraph.default_graph_id(), :node_table)
 
-    assert {:via, Registry, {NodeRegistry, ^node_id}} = NodeRegistry.via_tuple(node_id)
-    assert [] == Registry.lookup(NodeRegistry, node_id)
+    assert {:via, NodeRegistry, {^table, ^node_id}} = NodeRegistry.via_tuple(table, node_id)
+    assert nil == GenServer.whereis(NodeRegistry.via_tuple(table, node_id))
   end
 end
