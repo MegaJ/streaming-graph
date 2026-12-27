@@ -10,7 +10,7 @@ defmodule StreamingGraph.Application do
     children =
       [
         StreamingGraph.Graphs,
-        StreamingGraph.NodeRegistry,
+        {StreamingGraph.NodeRegistry, StreamingGraph.default_graph_id()},
         StreamingGraph.NodeSupervisor,
         StreamingGraph.InFlightCounter,
         StreamingGraph.StandingQuery.Registry,
