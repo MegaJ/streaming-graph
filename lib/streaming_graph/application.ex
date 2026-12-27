@@ -11,7 +11,7 @@ defmodule StreamingGraph.Application do
       [
         StreamingGraph.Graphs,
         {StreamingGraph.NodeRegistry, StreamingGraph.default_graph_id()},
-        StreamingGraph.NodeSupervisor,
+        {StreamingGraph.NodeSupervisor, StreamingGraph.default_graph_id()},
         StreamingGraph.InFlightCounter,
         StreamingGraph.StandingQuery.Registry,
         StreamingGraph.StandingQuery.Manager
