@@ -8,7 +8,7 @@ defmodule StreamingGraph.Graph.Context do
   It is useful for inspecting or debugging a whole graph at once; normal callers
   resolve only the component they need with `StreamingGraph.Graphs.fetch_component/2`.
   The struct exists only while its graph is running: every component handle
-  (registry pid, supervisor pid, ETS table ref, counters ref, manager pid)
+  (registry pid, supervisor pid, ETS table ref, atomics ref, manager pid)
   dies with the graph.
   """
 
@@ -43,7 +43,7 @@ defmodule StreamingGraph.Graph.Context do
           node_table: NodeRegistry.table(),
           node_supervisor: pid(),
           standing_query_table: :ets.tid(),
-          in_flight_counter: InFlightCounter.counters_ref(),
+          in_flight_counter: InFlightCounter.atomics_ref(),
           standing_query_manager: pid()
         }
 end

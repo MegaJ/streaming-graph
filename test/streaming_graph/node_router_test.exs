@@ -93,8 +93,11 @@ defmodule StreamingGraph.NodeRouterTest do
     {:ok, supervisor_pid} = StreamingGraph.NodeSupervisor.start_link(graph_id)
     Process.unlink(supervisor_pid)
 
+    {:ok, counter_pid} = InFlightCounter.start_link(graph_id)
+    Process.unlink(counter_pid)
+
     on_exit(fn ->
-      for pid <- [supervisor_pid, registry_pid], Process.alive?(pid) do
+      for pid <- [counter_pid, supervisor_pid, registry_pid], Process.alive?(pid) do
         try do
           GenServer.stop(pid)
         catch

@@ -4,7 +4,7 @@ defmodule StreamingGraph.Graphs do
 
   This atom-named `Registry` maps `{graph_id, component}` to that component's
   live resource: a pid for process components, an ETS table ref for the
-  standing-query registry and the per-graph node table, and a `:counters` ref
+  standing-query registry and the per-graph node table, and an `:atomics` ref
   for the in-flight counter. Each component registers itself from its own
   `init/1`, so a restarted component re-registers with a fresh resource and
   every later lookup sees it.
@@ -34,7 +34,7 @@ defmodule StreamingGraph.Graphs do
           | :in_flight_counter
 
   @typedoc "The live resource of one per-graph component."
-  @type resource :: pid() | :ets.tid() | :counters.counters_ref()
+  @type resource :: pid() | :ets.tid() | :atomics.atomics_ref()
 
   @typedoc "The `:via` name of one per-graph component process."
   @type via_tuple :: {:via, Registry, {__MODULE__, {graph_id(), component()}}}
