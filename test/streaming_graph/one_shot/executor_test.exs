@@ -1,5 +1,5 @@
 defmodule StreamingGraph.OneShot.ExecutorTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   use ExUnitProperties
 
   import ExUnit.CaptureLog
@@ -12,8 +12,9 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   alias StreamingGraph.OneShot.Executor
   alias StreamingGraph.OneShot.Plan
   alias StreamingGraph.Testing
+  alias StreamingGraph.Testing.PrivateGraph
 
-  @default_graph_id StreamingGraph.default_graph_id()
+  @graph_id PrivateGraph.unique_id("executor-test")
 
   @file_id NodeId.from_values(["executor-test", "file"])
   @other_id NodeId.from_values(["executor-test", "other"])
@@ -34,9 +35,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   ]
 
   setup do
-    Testing.clear_live_nodes()
-    on_exit(fn -> Testing.clear_live_nodes() end)
-    :ok
+    :ok = PrivateGraph.start!(@graph_id)
   end
 
   describe "anchoring" do
@@ -50,7 +49,8 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["file"]
         )
 
-      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, [%{"file" => @file_id}]}
+      assert Executor.run(@graph_id, plan, %{"fileId" => @file_id}) ==
+               {:ok, [%{"file" => @file_id}]}
     end
 
     test "an anchor accepts a string-form node id" do
@@ -63,7 +63,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["file"]
         )
 
-      assert Executor.run(plan, %{"fileId" => NodeId.to_string(@file_id)}) ==
+      assert Executor.run(@graph_id, plan, %{"fileId" => NodeId.to_string(@file_id)}) ==
                {:ok, [%{"file" => @file_id}]}
     end
 
@@ -78,7 +78,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {:error, %Error{kind: :semantic, message: message} = error} =
-               Executor.run(plan, %{"fileId" => 5})
+               Executor.run(@graph_id, plan, %{"fileId" => 5})
 
       assert message =~ "node id"
       assert error.details.reason == {:not_a_node_id, 5}
@@ -95,7 +95,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {:error, %Error{kind: :semantic, details: %{reason: {:not_a_node_id, "not-an-id"}}}} =
-               Executor.run(plan, %{"fileId" => "not-an-id"})
+               Executor.run(@graph_id, plan, %{"fileId" => "not-an-id"})
     end
 
     test "anchors on different variables accumulate into one binding" do
@@ -109,7 +109,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["source", "destination"]
         )
 
-      assert Executor.run(plan, %{"sourceId" => @file_id, "destinationId" => @other_id}) ==
+      assert Executor.run(@graph_id, plan, %{"sourceId" => @file_id, "destinationId" => @other_id}) ==
                {:ok, [%{"source" => @file_id, "destination" => @other_id}]}
     end
 
@@ -127,7 +127,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
               %Error{
                 kind: :semantic,
                 details: %{reason: {:missing_parameter, "fileId"}}
-              }} = Executor.run(plan, %{})
+              }} = Executor.run(@graph_id, plan, %{})
     end
   end
 
@@ -143,7 +143,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["x"]
         )
 
-      assert Executor.run(plan, %{"nId" => @file_id}) == {:ok, [%{"x" => @file_id}]}
+      assert Executor.run(@graph_id, plan, %{"nId" => @file_id}) == {:ok, [%{"x" => @file_id}]}
     end
 
     test "an intermediate project item without an alias must be a bare variable" do
@@ -158,7 +158,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               Executor.run(plan, %{"nId" => @file_id})
+               Executor.run(@graph_id, plan, %{"nId" => @file_id})
 
       assert message =~ "bare variable"
     end
@@ -177,7 +177,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["n"]
         )
 
-      assert Executor.run(plan, %{"nId" => @file_id}) == {:ok, [%{"n" => @file_id}]}
+      assert Executor.run(@graph_id, plan, %{"nId" => @file_id}) == {:ok, [%{"n" => @file_id}]}
     end
   end
 
@@ -195,12 +195,12 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {:ok, [%{"source" => @file_id, "target" => @other_id}]} =
-               Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
+               Executor.run(@graph_id, plan, %{"sourceId" => @file_id, "targetId" => @other_id})
 
-      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) ==
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@graph_id, @file_id).half_edges) ==
                [{:outgoing, "EVENT", @other_id}]
 
-      assert MapSet.to_list(NodeRouter.get_node_snapshot(@other_id).half_edges) ==
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@graph_id, @other_id).half_edges) ==
                [{:incoming, "EVENT", @file_id}]
     end
 
@@ -234,21 +234,21 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       # The expansion reads the source's snapshot after the create applied, so
       # it discovers the edge this query created and projects the other end.
       assert {:ok, [%{"found" => @other_id}]} =
-               Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
+               Executor.run(@graph_id, plan, %{"sourceId" => @file_id, "targetId" => @other_id})
 
-      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) ==
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@graph_id, @file_id).half_edges) ==
                [{:outgoing, "EVENT", @other_id}]
 
-      assert MapSet.to_list(NodeRouter.get_node_snapshot(@other_id).half_edges) ==
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@graph_id, @other_id).half_edges) ==
                [{:incoming, "EVENT", @file_id}]
     end
 
     test "one edge per binding" do
       left = NodeId.from_values(["executor-test", "edge-left"])
       right = NodeId.from_values(["executor-test", "edge-right"])
-      create_event_edge(@file_id, left)
-      create_event_edge(@file_id, right)
-      Testing.wait_for_quiescence(@default_graph_id)
+      create_event_edge(@graph_id, @file_id, left)
+      create_event_edge(@graph_id, @file_id, right)
+      Testing.wait_for_quiescence(@graph_id)
 
       # The expand binds `n` once per existing neighbor, so the create_edge
       # step runs once per binding and adds one LINK edge per neighbor.
@@ -262,15 +262,15 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           []
         )
 
-      assert {:ok, []} = Executor.run(plan, %{"fromId" => @file_id})
+      assert {:ok, []} = Executor.run(@graph_id, plan, %{"fromId" => @file_id})
 
       assert MapSet.member?(
-               NodeRouter.get_node_snapshot(left).half_edges,
+               NodeRouter.get_node_snapshot(@graph_id, left).half_edges,
                {:incoming, "LINK", @file_id}
              )
 
       assert MapSet.member?(
-               NodeRouter.get_node_snapshot(right).half_edges,
+               NodeRouter.get_node_snapshot(@graph_id, right).half_edges,
                {:incoming, "LINK", @file_id}
              )
     end
@@ -289,9 +289,9 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
               %Error{
                 kind: :semantic,
                 details: %{reason: {:unbound_variable, "ghost"}}
-              }} = Executor.run(plan, %{"nId" => @file_id})
+              }} = Executor.run(@graph_id, plan, %{"nId" => @file_id})
 
-      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) == []
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@graph_id, @file_id).half_edges) == []
     end
 
     test "an expansion later in the same query sees the edge the query created" do
@@ -310,9 +310,9 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       # The expansion reads the source's snapshot after the create applied, so
       # it discovers the edge this query created and projects the other end.
       assert {:ok, [%{"found" => @other_id}]} =
-               Executor.run(plan, %{"sourceId" => @file_id, "targetId" => @other_id})
+               Executor.run(@graph_id, plan, %{"sourceId" => @file_id, "targetId" => @other_id})
 
-      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).half_edges) ==
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@graph_id, @file_id).half_edges) ==
                [{:outgoing, "EVENT", @other_id}]
     end
   end
@@ -329,8 +329,8 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["n"]
         )
 
-      assert {:ok, [%{"n" => @file_id}]} = Executor.run(plan, %{"nId" => @file_id})
-      assert NodeRouter.get_node_snapshot(@file_id).properties == %{"kind" => "file"}
+      assert {:ok, [%{"n" => @file_id}]} = Executor.run(@graph_id, plan, %{"nId" => @file_id})
+      assert NodeRouter.get_node_snapshot(@graph_id, @file_id).properties == %{"kind" => "file"}
     end
 
     test "a set_label step adds the label to the bound node" do
@@ -340,12 +340,16 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           []
         )
 
-      assert {:ok, []} = Executor.run(plan, %{"nId" => @file_id})
-      assert MapSet.to_list(NodeRouter.get_node_snapshot(@file_id).labels) == ["Process"]
+      assert {:ok, []} = Executor.run(@graph_id, plan, %{"nId" => @file_id})
+
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@graph_id, @file_id).labels) == [
+               "Process"
+             ]
     end
 
     test "a read later in the same query sees the query's own write" do
-      :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "kind", "old"}])
+      :ok =
+        NodeRouter.apply_write_operations(@graph_id, @file_id, [{:set_property, "kind", "old"}])
 
       plan =
         plan_with_columns(
@@ -361,18 +365,18 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       # which the write refreshed, so it observes the value the query set —
       # matching the Cypher rule that a clause observes every write done by
       # the clauses before it.
-      assert {:ok, [%{"n.kind" => "new"}]} = Executor.run(plan, %{"nId" => @file_id})
-      assert NodeRouter.get_node_snapshot(@file_id).properties["kind"] == "new"
+      assert {:ok, [%{"n.kind" => "new"}]} = Executor.run(@graph_id, plan, %{"nId" => @file_id})
+      assert NodeRouter.get_node_snapshot(@graph_id, @file_id).properties["kind"] == "new"
     end
 
     test "a write expression is evaluated per binding" do
       left = NodeId.from_values(["executor-test", "left"])
       right = NodeId.from_values(["executor-test", "right"])
-      :ok = NodeRouter.apply_write_operations(left, [{:set_property, "seed", 1}])
-      :ok = NodeRouter.apply_write_operations(right, [{:set_property, "seed", 2}])
-      create_event_edge(@file_id, left)
-      create_event_edge(@file_id, right)
-      Testing.wait_for_quiescence(@default_graph_id)
+      :ok = NodeRouter.apply_write_operations(@graph_id, left, [{:set_property, "seed", 1}])
+      :ok = NodeRouter.apply_write_operations(@graph_id, right, [{:set_property, "seed", 2}])
+      create_event_edge(@graph_id, @file_id, left)
+      create_event_edge(@graph_id, @file_id, right)
+      Testing.wait_for_quiescence(@graph_id)
 
       # The expand binds `n` once per seeded neighbor, so the write expression
       # must evaluate once per binding: each node copies its own seed.
@@ -386,11 +390,17 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           []
         )
 
-      assert {:ok, []} = Executor.run(plan, %{"fromId" => @file_id})
+      assert {:ok, []} = Executor.run(@graph_id, plan, %{"fromId" => @file_id})
 
-      assert NodeRouter.get_node_snapshot(left).properties == %{"seed" => 1, "copy" => 1}
+      assert NodeRouter.get_node_snapshot(@graph_id, left).properties == %{
+               "seed" => 1,
+               "copy" => 1
+             }
 
-      assert NodeRouter.get_node_snapshot(right).properties == %{"seed" => 2, "copy" => 2}
+      assert NodeRouter.get_node_snapshot(@graph_id, right).properties == %{
+               "seed" => 2,
+               "copy" => 2
+             }
     end
 
     test "a write step naming an unbound variable fails the query without writing" do
@@ -407,9 +417,9 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
               %Error{
                 kind: :semantic,
                 details: %{reason: {:unbound_variable, "ghost"}}
-              }} = Executor.run(plan, %{"nId" => @file_id})
+              }} = Executor.run(@graph_id, plan, %{"nId" => @file_id})
 
-      assert NodeRouter.get_node_snapshot(@file_id).properties == %{}
+      assert NodeRouter.get_node_snapshot(@graph_id, @file_id).properties == %{}
     end
   end
 
@@ -417,7 +427,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     test "a plan whose final step is not a project yields no rows" do
       plan = %Plan{steps: [{:anchor, "file", {:node_id, parameter("fileId")}}], columns: []}
 
-      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, []}
+      assert Executor.run(@graph_id, plan, %{"fileId" => @file_id}) == {:ok, []}
     end
   end
 
@@ -434,7 +444,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {:error, %Error{kind: :semantic, message: message} = error} =
-               Executor.run(plan, %{"fileId" => @file_id})
+               Executor.run(@graph_id, plan, %{"fileId" => @file_id})
 
       assert message =~ "unknown function nope"
       assert error.details.reason == {:unknown_function, "nope"}
@@ -452,7 +462,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {:error, %Error{kind: :semantic, message: message} = error} =
-               Executor.run(plan, %{"fileId" => @file_id})
+               Executor.run(@graph_id, plan, %{"fileId" => @file_id})
 
       assert message =~ "id expects a node reference"
       assert error.details.reason == {:invalid_argument, "id expects a node reference"}
@@ -470,7 +480,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {:error, %Error{kind: :semantic, message: message} = error} =
-               Executor.run(plan, %{"fileId" => @file_id})
+               Executor.run(@graph_id, plan, %{"fileId" => @file_id})
 
       assert message =~ "property access"
 
@@ -484,9 +494,9 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       event_a = NodeId.from_values(["executor-test", "event-a"])
       event_b = NodeId.from_values(["executor-test", "event-b"])
 
-      create_event_edge(event_a, @file_id)
-      create_event_edge(event_b, @file_id)
-      Testing.wait_for_quiescence(@default_graph_id)
+      create_event_edge(@graph_id, event_a, @file_id)
+      create_event_edge(@graph_id, event_b, @file_id)
+      Testing.wait_for_quiescence(@graph_id)
 
       plan =
         plan_with_columns(
@@ -498,14 +508,14 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["event"]
         )
 
-      assert {:ok, rows} = Executor.run(plan, %{"fileId" => @file_id})
+      assert {:ok, rows} = Executor.run(@graph_id, plan, %{"fileId" => @file_id})
 
       assert MapSet.new(rows) == MapSet.new([%{"event" => event_a}, %{"event" => event_b}])
     end
 
     test "an expand follows outgoing half-edges from the from-variable's point of view" do
-      create_event_edge(@file_id, @other_id)
-      Testing.wait_for_quiescence(@default_graph_id)
+      create_event_edge(@graph_id, @file_id, @other_id)
+      Testing.wait_for_quiescence(@graph_id)
 
       plan =
         plan_with_columns(
@@ -517,13 +527,14 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["other"]
         )
 
-      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, [%{"other" => @other_id}]}
+      assert Executor.run(@graph_id, plan, %{"fileId" => @file_id}) ==
+               {:ok, [%{"other" => @other_id}]}
     end
 
     test "an expand with both endpoints bound keeps the binding when the half-edge exists" do
       event = NodeId.from_values(["executor-test", "event"])
-      create_event_edge(event, @file_id)
-      Testing.wait_for_quiescence(@default_graph_id)
+      create_event_edge(@graph_id, event, @file_id)
+      Testing.wait_for_quiescence(@graph_id)
 
       plan =
         plan_with_columns(
@@ -536,7 +547,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["event"]
         )
 
-      assert Executor.run(plan, %{"fileId" => @file_id, "eventId" => event}) ==
+      assert Executor.run(@graph_id, plan, %{"fileId" => @file_id, "eventId" => event}) ==
                {:ok, [%{"event" => event}]}
     end
 
@@ -554,7 +565,8 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["process"]
         )
 
-      assert Executor.run(plan, %{"fileId" => @file_id, "processId" => process}) == {:ok, []}
+      assert Executor.run(@graph_id, plan, %{"fileId" => @file_id, "processId" => process}) ==
+               {:ok, []}
     end
 
     test "an expand along half-edges the from-node does not have yields no bindings" do
@@ -568,7 +580,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["event"]
         )
 
-      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, []}
+      assert Executor.run(@graph_id, plan, %{"fileId" => @file_id}) == {:ok, []}
     end
 
     test "an expand from an unbound variable fails as a semantic error" do
@@ -581,7 +593,8 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["x"]
         )
 
-      assert {:error, %Error{kind: :semantic, message: message} = error} = Executor.run(plan, %{})
+      assert {:error, %Error{kind: :semantic, message: message} = error} =
+               Executor.run(@graph_id, plan, %{})
 
       assert message =~ "unbound variable ghost"
       assert error.details.reason == {:unbound_variable, "ghost"}
@@ -600,7 +613,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["file"]
         )
 
-      assert Executor.run(plan, %{"fileId" => @file_id, "kind" => "file"}) ==
+      assert Executor.run(@graph_id, plan, %{"fileId" => @file_id, "kind" => "file"}) ==
                {:ok, [%{"file" => @file_id}]}
     end
 
@@ -615,7 +628,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["file"]
         )
 
-      assert Executor.run(plan, %{"fileId" => @file_id, "kind" => "file"}) == {:ok, []}
+      assert Executor.run(@graph_id, plan, %{"fileId" => @file_id, "kind" => "file"}) == {:ok, []}
     end
 
     test "a filter drops the bindings whose expression is unknown (null)" do
@@ -629,7 +642,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["file"]
         )
 
-      assert Executor.run(plan, %{"fileId" => @file_id}) == {:ok, []}
+      assert Executor.run(@graph_id, plan, %{"fileId" => @file_id}) == {:ok, []}
     end
 
     test "a filter whose evaluation fails fails the query as a semantic error" do
@@ -647,12 +660,12 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
               %Error{
                 kind: :semantic,
                 details: %{reason: {:missing_parameter, "missing"}}
-              }} = Executor.run(plan, %{"fileId" => @file_id})
+              }} = Executor.run(@graph_id, plan, %{"fileId" => @file_id})
     end
 
     test "a HasLabel filter reads the bound node's labels" do
       labeled = NodeId.from_values(["executor-test", "labeled"])
-      :ok = NodeRouter.apply_write_operations(labeled, [{:add_label, "Process"}])
+      :ok = NodeRouter.apply_write_operations(@graph_id, labeled, [{:add_label, "Process"}])
 
       plan =
         plan_with_columns(
@@ -664,7 +677,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["n"]
         )
 
-      assert Executor.run(plan, %{"nId" => labeled}) == {:ok, [%{"n" => labeled}]}
+      assert Executor.run(@graph_id, plan, %{"nId" => labeled}) == {:ok, [%{"n" => labeled}]}
 
       unlabeled_plan =
         plan_with_columns(
@@ -676,14 +689,14 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["n"]
         )
 
-      assert Executor.run(unlabeled_plan, %{"nId" => labeled}) == {:ok, []}
+      assert Executor.run(@graph_id, unlabeled_plan, %{"nId" => labeled}) == {:ok, []}
     end
   end
 
   describe "scanning" do
     test "a scan binds every live node id" do
-      NodeRouter.get_node_snapshot(@file_id)
-      NodeRouter.get_node_snapshot(@other_id)
+      NodeRouter.get_node_snapshot(@graph_id, @file_id)
+      NodeRouter.get_node_snapshot(@graph_id, @other_id)
 
       plan =
         plan_with_columns(
@@ -694,14 +707,14 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["n"]
         )
 
-      assert {:ok, rows} = Executor.run(plan, %{})
+      assert {:ok, rows} = Executor.run(@graph_id, plan, %{})
 
       assert MapSet.new(rows) == MapSet.new([%{"n" => @file_id}, %{"n" => @other_id}])
     end
 
     test "a scan extends the bindings it receives instead of replacing them" do
-      NodeRouter.get_node_snapshot(@file_id)
-      NodeRouter.get_node_snapshot(@other_id)
+      NodeRouter.get_node_snapshot(@graph_id, @file_id)
+      NodeRouter.get_node_snapshot(@graph_id, @other_id)
 
       plan =
         plan_with_columns(
@@ -713,7 +726,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["a", "b"]
         )
 
-      assert {:ok, rows} = Executor.run(plan, %{"aId" => @file_id})
+      assert {:ok, rows} = Executor.run(@graph_id, plan, %{"aId" => @file_id})
 
       assert MapSet.new(rows) ==
                MapSet.new([
@@ -723,7 +736,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
 
     test "an executed scan logs one warning" do
-      NodeRouter.get_node_snapshot(@file_id)
+      NodeRouter.get_node_snapshot(@graph_id, @file_id)
 
       plan =
         plan_with_columns(
@@ -736,7 +749,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
       logged =
         capture_log(fn ->
-          assert {:ok, [%{"n" => @file_id}]} = Executor.run(plan, %{})
+          assert {:ok, [%{"n" => @file_id}]} = Executor.run(@graph_id, plan, %{})
         end)
 
       assert logged =~ "scan"
@@ -756,7 +769,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
       logged =
         capture_log(fn ->
-          assert Executor.run(plan, %{"aId" => @file_id}) == {:ok, []}
+          assert Executor.run(@graph_id, plan, %{"aId" => @file_id}) == {:ok, []}
         end)
 
       assert logged == ""
@@ -766,9 +779,9 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   describe "snapshot cache" do
     test "a node read twice in one query is fetched from NodeRouter once" do
       event = NodeId.from_values(["executor-test", "cached-event"])
-      :ok = NodeRouter.apply_write_operations(@file_id, [{:add_label, "File"}])
-      create_event_edge(event, @file_id)
-      Testing.wait_for_quiescence(@default_graph_id)
+      :ok = NodeRouter.apply_write_operations(@graph_id, @file_id, [{:add_label, "File"}])
+      create_event_edge(@graph_id, event, @file_id)
+      Testing.wait_for_quiescence(@graph_id)
 
       # The expand reads the file's snapshot, then the HasLabel filter reads it
       # again; the per-query cache must fetch it from the node only once.
@@ -784,7 +797,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {{:ok, [%{"event" => ^event}]}, [_call]} =
-               run_traced(plan, %{"fileId" => @file_id}, {NodeRouter, :get_node_snapshot, 1})
+               run_traced(plan, %{"fileId" => @file_id}, {NodeRouter, :get_node_snapshot, 2})
     end
   end
 
@@ -803,10 +816,11 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {{:ok, []}, calls} =
-               run_traced(plan, %{"nId" => @file_id}, {NodeRouter, :apply_write_operations, 2})
+               run_traced(plan, %{"nId" => @file_id}, {NodeRouter, :apply_write_operations, 3})
 
       assert calls == [
                [
+                 @graph_id,
                  @file_id,
                  [
                    {:set_property, "a", 1},
@@ -821,11 +835,11 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     test "one write batch per node: operations are grouped by node id" do
       left = NodeId.from_values(["executor-test", "batch-left"])
       right = NodeId.from_values(["executor-test", "batch-right"])
-      :ok = NodeRouter.apply_write_operations(left, [{:set_property, "seed", 1}])
-      :ok = NodeRouter.apply_write_operations(right, [{:set_property, "seed", 2}])
-      create_event_edge(@file_id, left)
-      create_event_edge(@file_id, right)
-      Testing.wait_for_quiescence(@default_graph_id)
+      :ok = NodeRouter.apply_write_operations(@graph_id, left, [{:set_property, "seed", 1}])
+      :ok = NodeRouter.apply_write_operations(@graph_id, right, [{:set_property, "seed", 2}])
+      create_event_edge(@graph_id, @file_id, left)
+      create_event_edge(@graph_id, @file_id, right)
+      Testing.wait_for_quiescence(@graph_id)
 
       plan =
         plan_with_columns(
@@ -838,12 +852,12 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {{:ok, []}, calls} =
-               run_traced(plan, %{"fromId" => @file_id}, {NodeRouter, :apply_write_operations, 2})
+               run_traced(plan, %{"fromId" => @file_id}, {NodeRouter, :apply_write_operations, 3})
 
       assert MapSet.new(calls) ==
                MapSet.new([
-                 [left, [{:set_property, "copy", 1}]],
-                 [right, [{:set_property, "copy", 2}]]
+                 [@graph_id, left, [{:set_property, "copy", 1}]],
+                 [@graph_id, right, [{:set_property, "copy", 2}]]
                ])
     end
 
@@ -860,11 +874,11 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
         )
 
       assert {{:ok, []}, calls} =
-               run_traced(plan, %{"nId" => @file_id}, {NodeRouter, :apply_write_operations, 2})
+               run_traced(plan, %{"nId" => @file_id}, {NodeRouter, :apply_write_operations, 3})
 
       assert calls == [
-               [@file_id, [{:set_property, "a", 1}]],
-               [@file_id, [{:set_property, "b", 2}]]
+               [@graph_id, @file_id, [{:set_property, "a", 1}]],
+               [@graph_id, @file_id, [{:set_property, "b", 2}]]
              ]
     end
   end
@@ -873,10 +887,13 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     test "DISTINCT removes duplicate rows" do
       event_a = NodeId.from_values(["executor-test", "distinct-a"])
       event_b = NodeId.from_values(["executor-test", "distinct-b"])
-      :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "kind", "doc"}])
-      create_event_edge(event_a, @file_id)
-      create_event_edge(event_b, @file_id)
-      Testing.wait_for_quiescence(@default_graph_id)
+
+      :ok =
+        NodeRouter.apply_write_operations(@graph_id, @file_id, [{:set_property, "kind", "doc"}])
+
+      create_event_edge(@graph_id, event_a, @file_id)
+      create_event_edge(@graph_id, event_b, @file_id)
+      Testing.wait_for_quiescence(@graph_id)
 
       expand = [
         {:anchor, "file", {:node_id, parameter("fileId")}},
@@ -889,7 +906,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["file.kind"]
         )
 
-      assert Executor.run(distinct_plan, %{"fileId" => @file_id}) ==
+      assert Executor.run(@graph_id, distinct_plan, %{"fileId" => @file_id}) ==
                {:ok, [%{"file.kind" => "doc"}]}
 
       plain_plan =
@@ -898,7 +915,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
           ["file.kind"]
         )
 
-      assert Executor.run(plain_plan, %{"fileId" => @file_id}) ==
+      assert Executor.run(@graph_id, plain_plan, %{"fileId" => @file_id}) ==
                {:ok, [%{"file.kind" => "doc"}, %{"file.kind" => "doc"}]}
     end
   end
@@ -917,18 +934,18 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     """
 
     test "a process without the EVENT half-edge to delete_event produces no match" do
-      build_exfiltration_graph(omit_edge: :process_to_delete_event)
+      build_exfiltration_graph(@graph_id, omit_edge: :process_to_delete_event)
 
-      assert StreamingGraph.run_query(@enrichment_style_query, %{
+      assert StreamingGraph.run_query(@graph_id, @enrichment_style_query, %{
                "that" => %{"fileId" => @file_id}
              }) ==
                {:ok, []}
     end
 
     test "the full chain matches exactly once" do
-      build_exfiltration_graph(omit_edge: nil)
+      build_exfiltration_graph(@graph_id, omit_edge: nil)
 
-      assert StreamingGraph.run_query(@enrichment_style_query, %{
+      assert StreamingGraph.run_query(@graph_id, @enrichment_style_query, %{
                "that" => %{"fileId" => @file_id}
              }) ==
                {:ok, [%{"id(file)" => @file_id}]}
@@ -943,12 +960,13 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
               max_runs: @runs
             ) do
         # Edges cannot be removed once created, so each generated case starts
-        # from an empty graph; an edge kept by an earlier case would otherwise
-        # survive into this one and complete the pattern.
-        Testing.clear_live_nodes()
-        build_exfiltration_graph(omit_edge: omitted_edge)
+        # from a fresh private graph; an edge kept by an earlier case would
+        # otherwise survive into this one and complete the pattern.
+        case_graph_id = PrivateGraph.unique_id("executor-test-property")
+        :ok = PrivateGraph.start!(case_graph_id)
+        build_exfiltration_graph(case_graph_id, omit_edge: omitted_edge)
 
-        assert StreamingGraph.run_query(@enrichment_style_query, %{
+        assert StreamingGraph.run_query(case_graph_id, @enrichment_style_query, %{
                  "that" => %{"fileId" => @file_id}
                }) ==
                  {:ok, []}
@@ -958,12 +976,13 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
   describe "acceptance against a hand-written graph" do
     test "a scan query warns and returns every live node" do
-      NodeRouter.get_node_snapshot(@file_id)
-      NodeRouter.get_node_snapshot(@other_id)
+      NodeRouter.get_node_snapshot(@graph_id, @file_id)
+      NodeRouter.get_node_snapshot(@graph_id, @other_id)
 
       logged =
         capture_log(fn ->
-          assert {:ok, rows} = StreamingGraph.run_query(~s|MATCH (n) RETURN DISTINCT id(n) AS id|)
+          assert {:ok, rows} =
+                   StreamingGraph.run_query(@graph_id, ~s|MATCH (n) RETURN DISTINCT id(n) AS id|)
 
           assert MapSet.new(rows) ==
                    MapSet.new([%{"id" => @file_id}, %{"id" => @other_id}])
@@ -973,10 +992,13 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     end
 
     test "a property filter returns the expected rows" do
-      :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "type", "WRITE"}])
-      :ok = NodeRouter.apply_write_operations(@other_id, [{:set_property, "type", "READ"}])
+      :ok =
+        NodeRouter.apply_write_operations(@graph_id, @file_id, [{:set_property, "type", "WRITE"}])
 
-      assert StreamingGraph.run_query(~s|MATCH (n) WHERE n.type = "WRITE" RETURN n|) ==
+      :ok =
+        NodeRouter.apply_write_operations(@graph_id, @other_id, [{:set_property, "type", "READ"}])
+
+      assert StreamingGraph.run_query(@graph_id, ~s|MATCH (n) WHERE n.type = "WRITE" RETURN n|) ==
                {:ok, [%{"n" => @file_id}]}
     end
 
@@ -1036,14 +1058,20 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       # though only the customers are live nodes; the scan binds every live
       # node id to customer and the name filter keeps the one the payload names.
       order_id = NodeId.from_values(["order-42"])
-      NodeRouter.get_node_snapshot(order_id)
-      :ok = NodeRouter.apply_write_operations(@file_id, [{:set_property, "name", "Jenny"}])
-      :ok = NodeRouter.apply_write_operations(@other_id, [{:set_property, "name", "Amanda"}])
+      NodeRouter.get_node_snapshot(@graph_id, order_id)
+
+      :ok =
+        NodeRouter.apply_write_operations(@graph_id, @file_id, [{:set_property, "name", "Jenny"}])
+
+      :ok =
+        NodeRouter.apply_write_operations(@graph_id, @other_id, [
+          {:set_property, "name", "Amanda"}
+        ])
 
       logged =
         capture_log(fn ->
           assert {:ok, [%{"id(order)" => ^order_id}]} =
-                   StreamingGraph.run_query(@slow_ingest_query, %{
+                   StreamingGraph.run_query(@graph_id, @slow_ingest_query, %{
                      "that" => %{"orderId" => "order-42", "forName" => "Jenny"}
                    })
         end)
@@ -1056,7 +1084,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
   # write/read/delete/send chain. `omit_edge` names the one edge to leave out
   # (or nil to build the full chain); no binding can complete the pattern with
   # any of these edges missing.
-  defp build_exfiltration_graph(omit_edge: omit_edge) do
+  defp build_exfiltration_graph(graph_id, omit_edge: omit_edge) do
     writer = NodeId.from_values(["executor-test", "writer"])
     write_event = NodeId.from_values(["executor-test", "write-event"])
     read_event = NodeId.from_values(["executor-test", "read-event"])
@@ -1066,25 +1094,25 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     destination = NodeId.from_values(["executor-test", "destination"])
 
     :ok =
-      NodeRouter.apply_write_operations(write_event, [
+      NodeRouter.apply_write_operations(graph_id, write_event, [
         {:set_property, "type", "WRITE"},
         {:set_property, "time", 10}
       ])
 
     :ok =
-      NodeRouter.apply_write_operations(read_event, [
+      NodeRouter.apply_write_operations(graph_id, read_event, [
         {:set_property, "type", "READ"},
         {:set_property, "time", 20}
       ])
 
     :ok =
-      NodeRouter.apply_write_operations(delete_event, [
+      NodeRouter.apply_write_operations(graph_id, delete_event, [
         {:set_property, "type", "DELETE"},
         {:set_property, "time", 30}
       ])
 
     :ok =
-      NodeRouter.apply_write_operations(send_event, [
+      NodeRouter.apply_write_operations(graph_id, send_event, [
         {:set_property, "type", "SEND"},
         {:set_property, "time", 40}
       ])
@@ -1104,10 +1132,10 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     |> Enum.zip(edge_pairs)
     |> Enum.each(fn
       {^omit_edge, _pair} -> :omitted
-      {_name, {source_id, target_id}} -> create_event_edge(source_id, target_id)
+      {_name, {source_id, target_id}} -> create_event_edge(graph_id, source_id, target_id)
     end)
 
-    Testing.wait_for_quiescence(@default_graph_id)
+    Testing.wait_for_quiescence(graph_id)
     :ok
   end
 
@@ -1131,7 +1159,7 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       spawn(fn ->
         receive do
           {:run, plan, parameters} ->
-            send(parent, {:ran, Executor.run(plan, parameters)})
+            send(parent, {:ran, Executor.run(@graph_id, plan, parameters)})
 
             receive do
               :stop -> :stopped
@@ -1174,21 +1202,21 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
   describe "run_query" do
     test "runs a lowered query against the graph and returns its rows" do
-      :ok = NodeRouter.apply_write_operations(@file_id, [{:add_label, "Process"}])
+      :ok = NodeRouter.apply_write_operations(@graph_id, @file_id, [{:add_label, "Process"}])
 
       query = ~s|MATCH (n:Process) WHERE id(n) = $id RETURN n|
 
-      assert StreamingGraph.run_query(query, %{"id" => @file_id}) ==
+      assert StreamingGraph.run_query(@graph_id, query, %{"id" => @file_id}) ==
                {:ok, [%{"n" => @file_id}]}
     end
 
     test "surfaces a parse error" do
-      assert {:error, %Error{kind: :syntax}} = StreamingGraph.run_query("MATCH (")
+      assert {:error, %Error{kind: :syntax}} = StreamingGraph.run_query(@graph_id, "MATCH (")
     end
 
     test "surfaces an unsupported construct" do
       assert {:error, %Error{kind: :unsupported, message: message}} =
-               StreamingGraph.run_query("MATCH (n) DELETE n")
+               StreamingGraph.run_query(@graph_id, "MATCH (n) DELETE n")
 
       assert message =~ "DELETE"
     end
@@ -1198,23 +1226,24 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
     test "a SET query through run_query/3 writes to the graph" do
       assert {:ok, []} =
                StreamingGraph.run_query(
+                 @graph_id,
                  ~s|MATCH (n) WHERE id(n) = $id SET n.kind = "file", n:Process|,
                  %{"id" => @file_id}
                )
 
-      snapshot = NodeRouter.get_node_snapshot(@file_id)
+      snapshot = NodeRouter.get_node_snapshot(@graph_id, @file_id)
       assert snapshot.properties == %{"kind" => "file"}
       assert MapSet.to_list(snapshot.labels) == ["Process"]
     end
 
     test "surfaces a runtime evaluation error as a semantic error" do
       assert {:error, %Error{kind: :semantic}} =
-               StreamingGraph.run_query("MATCH (n) WHERE id(n) = $missing RETURN n")
+               StreamingGraph.run_query(@graph_id, "MATCH (n) WHERE id(n) = $missing RETURN n")
     end
 
     test "rejects parameters that are not a map" do
       assert {:error, %Error{kind: :semantic, message: message}} =
-               StreamingGraph.run_query("MATCH (n) RETURN n", "nope")
+               StreamingGraph.run_query(@graph_id, "MATCH (n) RETURN n", "nope")
 
       assert message =~ "parameters must be a map"
     end
@@ -1234,6 +1263,6 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
 
   defp plan_with_columns(steps, columns), do: %Plan{steps: steps, columns: columns}
 
-  defp create_event_edge(source_id, target_id),
-    do: NodeRouter.apply_edge(source_id, "EVENT", target_id)
+  defp create_event_edge(graph_id, source_id, target_id),
+    do: NodeRouter.apply_edge(graph_id, {source_id, "EVENT", target_id})
 end

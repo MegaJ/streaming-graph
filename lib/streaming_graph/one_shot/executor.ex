@@ -20,7 +20,7 @@ defmodule StreamingGraph.OneShot.Executor do
 
   Write steps leave the bindings unchanged: consecutive `set_property` and
   `set_label` steps evaluate their expressions for every binding, merge into
-  one synchronous write batch per node (`NodeRouter.apply_write_operations/2`),
+  one synchronous write batch per node (`NodeRouter.apply_write_operations/3`),
   and the execution continues only once every batch is applied. Reads within
   one query follow the Cypher visibility rule: a read observes every write the
   query issued before it, and never a write issued after it — each write batch
@@ -48,27 +48,29 @@ defmodule StreamingGraph.OneShot.Executor do
   @typedoc "Query parameter values by name (`$that` and friends)."
   @type parameters :: %{optional(String.t()) => term()}
 
-  defstruct [:plan, :context_template, :snapshot_cache]
+  defstruct [:graph_id, :plan, :context_template, :snapshot_cache]
 
-  @typedoc "Per-query execution state: the plan, the shared evaluation template, and the cache."
+  @typedoc "Per-query execution state: the graph, plan, shared evaluation template, and cache."
   @type t :: %__MODULE__{
+          graph_id: Graphs.graph_id(),
           plan: Plan.t(),
           context_template: OneShotExpression.Context.t(),
           snapshot_cache: :ets.tid()
         }
 
   @doc """
-  Runs a lowered plan against the graph, returning one row per surviving
-  binding, or a `%StreamingGraph.Cypher.Error{}`.
+  Runs a lowered plan against the addressed graph, returning one row per
+  surviving binding, or a `%StreamingGraph.Cypher.Error{}`.
   """
-  @spec run(Plan.t(), parameters()) :: {:ok, [row()]} | {:error, Error.t()}
-  def run(%Plan{} = plan, parameters) when is_map(parameters) do
+  @spec run(Graphs.graph_id(), Plan.t(), parameters()) :: {:ok, [row()]} | {:error, Error.t()}
+  def run(graph_id, %Plan{} = plan, parameters) when is_binary(graph_id) and is_map(parameters) do
     with_snapshot_cache(fn cache ->
       execution = %__MODULE__{
+        graph_id: graph_id,
         plan: plan,
         context_template: %OneShotExpression.Context{
           parameters: parameters,
-          get_node_snapshot: cached_snapshot_lookup(cache)
+          get_node_snapshot: cached_snapshot_lookup(cache, graph_id)
         },
         snapshot_cache: cache
       }
@@ -110,15 +112,16 @@ defmodule StreamingGraph.OneShot.Executor do
   # through NodeRouter and fills the cache; later reads in the same query
   # reuse the cached state until the query writes to the node, which refreshes
   # the entry through refresh_snapshot_cache/2.
-  @spec cached_snapshot_lookup(term()) :: OneShotExpression.Context.snapshot_lookup()
-  defp cached_snapshot_lookup(cache) do
+  @spec cached_snapshot_lookup(term(), Graphs.graph_id()) ::
+          OneShotExpression.Context.snapshot_lookup()
+  defp cached_snapshot_lookup(cache, graph_id) do
     fn node_id ->
       case :ets.lookup(cache, node_id) do
         [{^node_id, node_state}] ->
           node_state
 
         [] ->
-          node_state = NodeRouter.get_node_snapshot(node_id)
+          node_state = NodeRouter.get_node_snapshot(graph_id, node_id)
           true = :ets.insert(cache, {node_id, node_state})
           node_state
       end
@@ -262,13 +265,13 @@ defmodule StreamingGraph.OneShot.Executor do
   # A scan binds every live node id in turn: one output binding per live node
   # per input binding, with one warning per executed scan because scans only
   # cover reified nodes and do not scale.
-  defp execute_step({:anchor, variable, :scan}, bindings, _execution) do
+  defp execute_step({:anchor, variable, :scan}, bindings, execution) do
     Logger.warning(
       "one-shot query scan: binding every live node id to variable " <>
         inspect(variable) <> "; scans only see reified nodes and do not scale"
     )
 
-    node_table = Graphs.fetch_component(StreamingGraph.default_graph_id(), :node_table)
+    node_table = Graphs.fetch_component(execution.graph_id, :node_table)
 
     {:ok,
      for(
@@ -309,7 +312,7 @@ defmodule StreamingGraph.OneShot.Executor do
   defp create_binding_edge(binding, {source_variable, edge_type, target_variable}, execution) do
     with {:ok, source_id} <- bound_node_id(binding, source_variable),
          {:ok, target_id} <- bound_node_id(binding, target_variable) do
-      :ok = NodeRouter.apply_edge(source_id, edge_type, target_id)
+      :ok = NodeRouter.apply_edge(execution.graph_id, {source_id, edge_type, target_id})
       refresh_snapshot_cache(source_id, execution)
       refresh_snapshot_cache(target_id, execution)
       {:ok, binding}
@@ -399,7 +402,7 @@ defmodule StreamingGraph.OneShot.Executor do
   @spec apply_write_batches(%{optional(NodeId.t()) => [term()]}, t()) :: :ok
   defp apply_write_batches(batches, execution) do
     Enum.each(batches, fn {node_id, operations} ->
-      :ok = NodeRouter.apply_write_operations(node_id, operations)
+      :ok = NodeRouter.apply_write_operations(execution.graph_id, node_id, operations)
       refresh_snapshot_cache(node_id, execution)
     end)
 
@@ -410,7 +413,7 @@ defmodule StreamingGraph.OneShot.Executor do
   # later reads in the same query observe what the query wrote.
   @spec refresh_snapshot_cache(NodeId.t(), t()) :: NodeState.t()
   defp refresh_snapshot_cache(node_id, execution) do
-    node_state = NodeRouter.get_node_snapshot(node_id)
+    node_state = NodeRouter.get_node_snapshot(execution.graph_id, node_id)
     true = :ets.insert(execution.snapshot_cache, {node_id, node_state})
     node_state
   end
