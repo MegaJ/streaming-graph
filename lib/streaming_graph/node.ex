@@ -82,17 +82,16 @@ defmodule StreamingGraph.Node do
   def init({graph_id, node_id}) do
     Telemetry.node_started(graph_id, node_id)
 
-    {node_state, reversed_message_batches} =
-      Enum.reduce(
+    {seed_messages, node_state} =
+      Enum.flat_map_reduce(
         StandingQueryRegistry.all(),
-        {%NodeState{node_id: node_id}, []},
-        fn standing_query, {current_state, message_batches} ->
+        %NodeState{node_id: node_id},
+        fn standing_query, current_state ->
           {updated_state, messages} = register_and_evaluate_root(current_state, standing_query)
-          {updated_state, [messages | message_batches]}
+          {messages, updated_state}
         end
       )
 
-    seed_messages = reversed_message_batches |> Enum.reverse() |> List.flatten()
     dispatch_messages(graph_id, seed_messages)
 
     {:ok, %{graph_id: graph_id, node_state: node_state}}
