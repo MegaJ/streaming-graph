@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [
     "sg-vuu.3",
     "sg-vuu.4"
@@ -13,8 +13,8 @@
   "labels": [],
   "parent": "sg-vuu",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Migrate test suites to private per-test graph instances; flip async: true",
   "type": "task",
-  "updated_at": "2026-12-23T09:34:36Z"
+  "updated_at": "2026-12-28T23:45:49Z"
 }
