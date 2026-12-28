@@ -21,8 +21,11 @@ defmodule StreamingGraph.Graphs do
   `StreamingGraph.stop_graph/1` start and stop one
   `StreamingGraph.Graph.Supervisor` per graph id under the application
   supervisor, so a dying graph never takes the application down. The
-  application starts one default graph at boot; its id comes from
-  `StreamingGraph.default_graph_id/0`.
+  application does not start any graph at boot: a host starts graphs on demand
+  with `StreamingGraph.start_graph/1` or by placing a
+  `StreamingGraph.Graph.Supervisor` child in its own supervision tree. A
+  host-owned graph supervisor is stopped by its owning supervisor, not by
+  `stop_graph/1`.
   """
 
   alias StreamingGraph.Graph.Context
@@ -147,10 +150,24 @@ defmodule StreamingGraph.Graphs do
 
   Returns `{:ok, graph_supervisor_pid}` once every per-graph component is up,
   or `{:error, {:already_started, graph_supervisor_pid}}` when a graph with
-  the same id is already running.
+  the same id is already running, including a graph owned by a host
+  supervision tree.
   """
   @spec start_graph(graph_id()) :: {:ok, pid()} | {:error, {:already_started, pid()}}
   def start_graph(graph_id) do
+    case graph_supervisor_pid(graph_id) do
+      nil -> start_unregistered_graph(graph_id)
+      graph_supervisor_pid -> {:error, {:already_started, graph_supervisor_pid}}
+    end
+  end
+
+  @doc false
+  # Starts a graph under `StreamingGraph.Supervisor` once no graph with the id
+  # is registered. Returns `{:error, {:already_started, graph_supervisor_pid}}`
+  # when a concurrent start wins the race and registers first.
+  @spec start_unregistered_graph(graph_id()) ::
+          {:ok, pid()} | {:error, {:already_started, pid()}} | {:error, term()}
+  defp start_unregistered_graph(graph_id) do
     case Supervisor.start_child(StreamingGraph.Supervisor, GraphSupervisor.child_spec(graph_id)) do
       {:ok, graph_supervisor_pid} ->
         {:ok, graph_supervisor_pid}
@@ -185,16 +202,18 @@ defmodule StreamingGraph.Graphs do
   end
 
   @doc """
-  Stops the addressed graph instance.
+  Stops the addressed graph instance started under the application supervisor.
 
   Terminates the graph supervisor, which kills every per-graph component with
   it: the node registry and node processes, the standing-query ETS table, and
   the in-flight counter. Returns once the graph is fully unregistered: its
   components are gone from `StreamingGraph.Graphs` and no node processes of
   the graph remain, so callers can immediately rely on `fetch_context/1`
-  raising. Returns `{:error, :not_running}` for an unknown graph id.
+  raising. Returns `{:error, :not_running}` for an unknown graph id, and
+  `{:error, :not_managed}` for a graph owned by a host supervision tree, which
+  the owning supervisor must stop; such a graph is left running.
   """
-  @spec stop_graph(graph_id()) :: :ok | {:error, :not_running}
+  @spec stop_graph(graph_id()) :: :ok | {:error, :not_running | :not_managed}
   def stop_graph(graph_id) do
     case graph_supervisor_pid(graph_id) do
       nil ->
@@ -202,14 +221,20 @@ defmodule StreamingGraph.Graphs do
 
       _graph_supervisor_pid ->
         child_id = GraphSupervisor.child_id(graph_id)
-        :ok = Supervisor.terminate_child(StreamingGraph.Supervisor, child_id)
-        :ok = Supervisor.delete_child(StreamingGraph.Supervisor, child_id)
 
-        # Registry cleans up a dead component's registrations asynchronously;
-        # wait until the graph is fully unregistered so `fetch_context/1` fails
-        # as soon as this returns.
-        :ok = await_graph_stopped(graph_id, stop_deadline())
-        :ok
+        case Supervisor.terminate_child(StreamingGraph.Supervisor, child_id) do
+          :ok ->
+            :ok = Supervisor.delete_child(StreamingGraph.Supervisor, child_id)
+
+            # Registry cleans up a dead component's registrations asynchronously;
+            # wait until the graph is fully unregistered so `fetch_context/1`
+            # fails as soon as this returns.
+            :ok = await_graph_stopped(graph_id, stop_deadline())
+            :ok
+
+          {:error, :not_found} ->
+            {:error, :not_managed}
+        end
     end
   end
 

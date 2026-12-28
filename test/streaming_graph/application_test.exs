@@ -9,14 +9,19 @@ defmodule StreamingGraph.ApplicationTest do
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
 
-  test "the graphs registry and one default graph start at boot" do
+  test "the graphs registry and parser start at boot without a default graph" do
+    # test_helper.exs starts the default graph for the pre-sg-vuu.5 suites;
+    # stop it so only the application's boot children remain.
+    default_graph_id = StreamingGraph.default_graph_id()
+    on_exit(fn -> {:ok, _pid} = StreamingGraph.start_graph(default_graph_id) end)
+    :ok = StreamingGraph.stop_graph(default_graph_id)
+
     children = Supervisor.which_children(StreamingGraph.Supervisor)
     child_names = Enum.map(children, &elem(&1, 0))
 
     # Supervisor.which_children/1 reports children in reverse start order.
     assert child_names == [
              DecypherPort,
-             {StreamingGraph.Graph.Supervisor, StreamingGraph.default_graph_id()},
              StreamingGraph.Graphs
            ]
 

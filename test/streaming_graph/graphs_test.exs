@@ -169,6 +169,14 @@ defmodule StreamingGraph.GraphsTest do
       :ok = Graphs.stop_graph(graph_id)
     end
 
+    test "starting a graph reports a failure from the graph supervisor" do
+      graph_id = "graphs-test-start-failure-#{unique_integer()}"
+      :ok = Graphs.register_component(graph_id, :node_table, self())
+
+      assert {:error, _reason} = Graphs.start_graph(graph_id)
+      refute Graphs.running?(graph_id)
+    end
+
     test "starting a graph clears a stale child specification left by a partial stop" do
       graph_id = "graphs-test-stale-spec-#{unique_integer()}"
 
@@ -194,11 +202,25 @@ defmodule StreamingGraph.GraphsTest do
     test "starting a graph whose id is already registered by another supervisor returns an error" do
       graph_id = "graphs-test-external-#{unique_integer()}"
 
-      start_supervised!({StreamingGraph.Graph.Supervisor, graph_id})
+      host_graph_supervisor_pid = start_supervised!({StreamingGraph.Graph.Supervisor, graph_id})
 
       assert Graphs.running?(graph_id)
-      assert {:error, _reason} = Graphs.start_graph(graph_id)
+
+      assert {:error, {:already_started, ^host_graph_supervisor_pid}} =
+               Graphs.start_graph(graph_id)
+
       assert Graphs.running?(graph_id)
+    end
+
+    test "stopping a host-owned graph reports it as not managed and leaves it running" do
+      graph_id = "graphs-test-host-owned-#{unique_integer()}"
+
+      host_graph_supervisor_pid = start_supervised!({StreamingGraph.Graph.Supervisor, graph_id})
+
+      assert {:error, :not_managed} = Graphs.stop_graph(graph_id)
+      assert Graphs.running?(graph_id)
+      assert Process.alive?(host_graph_supervisor_pid)
+      assert Graphs.graph_supervisor_pid(graph_id) == host_graph_supervisor_pid
     end
 
     test "stopping an unknown graph reports it as not running" do
