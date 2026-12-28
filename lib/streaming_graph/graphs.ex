@@ -4,10 +4,10 @@ defmodule StreamingGraph.Graphs do
 
   This atom-named `Registry` maps `{graph_id, component}` to that component's
   live resource: a pid for process components, an ETS table ref for the
-  standing-query and node registries, and a `:counters` ref for the in-flight
-  counter. Each component registers itself from its own `init/1`, so a
-  restarted component re-registers with a fresh resource and every later
-  lookup sees it.
+  standing-query registry and the per-graph node table, and a `:counters` ref
+  for the in-flight counter. Each component registers itself from its own
+  `init/1`, so a restarted component re-registers with a fresh resource and
+  every later lookup sees it.
 
   Per-graph processes are named with `:via` tuples referencing this registry
   (`via_tuple/2`), so no dynamic atoms are needed and a caller-supplied string
@@ -19,7 +19,6 @@ defmodule StreamingGraph.Graphs do
   """
 
   alias StreamingGraph.Graph.Context
-  alias StreamingGraph.NodeRegistry
 
   @typedoc "The caller-chosen id of one graph instance."
   @type graph_id :: String.t()
@@ -65,13 +64,15 @@ defmodule StreamingGraph.Graphs do
 
   @doc """
   Returns the live resource registered for `{graph_id, component}`, raising
-  when the component is not running. One local ETS read in the caller.
+  when the component is not running. For `:via`-registered processes, which
+  store no resource value, this returns the owning pid. One local ETS read in
+  the caller.
   """
   @spec fetch_component(graph_id(), component()) :: resource()
   def fetch_component(graph_id, component) do
     case Registry.lookup(__MODULE__, {graph_id, component}) do
-      [{_owner_pid, resource}] ->
-        resource
+      [{owner_pid, resource}] ->
+        resource || owner_pid
 
       [] ->
         raise ArgumentError,
@@ -91,7 +92,8 @@ defmodule StreamingGraph.Graphs do
   def fetch_context(graph_id) do
     %Context{
       graph_id: graph_id,
-      node_registry: NodeRegistry.registry_name(),
+      node_registry: fetch_component(graph_id, :node_registry),
+      node_table: fetch_component(graph_id, :node_table),
       node_supervisor: fetch_component(graph_id, :node_supervisor),
       standing_query_table: fetch_component(graph_id, :standing_query_registry),
       in_flight_counter: fetch_component(graph_id, :in_flight_counter),

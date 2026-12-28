@@ -30,6 +30,7 @@ defmodule StreamingGraph.OneShot.Executor do
 
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Cypher.Expression
+  alias StreamingGraph.Graphs
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeRouter
@@ -267,10 +268,12 @@ defmodule StreamingGraph.OneShot.Executor do
         inspect(variable) <> "; scans only see reified nodes and do not scale"
     )
 
+    node_table = Graphs.fetch_component(StreamingGraph.default_graph_id(), :node_table)
+
     {:ok,
      for(
        binding <- bindings,
-       node_id <- NodeRegistry.list_node_ids(),
+       node_id <- NodeRegistry.list_node_ids(node_table),
        do: Map.put(binding, variable, node_id)
      )}
   end

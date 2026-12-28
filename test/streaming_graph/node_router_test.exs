@@ -1,18 +1,18 @@
 defmodule StreamingGraph.NodeRouterTest do
   use ExUnit.Case, async: false
 
+  alias StreamingGraph.Graphs
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
-  alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.Testing
 
   test "sending to a node starts it lazily and applies the write" do
     node_id = unique_node_id("lazy-start")
 
-    assert [] == Registry.lookup(NodeRegistry, node_id)
+    assert [] == :ets.lookup(node_table(), node_id)
     assert :ok = NodeRouter.send_to_node(node_id, {:add_label, "Process"})
-    assert [{_node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{^node_id, _node_pid}] = :ets.lookup(node_table(), node_id)
 
     node_snapshot = NodeRouter.get_node_snapshot(node_id)
 
@@ -25,13 +25,13 @@ defmodule StreamingGraph.NodeRouterTest do
   test "get_node_snapshot starts an otherwise unaddressed node" do
     node_id = unique_node_id("snapshot-start")
 
-    assert [] == Registry.lookup(NodeRegistry, node_id)
+    assert [] == :ets.lookup(node_table(), node_id)
     node_snapshot = NodeRouter.get_node_snapshot(node_id)
 
     assert node_snapshot.node_id == node_id
     assert node_snapshot.properties == %{}
     assert MapSet.to_list(node_snapshot.labels) == []
-    assert [{_node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{^node_id, _node_pid}] = :ets.lookup(node_table(), node_id)
   end
 
   test "replaying writes leaves the same snapshot" do
@@ -47,12 +47,12 @@ defmodule StreamingGraph.NodeRouterTest do
     Enum.each(operations, &NodeRouter.send_to_node(node_id, &1))
     assert :ok = Testing.wait_for_quiescence(1_000)
     first_snapshot = NodeRouter.get_node_snapshot(node_id)
-    assert [{node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{^node_id, node_pid}] = :ets.lookup(node_table(), node_id)
 
     Enum.each(operations, &NodeRouter.send_to_node(node_id, &1))
     assert :ok = Testing.wait_for_quiescence(1_000)
     second_snapshot = NodeRouter.get_node_snapshot(node_id)
-    assert [{^node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{^node_id, ^node_pid}] = :ets.lookup(node_table(), node_id)
 
     assert second_snapshot == first_snapshot
     assert second_snapshot.properties == %{"pid" => 42}
@@ -74,7 +74,7 @@ defmodule StreamingGraph.NodeRouterTest do
 
     assert Enum.all?(results, &match?({:ok, :ok}, &1))
     assert :ok = Testing.wait_for_quiescence(1_000)
-    assert [{_node_pid, nil}] = Registry.lookup(NodeRegistry, node_id)
+    assert [{^node_id, _node_pid}] = :ets.lookup(node_table(), node_id)
 
     node_snapshot = NodeRouter.get_node_snapshot(node_id)
 
@@ -83,6 +83,41 @@ defmodule StreamingGraph.NodeRouterTest do
     assert Enum.all?(1..key_count, fn index ->
              Map.get(node_snapshot.properties, "key-#{index}") == index
            end)
+  end
+
+  test "two graphs hold the same node id with independent state" do
+    graph_id = "node-router-test-#{System.unique_integer([:positive])}"
+    {:ok, registry_pid} = StreamingGraph.NodeRegistry.start_link(graph_id)
+    Process.unlink(registry_pid)
+
+    {:ok, supervisor_pid} = StreamingGraph.NodeSupervisor.start_link(graph_id)
+    Process.unlink(supervisor_pid)
+
+    on_exit(fn ->
+      for pid <- [supervisor_pid, registry_pid], Process.alive?(pid) do
+        try do
+          GenServer.stop(pid)
+        catch
+          :exit, _ -> :ok
+        end
+      end
+    end)
+
+    node_id = unique_node_id("two-graphs")
+    :ok = NodeRouter.apply_write_operations(node_id, [{:set_property, "graph", "default"}])
+
+    :ok =
+      NodeRouter.apply_write_operations(graph_id, node_id, [
+        {:set_property, "graph", "private"}
+      ])
+
+    assert %{properties: %{"graph" => "default"}} = NodeRouter.get_node_snapshot(node_id)
+
+    assert %{properties: %{"graph" => "private"}} =
+             NodeRouter.get_node_snapshot(graph_id, node_id)
+
+    assert [{^node_id, _}] = :ets.lookup(node_table(), node_id)
+    assert [{^node_id, _}] = :ets.lookup(Graphs.fetch_component(graph_id, :node_table), node_id)
   end
 
   describe "apply_edge" do
@@ -124,6 +159,10 @@ defmodule StreamingGraph.NodeRouterTest do
       assert :ok = Testing.wait_for_quiescence(1_000)
       assert 0 == InFlightCounter.read()
     end
+  end
+
+  defp node_table do
+    Graphs.fetch_component(StreamingGraph.default_graph_id(), :node_table)
   end
 
   defp unique_node_id(prefix),

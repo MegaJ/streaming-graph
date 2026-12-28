@@ -55,11 +55,14 @@ defmodule StreamingGraph.TestingTest do
         :ok = NodeRouter.apply_write_operations(node_id, [{:add_label, "Marker"}])
       end)
 
-      refute [] == NodeRegistry.list_node_ids()
+      table =
+        StreamingGraph.Graphs.fetch_component(StreamingGraph.default_graph_id(), :node_table)
+
+      refute [] == NodeRegistry.list_node_ids(table)
 
       assert :ok = Testing.clear_live_nodes()
 
-      assert [] == NodeRegistry.list_node_ids()
+      assert [] == NodeRegistry.list_node_ids(table)
     end
 
     test "a node restarted after the clear starts with pristine state" do
@@ -95,6 +98,27 @@ defmodule StreamingGraph.TestingTest do
 
       assert 0 == InFlightCounter.read()
       assert :ok = Testing.wait_for_quiescence(1_000)
+    end
+
+    test "clears a graph addressed by id and accepts an explicit timeout" do
+      node_id =
+        NodeId.from_values(["clear-live-nodes", System.unique_integer([:positive]), "by-id"])
+
+      :ok = NodeRouter.apply_write_operations(node_id, [{:add_label, "Marker"}])
+
+      table =
+        StreamingGraph.Graphs.fetch_component(StreamingGraph.default_graph_id(), :node_table)
+
+      assert :ok = Testing.clear_live_nodes(StreamingGraph.default_graph_id(), 1_000)
+      assert [] == NodeRegistry.list_node_ids(table)
+
+      :ok = NodeRouter.apply_write_operations(node_id, [{:add_label, "Marker"}])
+      assert :ok = Testing.clear_live_nodes(StreamingGraph.default_graph_id())
+      assert [] == NodeRegistry.list_node_ids(table)
+
+      :ok = NodeRouter.apply_write_operations(node_id, [{:add_label, "Marker"}])
+      assert :ok = Testing.clear_live_nodes(1_000)
+      assert [] == NodeRegistry.list_node_ids(table)
     end
   end
 end

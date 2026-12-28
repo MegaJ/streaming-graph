@@ -43,7 +43,8 @@ defmodule StreamingGraph.GraphsTest do
       assert %Context{} = context = Graphs.fetch_context(@default_graph_id)
 
       assert context.graph_id == @default_graph_id
-      assert context.node_registry == NodeRegistry.registry_name()
+      assert context.node_registry == Graphs.fetch_component(@default_graph_id, :node_registry)
+      assert context.node_table == Graphs.fetch_component(@default_graph_id, :node_table)
 
       assert context.node_supervisor ==
                Graphs.fetch_component(@default_graph_id, :node_supervisor)
@@ -60,10 +61,30 @@ defmodule StreamingGraph.GraphsTest do
 
     test "raises when the addressed graph is not running" do
       assert_raise ArgumentError,
-                   ~r/component :node_supervisor of graph "graphs-test-missing-.*" is not running/,
+                   ~r/component :node_registry of graph "graphs-test-missing-.*" is not running/,
                    fn ->
                      Graphs.fetch_context("graphs-test-missing-#{unique_integer()}")
                    end
+    end
+
+    test "builds independent contexts for two running node registries" do
+      graph_id = "graphs-test-context-#{unique_integer()}"
+      {:ok, registry_pid} = NodeRegistry.start_link(graph_id)
+      on_exit(fn -> if Process.alive?(registry_pid), do: GenServer.stop(registry_pid) end)
+
+      # 2b only makes node components per-graph; register the still-singleton
+      # components as stand-ins so fetch_context can resolve the full struct.
+      :ok = Graphs.register_component(graph_id, :node_supervisor, self())
+      :ok = Graphs.register_component(graph_id, :standing_query_registry, :fake_table)
+      :ok = Graphs.register_component(graph_id, :in_flight_counter, :counters.new(1, []))
+      :ok = Graphs.register_component(graph_id, :standing_query_manager, self())
+
+      assert %Context{} = context = Graphs.fetch_context(graph_id)
+      assert context.graph_id == graph_id
+      assert context.node_registry == registry_pid
+      assert context.node_table == Graphs.fetch_component(graph_id, :node_table)
+      refute context.node_table == Graphs.fetch_component(@default_graph_id, :node_table)
+      assert context.node_supervisor == self()
     end
   end
 
