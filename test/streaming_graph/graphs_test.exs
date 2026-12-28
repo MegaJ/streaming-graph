@@ -3,9 +3,26 @@ defmodule StreamingGraph.GraphsTest do
 
   alias StreamingGraph.Graph.Context
   alias StreamingGraph.Graphs
+  alias StreamingGraph.InFlightCounter
+  alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
+  alias StreamingGraph.NodeRouter
+  alias StreamingGraph.StandingQuery.Manager
+  alias StreamingGraph.StandingQuery.Patterns
+  alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
+  alias StreamingGraph.Testing
 
   @default_graph_id StreamingGraph.default_graph_id()
+
+  describe "component/2" do
+    test "resolves a live component or returns :error" do
+      assert {:ok, supervisor_pid} = Graphs.component(@default_graph_id, :node_supervisor)
+      assert is_pid(supervisor_pid)
+
+      assert :error ==
+               Graphs.component("graphs-test-missing-#{unique_integer()}", :node_supervisor)
+    end
+  end
 
   describe "fetch_component/2" do
     test "resolves each live component of the default graph" do
@@ -29,11 +46,14 @@ defmodule StreamingGraph.GraphsTest do
                    end
     end
 
-    test "raises for a component that is not registered for a running graph" do
+    test "raises for a component that is not registered for a partially registered graph" do
+      graph_id = "graphs-test-partial-#{unique_integer()}"
+      :ok = Graphs.register_component(graph_id, :node_supervisor, self())
+
       assert_raise ArgumentError,
-                   ~r/component :graph_supervisor of graph "#{@default_graph_id}" is not running/,
+                   ~r/component :graph_supervisor of graph "#{graph_id}" is not running/,
                    fn ->
-                     Graphs.fetch_component(@default_graph_id, :graph_supervisor)
+                     Graphs.fetch_component(graph_id, :graph_supervisor)
                    end
     end
   end
@@ -72,8 +92,8 @@ defmodule StreamingGraph.GraphsTest do
       {:ok, registry_pid} = NodeRegistry.start_link(graph_id)
       on_exit(fn -> if Process.alive?(registry_pid), do: GenServer.stop(registry_pid) end)
 
-      # 2b only makes node components per-graph; register the still-singleton
-      # components as stand-ins so fetch_context can resolve the full struct.
+      # Register stand-ins for the remaining components so fetch_context can
+      # resolve the full struct for this node registry alone.
       :ok = Graphs.register_component(graph_id, :node_supervisor, self())
       :ok = Graphs.register_component(graph_id, :standing_query_registry, :fake_table)
       :ok = Graphs.register_component(graph_id, :in_flight_counter, :atomics.new(1, []))
@@ -113,6 +133,248 @@ defmodule StreamingGraph.GraphsTest do
       assert graph_id in Graphs.list_graph_ids()
 
       GenServer.stop(pid)
+    end
+  end
+
+  describe "start_graph/1 and stop_graph/1" do
+    test "starts a graph whose components are separate from the default graph's" do
+      graph_id = "graphs-test-private-#{unique_integer()}"
+
+      assert {:ok, graph_supervisor_pid} = Graphs.start_graph(graph_id)
+      assert Process.alive?(graph_supervisor_pid)
+      assert graph_supervisor_pid == Graphs.graph_supervisor_pid(graph_id)
+
+      assert %Context{} = context = Graphs.fetch_context(graph_id)
+      assert %Context{} = default_context = Graphs.fetch_context(@default_graph_id)
+
+      assert context.node_registry != default_context.node_registry
+      assert context.node_table != default_context.node_table
+      assert context.node_supervisor != default_context.node_supervisor
+      assert context.standing_query_table != default_context.standing_query_table
+      assert context.in_flight_counter != default_context.in_flight_counter
+      assert context.standing_query_manager != default_context.standing_query_manager
+
+      assert :ok = Graphs.stop_graph(graph_id)
+      refute Graphs.running?(graph_id)
+      assert {:error, :not_running} == Graphs.stop_graph(graph_id)
+      assert :error == Graphs.component(graph_id, :node_registry)
+    end
+
+    test "starting an already running graph reports the running supervisor" do
+      graph_id = "graphs-test-double-start-#{unique_integer()}"
+
+      assert {:ok, graph_supervisor_pid} = Graphs.start_graph(graph_id)
+      assert {:error, {:already_started, ^graph_supervisor_pid}} = Graphs.start_graph(graph_id)
+
+      :ok = Graphs.stop_graph(graph_id)
+    end
+
+    test "starting a graph clears a stale child specification left by a partial stop" do
+      graph_id = "graphs-test-stale-spec-#{unique_integer()}"
+
+      assert {:ok, first_graph_supervisor_pid} = Graphs.start_graph(graph_id)
+
+      assert :ok =
+               Supervisor.terminate_child(
+                 StreamingGraph.Supervisor,
+                 StreamingGraph.Graph.Supervisor.child_id(graph_id)
+               )
+
+      await_components_unregistered(graph_id)
+      refute Graphs.running?(graph_id)
+
+      assert {:ok, second_graph_supervisor_pid} = Graphs.start_graph(graph_id)
+      assert Process.alive?(second_graph_supervisor_pid)
+      assert second_graph_supervisor_pid != first_graph_supervisor_pid
+      assert Graphs.running?(graph_id)
+
+      assert :ok = Graphs.stop_graph(graph_id)
+    end
+
+    test "starting a graph whose id is already registered by another supervisor returns an error" do
+      graph_id = "graphs-test-external-#{unique_integer()}"
+
+      start_supervised!({StreamingGraph.Graph.Supervisor, graph_id})
+
+      assert Graphs.running?(graph_id)
+      assert {:error, _reason} = Graphs.start_graph(graph_id)
+      assert Graphs.running?(graph_id)
+    end
+
+    test "stopping an unknown graph reports it as not running" do
+      assert {:error, :not_running} ==
+               Graphs.stop_graph("graphs-test-unknown-#{unique_integer()}")
+    end
+  end
+
+  describe "running?/1 and list_graph_ids/0" do
+    test "track which graphs are running" do
+      graph_id = "graphs-test-running-#{unique_integer()}"
+
+      refute Graphs.running?(graph_id)
+      refute graph_id in Graphs.list_graph_ids()
+
+      assert {:ok, _graph_supervisor_pid} = Graphs.start_graph(graph_id)
+      assert Graphs.running?(graph_id)
+      assert graph_id in Graphs.list_graph_ids()
+
+      :ok = Graphs.stop_graph(graph_id)
+      refute Graphs.running?(graph_id)
+      refute graph_id in Graphs.list_graph_ids()
+    end
+  end
+
+  describe "StreamingGraph.start_graph/1 and StreamingGraph.stop_graph/1" do
+    test "manage a graph instance through the top-level module" do
+      graph_id = "graphs-test-top-level-#{unique_integer()}"
+
+      assert {:ok, graph_supervisor_pid} = StreamingGraph.start_graph(graph_id)
+      assert Process.alive?(graph_supervisor_pid)
+
+      assert :ok = StreamingGraph.stop_graph(graph_id)
+      assert {:error, :not_running} == StreamingGraph.stop_graph(graph_id)
+    end
+  end
+
+  describe "per-graph standing queries" do
+    test "registration, matches, and counters stay inside the addressed graph" do
+      graph_id = "graphs-test-standing-query-#{unique_integer()}"
+      root_id = NodeId.from_values(["graphs-test-standing-query-root", unique_integer()])
+      standing_query = Patterns.exfiltration()
+
+      assert {:ok, _graph_supervisor_pid} = Graphs.start_graph(graph_id)
+      assert :ok = NodeRouter.send_to_node(graph_id, root_id, {:set_property, "path", "/etc"})
+
+      assert {:ok, "exfiltration"} = Manager.register(graph_id, standing_query)
+      assert {:ok, ^standing_query} = StandingQueryRegistry.get(graph_id, "exfiltration")
+      assert [standing_query] == StandingQueryRegistry.all(graph_id)
+
+      assert :ok = Manager.notify_match(graph_id, "exfiltration", root_id)
+      assert :ok = Testing.wait_for_quiescence(graph_id, 1_000)
+
+      assert [%{"fileId" => ^root_id}] = Manager.matches(graph_id, "exfiltration")
+      assert MapSet.new([root_id]) == Manager.matched_node_ids(graph_id, "exfiltration")
+
+      assert :error == StandingQueryRegistry.get(@default_graph_id, "exfiltration")
+
+      assert :ok = Graphs.stop_graph(graph_id)
+    end
+  end
+
+  describe "stopping a graph" do
+    test "kills its node processes, standing-query table, and in-flight counter" do
+      graph_id = "graphs-test-stop-#{unique_integer()}"
+      node_id = NodeId.from_values(["graphs-test-stop-node", unique_integer()])
+
+      assert {:ok, _graph_supervisor_pid} = Graphs.start_graph(graph_id)
+      assert :ok = NodeRouter.send_to_node(graph_id, node_id, {:add_label, "Doomed"})
+      assert :ok = Testing.wait_for_quiescence(graph_id, 1_000)
+
+      assert [^node_id] =
+               NodeRegistry.list_node_ids(Graphs.fetch_component(graph_id, :node_table))
+
+      assert %Context{} = context = Graphs.fetch_context(graph_id)
+      standing_query_table = context.standing_query_table
+      node_table = context.node_table
+      assert [{^node_id, node_pid}] = :ets.lookup(node_table, node_id)
+      assert is_pid(node_pid)
+
+      assert :ok = Graphs.stop_graph(graph_id)
+
+      refute Graphs.running?(graph_id)
+      assert :error == Graphs.component(graph_id, :in_flight_counter)
+      assert :ets.info(standing_query_table) == :undefined
+      assert :ets.info(node_table) == :undefined
+      refute Process.alive?(node_pid)
+    end
+  end
+
+  describe "two graphs with the same node id" do
+    test "hold independent state and independent registries" do
+      graph_id = "graphs-test-same-node-#{unique_integer()}"
+      node_id = NodeId.from_values(["graphs-test-shared-node", unique_integer()])
+
+      assert {:ok, _graph_supervisor_pid} = Graphs.start_graph(graph_id)
+
+      assert :ok =
+               NodeRouter.send_to_node(
+                 @default_graph_id,
+                 node_id,
+                 {:set_property, "owner", "default"}
+               )
+
+      assert :ok =
+               NodeRouter.send_to_node(graph_id, node_id, {:set_property, "owner", graph_id})
+
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
+      assert :ok = Testing.wait_for_quiescence(graph_id, 1_000)
+
+      default_snapshot = NodeRouter.get_node_snapshot(@default_graph_id, node_id)
+      private_snapshot = NodeRouter.get_node_snapshot(graph_id, node_id)
+
+      assert default_snapshot.properties == %{"owner" => "default"}
+      assert private_snapshot.properties == %{"owner" => graph_id}
+      assert default_snapshot != private_snapshot
+
+      private_table = Graphs.fetch_component(graph_id, :node_table)
+      default_table = Graphs.fetch_component(@default_graph_id, :node_table)
+
+      assert [node_id] == NodeRegistry.list_node_ids(private_table)
+
+      assert :ok = Graphs.stop_graph(graph_id)
+
+      assert :ets.info(private_table) == :undefined
+      assert node_id in NodeRegistry.list_node_ids(default_table)
+    end
+  end
+
+  describe "NodeRouter graph-id entry points" do
+    test "apply writes, snapshots, and edge creation inside the addressed graph only" do
+      graph_id = "graphs-test-router-#{unique_integer()}"
+      source_id = NodeId.from_values(["graphs-test-router-source", unique_integer()])
+      target_id = NodeId.from_values(["graphs-test-router-target", unique_integer()])
+
+      assert {:ok, _graph_supervisor_pid} = Graphs.start_graph(graph_id)
+
+      assert :ok =
+               NodeRouter.apply_write_operations(graph_id, source_id, [
+                 {:add_label, "Source"},
+                 {:set_property, "side", "source"}
+               ])
+
+      assert :ok =
+               NodeRouter.apply_edge(graph_id, {source_id, "EVENT", target_id})
+
+      assert :ok = Testing.wait_for_quiescence(graph_id, 1_000)
+
+      source_snapshot = NodeRouter.get_node_snapshot(graph_id, source_id)
+      target_snapshot = NodeRouter.get_node_snapshot(graph_id, target_id)
+
+      assert MapSet.to_list(source_snapshot.labels) == ["Source"]
+      assert source_snapshot.properties == %{"side" => "source"}
+
+      assert MapSet.to_list(source_snapshot.half_edges) == [
+               {:outgoing, "EVENT", target_id}
+             ]
+
+      assert MapSet.to_list(target_snapshot.half_edges) == [
+               {:incoming, "EVENT", source_id}
+             ]
+
+      assert :ok = InFlightCounter.increment(graph_id)
+      assert 1 == InFlightCounter.read(graph_id)
+      assert :ok = InFlightCounter.decrement(graph_id)
+
+      assert :ok = Graphs.stop_graph(graph_id)
+    end
+  end
+
+  defp await_components_unregistered(graph_id) do
+    if graph_id in Graphs.list_graph_ids() do
+      Process.sleep(5)
+      await_components_unregistered(graph_id)
+    else
+      :ok
     end
   end
 
