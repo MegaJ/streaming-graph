@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T12:40:09Z",
+  "description": "Follow-up from PR #111 review (comment 5073714992, reply 5073868515 'move these to a follow up PR').\n\nDuring sg-vuu.2g review these unrelated tests were added to test/streaming_graph/node_test.exs and the reviewer asked to move them out of 2g:\n- an unrecognized write operation logs a warning and releases its in-flight count (covers Node.apply_write_batch -\u003e log_unsupported_message)\n- a neighbor answer for an unregistered standing query is ignored (covers :subpattern_answer_changed for a missing standing query)\n\nAdd them back in a separate PR on top of main / 2g. Do not make other changes; keep test suite green with mix ci.",
+  "id": "sg-vuu.8",
+  "labels": [],
+  "parent": "sg-vuu",
+  "priority": 2,
+  "status": "open",
+  "title": "Move node unsupported-write and unknown-query-answer tests into a follow-up PR",
+  "type": "task",
+  "updated_at": "2026-12-28T12:40:09Z"
+}
