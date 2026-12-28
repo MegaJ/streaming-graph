@@ -723,19 +723,19 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   defp id_argument_variable(_expression), do: :error
 
   # Flushes the pending MATCH material into the steps (rules 5 and 6 of
-  # section 10.5): the BFS in `OneShot.BFS` lowers each pending edge exactly
-  # once and attaches the filters as their variables become bound. Write and
-  # projection clauses flush first so their bound-variable checks see every
-  # binding the MATCH contributes.
+  # section 10.5): the BFS in `OneShot.BFS` emits the completed edges as
+  # existence checks, expands each pending edge exactly once, and places the
+  # filters as their variables become bound. Write and projection clauses
+  # flush first so their bound-variable checks see every binding the MATCH
+  # contributes.
   @spec flush_pending(state()) :: {:ok, state()} | {:error, Error.t()}
   defp flush_pending(state) do
     filters = Enum.map(state.label_items, &has_label_filter/1) ++ state.pending_filters
-    {placements, unplaced} = split_placeable_filters(filters, state.steps, state.bindings)
 
     case BFS.drain(state.pending_edges, state.pattern_variable_order, %{
            bindings: state.bindings,
-           steps: insert_filters(state.steps, placements),
-           unplaced: unplaced
+           steps: state.steps,
+           filters: filters
          }) do
       {:ok, %{steps: steps, bindings: bindings}} ->
         {:ok,
@@ -753,36 +753,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
     end
   end
 
-  # Splits one flush's filters (rule 6): a filter whose variables are all
-  # bound already goes in at its insertion index over the existing steps, and
-  # the rest stay unplaced for the BFS to attach as their variables become
-  # bound. The MATCH labels come first (has_label filters), then the WHERE
-  # conjuncts, both in query order.
-  @spec split_placeable_filters([Expression.t()], [Plan.step()], MapSet.t(String.t())) ::
-          {[{integer(), Expression.t()}], [Expression.t()]}
-  defp split_placeable_filters(filters, steps, bindings) do
-    binding_map = binding_indices(steps)
-
-    {placeable, unplaced} =
-      Enum.split_with(filters, fn filter ->
-        MapSet.size(Expression.compute_unbound_variables(filter, bindings)) == 0
-      end)
-
-    {Enum.map(placeable, &{compute_insertion_index(&1, binding_map), &1}), unplaced}
-  end
-
-  # The insertion index of one already-placeable filter (rule 6): immediately
-  # after the step that binds the last of the variables it references; a
-  # filter that references no variable goes before the first step.
-  @spec compute_insertion_index(Expression.t(), %{optional(String.t()) => non_neg_integer()}) ::
-          integer()
-  defp compute_insertion_index(filter, binding_map) do
-    filter
-    |> Expression.collect_variables_in_text_order()
-    |> Enum.map(&Map.fetch!(binding_map, &1))
-    |> Enum.max(fn -> -1 end)
-  end
-
   @spec anchored_variables([Plan.step()]) :: MapSet.t(String.t())
   defp anchored_variables(anchors) do
     MapSet.new(anchors, fn {:anchor, variable, _anchor} -> variable end)
@@ -793,47 +763,6 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   @spec has_label_filter({String.t(), String.t()}) :: Expression.t()
   defp has_label_filter({variable, label}) do
     %Expression.HasLabel{variable: variable, label: label}
-  end
-
-  # Maps each variable to the index of the step that binds it: its anchor, or
-  # the expand step that first binds it.
-  @spec binding_indices([Plan.step()]) :: %{optional(String.t()) => non_neg_integer()}
-  defp binding_indices(base_steps) do
-    base_steps
-    |> Enum.with_index()
-    |> Enum.reduce(%{}, fn
-      {{:anchor, variable, _anchor}, index}, bindings ->
-        Map.put(bindings, variable, index)
-
-      {{:expand, _from, _direction, _edge_type, to_variable}, index}, bindings ->
-        if Map.has_key?(bindings, to_variable) do
-          bindings
-        else
-          Map.put(bindings, to_variable, index)
-        end
-
-      {_other, _index}, bindings ->
-        bindings
-    end)
-  end
-
-  # Inserts the filters into the steps: each at its computed index (immediately
-  # after the binding step), a no-variable filter before the first step.
-  @spec insert_filters([Plan.step()], [{integer(), Expression.t()}]) :: [Plan.step()]
-  defp insert_filters(base_steps, placements) do
-    by_index =
-      Enum.group_by(placements, fn {index, _expression} -> index end, fn {_index, expression} ->
-        {:filter, expression}
-      end)
-
-    before_first = Map.get(by_index, -1, [])
-
-    middle =
-      base_steps
-      |> Enum.with_index()
-      |> Enum.flat_map(fn {step, index} -> [step | Map.get(by_index, index, [])] end)
-
-    before_first ++ middle
   end
 
   # Lowers one MATCH clause's pattern parts (rule 3 of section 10.5): the

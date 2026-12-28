@@ -470,8 +470,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
         {:ok, %{steps: bfs_steps, bindings: bfs_bindings}} =
           BFS.drain(edges, pattern_variable_order, %{
             bindings: bindings,
-            steps: [],
-            unplaced: []
+            steps: Enum.map(anchors, &{:anchor, &1, {:node_id, nil}}),
+            filters: []
           })
 
         {sweep_steps, sweep_bindings} =
@@ -483,6 +483,98 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShotTest do
 
         assert lowered_edge_frequencies(bfs_steps) == lowered_edge_frequencies(sweep_steps)
       end
+    end
+  end
+
+  # The eager rule (sg-jmo): a binding event that completes an edge — both
+  # endpoints now bound — emits that edge as an existence check immediately,
+  # before the filters the same event made placeable attach and before the
+  # next expand pops from the queue.
+  describe "eager existence checks (rule 5)" do
+    test "emits the check a binding event completed before the filter it made placeable" do
+      assert {:ok, %Plan{steps: steps}} =
+               Cypher.parse_and_lower_one_shot_query("""
+               MATCH (b1)-[:EVENT]->(b2)
+               WHERE id(b1) = $x AND id(b2) = $y
+                 AND b2.first_name = b1.last_name
+               RETURN b2
+               """)
+
+      assert [
+               {:anchor, "b1", {:node_id, %Expression.Parameter{name: "x"}}},
+               {:anchor, "b2", {:node_id, %Expression.Parameter{name: "y"}}},
+               {:expand, "b1", :outgoing, "EVENT", "b2"},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{
+                    base: %Expression.Variable{name: "b2"},
+                    key: "first_name"
+                  },
+                  right: %Expression.Property{
+                    base: %Expression.Variable{name: "b1"},
+                    key: "last_name"
+                  }
+                }},
+               {:project, [{nil, %Expression.Variable{name: "b2"}}], false}
+             ] = steps
+    end
+
+    test "emits the checks one binding event completes in pattern-text order before the next expand" do
+      # Level 2 dequeues (m)-[:V]->(x), whose expand binds x and completes
+      # both (n)-[:X]->(x) and (o)-[:Y]->(x); those two check in text order
+      # while (p)-[:W]->(w) — still waiting for its own expand — stays
+      # behind them in the queue.
+      assert {:ok, %Plan{steps: steps}} =
+               Cypher.parse_and_lower_one_shot_query("""
+               MATCH (a)-[:R]->(m), (a)-[:S]->(p), (a)-[:T]->(n), (a)-[:U]->(o),
+                     (m)-[:V]->(x), (p)-[:W]->(w), (n)-[:X]->(x), (o)-[:Y]->(x)
+               WHERE id(a) = $aId
+               RETURN w
+               """)
+
+      assert [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:expand, "a", :outgoing, "R", "m"},
+               {:expand, "a", :outgoing, "S", "p"},
+               {:expand, "a", :outgoing, "T", "n"},
+               {:expand, "a", :outgoing, "U", "o"},
+               {:expand, "m", :outgoing, "V", "x"},
+               {:expand, "n", :outgoing, "X", "x"},
+               {:expand, "o", :outgoing, "Y", "x"},
+               {:expand, "p", :outgoing, "W", "w"},
+               {:project, [{nil, %Expression.Variable{name: "w"}}], false}
+             ] = steps
+    end
+
+    test "emits a mid-search check before the filter the same binding event makes placeable" do
+      assert {:ok, %Plan{steps: steps}} =
+               Cypher.parse_and_lower_one_shot_query("""
+               MATCH (a)-[:R]->(b), (a)-[:S]->(c), (b)-[:T]->(d), (c)-[:U]->(d)
+               WHERE id(a) = $aId AND c.k = 1 AND d.k = 2
+               RETURN d
+               """)
+
+      assert [
+               {:anchor, "a", {:node_id, %Expression.Parameter{name: "aId"}}},
+               {:expand, "a", :outgoing, "R", "b"},
+               {:expand, "a", :outgoing, "S", "c"},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "c"}, key: "k"},
+                  right: %Expression.Literal{value: 1}
+                }},
+               {:expand, "b", :outgoing, "T", "d"},
+               {:expand, "c", :outgoing, "U", "d"},
+               {:filter,
+                %Expression.Binary{
+                  operator: :eq,
+                  left: %Expression.Property{base: %Expression.Variable{name: "d"}, key: "k"},
+                  right: %Expression.Literal{value: 2}
+                }},
+               {:project, [{nil, %Expression.Variable{name: "d"}}], false}
+             ] = steps
     end
   end
 
