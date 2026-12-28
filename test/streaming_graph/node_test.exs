@@ -70,6 +70,41 @@ defmodule StreamingGraph.NodeTest do
     assert 0 == InFlightCounter.read()
   end
 
+  test "an unrecognized write operation logs a warning and releases its in-flight count" do
+    node_id = unique_node_id("unknown-write-operation")
+
+    log =
+      capture_log(fn ->
+        assert :ok =
+                 NodeRouter.apply_write_operations(node_id, [:also_not_a_write_operation])
+      end)
+
+    assert log =~ "[warning]"
+    assert log =~ NodeId.to_string(node_id)
+    assert log =~ "ignored unsupported message"
+    assert log =~ inspect(:also_not_a_write_operation)
+    assert 0 == InFlightCounter.read()
+  end
+
+  test "a neighbor answer for an unregistered standing query is ignored" do
+    node_id = unique_node_id("unknown-query-answer")
+    neighbor_id = unique_node_id("unknown-query-neighbor")
+
+    assert :ok =
+             NodeRouter.send_to_node(
+               node_id,
+               {:subpattern_answer_changed, "missing-query", "missing-subpattern", neighbor_id,
+                true}
+             )
+
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
+
+    node_snapshot = NodeRouter.get_node_snapshot(node_id)
+
+    assert node_snapshot.node_id == node_id
+    assert node_snapshot.standing_query_states == %{}
+  end
+
   defp unique_node_id(prefix),
     do: NodeId.from_values([prefix, System.unique_integer([:positive])])
 end
