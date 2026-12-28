@@ -123,12 +123,15 @@ Our ids will not equal Quine's. Never try to match them.
 
 ```
 StreamingGraph.Application
-├── StreamingGraph.NodeRegistry          (Registry, unique keys: node_id)
-├── StreamingGraph.NodeSupervisor        (DynamicSupervisor, restart: :temporary)
-├── StreamingGraph.StandingQueryRegistry (ETS table, read-only for nodes)
-├── StreamingGraph.StandingQueryManager  (GenServer)
-├── StreamingGraph.InFlightCounter       (:counters ref, for quiescence)
-└── StreamingGraph.TaskSupervisor         (Task.Supervisor; standing-query output delivery, section 11.2)
+├── StreamingGraph.Graphs                         (Registry: {graph_id, component} -> live resource)
+└── StreamingGraph.Cypher.Parser.DecypherPort     (optional, configured; Cypher parser Port)
+
+StreamingGraph.Graph.Supervisor (one per graph id; started by the host)
+├── StreamingGraph.NodeRegistry                   (Registry, unique keys: node_id)
+├── StreamingGraph.NodeSupervisor                 (DynamicSupervisor, restart: :temporary)
+├── StreamingGraph.StandingQuery.Registry         (ETS table, read-only for nodes)
+├── StreamingGraph.StandingQuery.Manager          (GenServer)
+└── StreamingGraph.InFlightCounter                (:atomics ref, for quiescence)
 ```
 
 - **One GenServer per node**, started lazily on first message by `NodeRouter`. Starting races are handled by `start_link` returning `{:error, {:already_started, pid}}`.
@@ -139,7 +142,7 @@ StreamingGraph.Application
 
 ### 5.1 Quiescence (test support)
 
-`InFlightCounter` is incremented when any protocol message is sent and decremented after the receiving node has finished handling it (including queueing its own outgoing messages first). `StreamingGraph.Testing.wait_for_quiescence/1` polls until it reads zero.
+`InFlightCounter` is incremented when any protocol message is sent and decremented after the receiving node has finished handling it (including queueing its own outgoing messages first). `StreamingGraph.Testing.wait_for_quiescence/2` takes the graph id and polls that graph's counter until it reads zero.
 
 ### 5.2 Graph instances
 
@@ -153,15 +156,20 @@ Motivation:
 
 #### Component lookup
 
-`StreamingGraph.Graphs` is one atom-named `Registry` process mapping `{graph_id, component}` to that component's live resource (a pid, an ETS table ref, or a `:counters` ref). Every public entry point takes the **graph id as its first argument**; callers resolve only the component they need through `Graphs.fetch_component/2` on each use and never store a resource in long-lived state. `Graphs.fetch_context/1` resolves all components into a `StreamingGraph.Graph.Context` struct from live registrations on each call, for whole-graph inspection and debugging. Per-graph processes are named with `:via` tuples built by `Graphs.via_tuple/2`, so no dynamic atoms are needed and `graph_id` can be any caller-supplied string (a UUID or display name).
+`StreamingGraph.Graphs` is one atom-named `Registry` process mapping `{graph_id, component}` to that component's live resource (a pid, an ETS table ref, or an `:atomics` ref). Every public entry point takes the **graph id as its first argument**; callers resolve only the component they need through `Graphs.fetch_component/2` on each use and never store a resource in long-lived state. `Graphs.fetch_context/1` resolves all components into a `StreamingGraph.Graph.Context` struct from live registrations on each call, for whole-graph inspection and debugging. Per-graph processes are named with `:via` tuples built by `Graphs.via_tuple/2`, so no dynamic atoms are needed and `graph_id` can be any caller-supplied string (a UUID or display name).
 
 #### Lifecycle
 
-`StreamingGraph.start_graph/1` and `StreamingGraph.stop_graph/1` start and stop graph instances dynamically under the application supervisor. The application starts one **default graph** at boot so the singleton path keeps working while the migration is in progress. Stopping a graph kills its supervisor: the graph's ETS table, its `:counters` reference, and every node process it owns die with it.
+The library application starts no graph at boot: `StreamingGraph.Application` starts only `StreamingGraph.Graphs` (plus the optional configured `DecypherPort`). A host decides when a graph starts:
+
+- **Dynamically:** `StreamingGraph.start_graph/1` starts a `StreamingGraph.Graph.Supervisor` under `StreamingGraph.Supervisor`, and `StreamingGraph.stop_graph/1` stops it. Starting an id that is already running — including one owned by a host supervision tree — returns `{:error, {:already_started, graph_supervisor_pid}}`. Stopping an unknown id returns `{:error, :not_running}`.
+- **Declaratively:** the host puts `{StreamingGraph.Graph.Supervisor, graph_id}` in its own supervision tree; the host supervisor starts, restarts, and stops that graph. `StreamingGraph.stop_graph/1` does not reach into another supervisor and returns `{:error, :not_managed}` for such a graph, leaving it running.
+
+Stopping a managed graph kills its supervisor: the graph's ETS table, its `:atomics` reference, and every node process it owns die with it. For the existing (pre-migration) test suites, `test/test_helper.exs` starts the default graph (`StreamingGraph.default_graph_id/0`) at test start until sg-vuu.5 migrates them to private graphs.
 
 #### Per graph vs shared
 
-- **Per graph:** `NodeRegistry` (a registry process owning an unnamed `:public` ETS table keyed by `node_id` only, implementing the `:via` callbacks for node processes), `NodeSupervisor`, `StandingQuery.Registry` (an unnamed `:public` ETS table owned by the per-graph registry process), `StandingQuery.Manager`, `InFlightCounter`.
+- **Per graph:** `NodeRegistry` (a registry process owning an unnamed `:public` ETS table keyed by `node_id` only, implementing the `:via` callbacks for node processes), `NodeSupervisor`, `StandingQuery.Registry` (an unnamed `:public` ETS table owned by the per-graph registry process), `StandingQuery.Manager`, `InFlightCounter`, all supervised by that graph's `StreamingGraph.Graph.Supervisor`.
 - **Shared across graphs:** `StreamingGraph.Graphs` (the atom-named directory registry) and the stateless decypher port (a single named server).
 
 Per-graph processes are **never** registered under dynamic atoms. `NodeRegistry` is named `{:via, Registry, {StreamingGraph.Graphs, {graph_id, :node_registry}}}`, and its ETS table ref is registered in `Graphs` under `{graph_id, :node_table}`. Each node process is then named `{:via, StreamingGraph.NodeRegistry, {node_table, node_id}}`, so node keys are just `node_id`.
@@ -178,7 +186,7 @@ Node ids are unchanged by scoping. Each graph owns its own node-registry ETS tab
 
 #### Tests
 
-Suites that touch graph state start a private instance with `ExUnit.start_supervised!` and pass its graph id to every entry point they call. `StreamingGraph.Testing.wait_for_quiescence/1` takes the graph id and reads that graph's in-flight counter. Module-name conveniences that delegate to the default graph exist only as transitional shims during the migration and are removed once all suites have migrated.
+Suites that touch graph state start a private instance with `ExUnit.start_supervised!` and pass its graph id to every entry point they call. `StreamingGraph.Testing.wait_for_quiescence/2` takes the graph id and reads that graph's in-flight counter. Module-name conveniences that delegate to the default graph exist only as transitional shims during the migration and are removed once all suites have migrated. Until sg-vuu.5 migrates the existing suites to private graphs, `test/test_helper.exs` starts the default graph for the test run.
 
 ---
 

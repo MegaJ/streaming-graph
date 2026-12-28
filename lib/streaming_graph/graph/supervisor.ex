@@ -15,9 +15,13 @@ defmodule StreamingGraph.Graph.Supervisor do
   and every component dies with the graph.
 
   The supervisor registers itself under `{graph_id, :graph_supervisor}` so
-  `StreamingGraph.Graphs.stop_graph/1` can find and terminate it; a dying graph
-  supervisor takes every per-graph component with it, while the application
-  supervisor restarts a graph that dies on its own.
+  `StreamingGraph.Graphs` can find it; a dying graph supervisor takes every
+  per-graph component with it. A graph started through
+  `StreamingGraph.Graphs.start_graph/1` is restarted by the application
+  supervisor if it dies on its own and is stopped by `StreamingGraph.stop_graph/1`.
+  A host can also place `{__MODULE__, graph_id}` in its own supervision tree;
+  such a host-owned graph is stopped by its owning supervisor, and
+  `StreamingGraph.stop_graph/1` returns `{:error, :not_managed}` for it.
   """
 
   use Supervisor
