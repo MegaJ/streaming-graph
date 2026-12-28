@@ -20,6 +20,9 @@ defmodule StreamingGraph.NodeId do
   @min_signed_64 -9_223_372_036_854_775_808
   @max_signed_64 9_223_372_036_854_775_807
 
+  @doc "Guard: true when the value is a 16-byte node id."
+  defguard is_node_id(value) when is_binary(value) and byte_size(value) == 16
+
   @doc "Returns the 16-byte node id for the given 1 to 16 values."
   @spec from_values([term()]) :: t()
   def from_values(values) when is_list(values) do

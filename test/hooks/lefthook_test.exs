@@ -15,6 +15,14 @@ defmodule StreamingGraph.HookConfigTest do
     refute config =~ "--no-verify"
   end
 
+  test "pre-push format hook removes stale emacs lock symlinks before formatting" do
+    config = File.read!(@lefthook)
+
+    assert config =~ "name '.#*' -type l -exec rm -f {} +"
+    assert config =~ "-prune"
+    assert config =~ "mix format --check-formatted"
+  end
+
   test "lefthook is a pnpm dev dependency installed by prepare" do
     package = Jason.decode!(File.read!(@package_json))
 
