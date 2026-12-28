@@ -9,6 +9,7 @@ defmodule StreamingGraph.Application do
   def start(_type, _args) do
     children =
       [
+        StreamingGraph.Graphs,
         StreamingGraph.NodeRegistry,
         StreamingGraph.NodeSupervisor,
         StreamingGraph.InFlightCounter,

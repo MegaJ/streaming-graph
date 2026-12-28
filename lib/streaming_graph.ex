@@ -2,17 +2,26 @@ defmodule StreamingGraph do
   @moduledoc """
   The public API of the streaming graph engine.
 
-  Today the module exposes `run_query/3`, the one-shot Cypher entry point;
-  the other public entry points (standing-query registration, ingest) land
-  in later slices and will appear here as they do.
+  Today the module exposes `run_query/3`, the one-shot Cypher entry point, and
+  `default_graph_id/0`, the id of the graph instance the application starts at
+  boot (the other public entry points — standing-query registration, ingest —
+  land in later slices and will appear here as they do).
+
+  Multiple independent graph instances live in one BEAM application: each
+  instance is a set of per-graph components (node supervisor, standing-query
+  registry and manager, in-flight counter) whose resources are resolved
+  through `StreamingGraph.Graphs`.
   """
 
   alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Graphs
   alias StreamingGraph.OneShot.Executor
 
   @typedoc "One result row: output column name to Cypher value."
   @type row :: Executor.row()
+
+  @default_graph_id "default"
 
   @doc """
   Parses, lowers, and runs a one-shot Cypher query against the graph.
@@ -36,4 +45,16 @@ defmodule StreamingGraph do
 
   def run_query(_query_text, _parameters, _options),
     do: {:error, Error.new(:semantic, "parameters must be a map")}
+
+  @doc """
+  Returns the graph id of the graph the application starts at boot.
+
+  ## Examples
+
+      iex> StreamingGraph.default_graph_id()
+      "default"
+
+  """
+  @spec default_graph_id() :: Graphs.graph_id()
+  def default_graph_id, do: @default_graph_id
 end

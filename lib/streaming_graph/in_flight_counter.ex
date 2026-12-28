@@ -14,7 +14,12 @@ defmodule StreamingGraph.InFlightCounter do
 
   use GenServer
 
+  alias StreamingGraph.Graphs
+
   @counter_index 1
+
+  @typedoc "The `:counters` ref one graph's in-flight count is stored in."
+  @type counters_ref :: :counters.counters_ref()
 
   @doc "Starts the counter under the name of this module."
   @spec start_link(keyword()) :: GenServer.on_start()
@@ -47,7 +52,16 @@ defmodule StreamingGraph.InFlightCounter do
 
   @impl GenServer
   def init(:ok) do
-    {:ok, :counters.new(1, [:write_concurrency])}
+    counters_ref = :counters.new(1, [:write_concurrency])
+
+    :ok =
+      Graphs.register_component(
+        StreamingGraph.default_graph_id(),
+        :in_flight_counter,
+        counters_ref
+      )
+
+    {:ok, counters_ref}
   end
 
   @impl GenServer

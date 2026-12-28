@@ -151,18 +151,9 @@ Motivation:
 - **Clean dynamic lifecycle.** `StreamingGraph.stop_graph/1` kills everything an instance owns at once, so teardown is one call rather than a per-suite cleanup convention that every suite must remember (see the leak described in issue #40).
 - **Embedding.** A host application can run two independent graphs side by side (separate tenants or workloads).
 
-#### Context struct
+#### Component lookup
 
-When a graph instance starts, the system builds one `%StreamingGraph.Graph.Context{}` struct holding:
-
-- `graph_id`
-- the node registry (`NodeRegistry`)
-- the node supervisor (`NodeSupervisor`)
-- the standing-query ETS table reference
-- the in-flight `:counters` reference
-- the `StandingQuery.Manager` pid
-
-The context struct is internal. Every public entry point takes the **graph id as its first argument**; the implementation resolves the graph id to its context through a `StreamingGraph.Graphs` process that maps `graph_id -> context`.
+`StreamingGraph.Graphs` is one atom-named `Registry` process mapping `{graph_id, component}` to that component's live resource (a pid, an ETS table ref, or a `:counters` ref). Every public entry point takes the **graph id as its first argument**; callers resolve only the component they need through `Graphs.fetch_component/2` on each use and never store a resource in long-lived state. `Graphs.fetch_context/1` resolves all components into a `StreamingGraph.Graph.Context` struct from live registrations on each call, for whole-graph inspection and debugging. Per-graph processes are named with `:via` tuples built by `Graphs.via_tuple/2`, so no dynamic atoms are needed and `graph_id` can be any caller-supplied string (a UUID or display name).
 
 #### Lifecycle
 
@@ -170,20 +161,20 @@ The context struct is internal. Every public entry point takes the **graph id as
 
 #### Per graph vs shared
 
-- **Per graph:** `NodeRegistry`, `NodeSupervisor`, `StandingQuery.Registry` (an unnamed `:public` ETS table owned by the per-graph registry process), `StandingQuery.Manager`, `InFlightCounter`.
-- **Shared across graphs:** the stateless decypher port (a single named server).
+- **Per graph:** `NodeRegistry` (a registry process owning an unnamed `:public` ETS table keyed by `node_id` only, implementing the `:via` callbacks for node processes), `NodeSupervisor`, `StandingQuery.Registry` (an unnamed `:public` ETS table owned by the per-graph registry process), `StandingQuery.Manager`, `InFlightCounter`.
+- **Shared across graphs:** `StreamingGraph.Graphs` (the atom-named directory registry) and the stateless decypher port (a single named server).
 
-Per-graph components are **never** registered under dynamic atoms. Component names route through the graphs registry (via tuples) or through resolved pids and references stored in the context.
+Per-graph processes are **never** registered under dynamic atoms. `NodeRegistry` is named `{:via, Registry, {StreamingGraph.Graphs, {graph_id, :node_registry}}}`, and its ETS table ref is registered in `Graphs` under `{graph_id, :node_table}`. Each node process is then named `{:via, StreamingGraph.NodeRegistry, {node_table, node_id}}`, so node keys are just `node_id`.
 
 #### Ref resolution (phase 1)
 
-ETS and counter references are resolved through the graph context on each use; nothing is cached long-term. Per-graph child restarts are therefore trivially safe: a restarted component re-creates its state and the next lookup sees the fresh reference.
+Resolving one node pid takes two local ETS reads in the caller: one `Registry.lookup/2` in `StreamingGraph.Graphs` for `{graph_id, :node_table}`, then one `:ets.lookup/2` in that graph's node table for `node_id`. There is no GenServer hop on the hot path: the caller sends its message directly to the resolved pid. Nothing is cached long-term, so per-graph child restarts are trivially safe: a restarted component re-creates its state and the next lookup sees the fresh reference.
 
 Phase 2 is deliberately deferred (issue #40): a `:heir` plus `:ets.give_away/3` hand-back handshake so table references stay stable across registry restarts. It lands only after the test migration is complete and the standing-query suites run with `async: true`.
 
 #### Node ids
 
-Node ids are unchanged by scoping. Scoping happens at the registry, so two graphs can hold the same node id independently without interference.
+Node ids are unchanged by scoping. Each graph owns its own node-registry ETS table keyed by `node_id` alone, so two graphs can hold the same node id independently without interference.
 
 #### Tests
 

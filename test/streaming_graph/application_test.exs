@@ -19,7 +19,8 @@ defmodule StreamingGraph.ApplicationTest do
              StreamingGraph.StandingQuery.Registry,
              InFlightCounter,
              NodeSupervisor,
-             NodeRegistry
+             NodeRegistry,
+             StreamingGraph.Graphs
            ]
 
     assert {:error, {:already_started, supervisor_pid}} = Application.start(:normal, [])
