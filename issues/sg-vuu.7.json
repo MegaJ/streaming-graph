@@ -2,14 +2,15 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-28T12:53:15Z",
   "created": "2026-12-28T12:40:06Z",
   "description": "Follow-up from PR #111 review (comment 5073662093, reply 5073866051 'As follow up').\n\nRequirement change agreed in review: the library OTP application must not create a default graph automatically. A host application decides when to start a graph, either dynamically via StreamingGraph.start_graph/1 or declaratively by adding {StreamingGraph.Graph.Supervisor, graph_id} to its own supervision tree.\n\nScope:\n- Remove the default graph child from StreamingGraph.Application (keep the shared StreamingGraph.Graphs registry and DecypherPort).\n- Make start_graph/1 detect any already-running graph id (including host-owned Graph.Supervisor) and return {:error, {:already_started, pid}} instead of crashing/failing in Graph.Supervisor registration.\n- Settle and implement stop_graph/1 behavior for host-owned graph supervisors (support stopping or return a clear error and document the ownership rule), and keep the stop timeout raise as-is (review reply 5073880089 'Keep as is').\n- Update graphs tests and application tests; tests may start the default graph in test_helper until sg-vuu.5 migrates suites to private graphs.\n- Update docs/ARCHITECTURE.md section 5.2 and module docs to remove the 'application starts one default graph at boot' statement.\n- Do not start sg-vuu.5 test migration (async: true / private graph per test) in this PR.",
   "id": "sg-vuu.7",
   "labels": [],
   "parent": "sg-vuu",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Remove default graph auto-start from StreamingGraph.Application; define host-managed graph lifecycle",
   "type": "task",
-  "updated_at": "2026-12-28T12:40:13Z"
+  "updated_at": "2026-12-28T12:53:15Z"
 }
