@@ -146,45 +146,57 @@ defmodule StreamingGraph.Node do
 
   # Applies one supported write operation and returns its `:changed`/`:unchanged`
   # result without triggering evaluation.
-  defp apply_write_without_evaluation(
-         _graph_id,
+  defp apply_write_without_evaluation(graph_id, operation, node_state) do
+    case do_apply_write_without_evaluation(operation, node_state) do
+      :unsupported ->
+        log_unsupported_message(graph_id, node_state, operation)
+        :unchanged
+
+      result ->
+        result
+    end
+  end
+
+  defp do_apply_write_without_evaluation(
          {:set_property, _property_key, _value} = operation,
          node_state
        ), do: WriteOperations.apply_write_operation(node_state, operation)
 
-  defp apply_write_without_evaluation(_graph_id, {:add_label, _label} = operation, node_state),
+  defp do_apply_write_without_evaluation({:add_label, _label} = operation, node_state),
     do: WriteOperations.apply_write_operation(node_state, operation)
 
-  defp apply_write_without_evaluation(
-         _graph_id,
-         {:add_half_edge, _half_edge} = operation,
-         node_state
-       ), do: WriteOperations.apply_write_operation(node_state, operation)
+  defp do_apply_write_without_evaluation({:add_half_edge, _half_edge} = operation, node_state),
+    do: WriteOperations.apply_write_operation(node_state, operation)
 
-  # Unknown messages are logged and ignored rather than crashing the node.
-  defp apply_write_without_evaluation(graph_id, unsupported_operation, node_state) do
-    log_unsupported_message(graph_id, node_state, unsupported_operation)
-    :unchanged
-  end
+  defp do_apply_write_without_evaluation(_unsupported_operation, _node_state), do: :unsupported
 
   # Applies one write operation sent as a cast and evaluates all participating
   # subpatterns when the operation changed state.
-  defp apply_supported_operation(
-         _graph_id,
+  defp apply_supported_operation(graph_id, message, node_state) do
+    case do_apply_supported_operation(message, node_state) do
+      :unsupported ->
+        log_unsupported_message(graph_id, node_state, message)
+        {node_state, []}
+
+      result ->
+        result
+    end
+  end
+
+  defp do_apply_supported_operation(
          {:set_property, _property_key, _value} = operation,
          node_state
        ), do: apply_operation_and_evaluate(operation, node_state)
 
-  defp apply_supported_operation(_graph_id, {:add_label, _label} = operation, node_state),
+  defp do_apply_supported_operation({:add_label, _label} = operation, node_state),
     do: apply_operation_and_evaluate(operation, node_state)
 
-  defp apply_supported_operation(_graph_id, {:add_half_edge, _half_edge} = operation, node_state),
+  defp do_apply_supported_operation({:add_half_edge, _half_edge} = operation, node_state),
     do: apply_operation_and_evaluate(operation, node_state)
 
   # Records root participation for a newly registered query and evaluates the
   # root subpattern against the node's current state.
-  defp apply_supported_operation(
-         _graph_id,
+  defp do_apply_supported_operation(
          {:register_standing_query, %StandingQuery{} = standing_query},
          node_state
        ) do
@@ -193,8 +205,7 @@ defmodule StreamingGraph.Node do
 
   # Records a new subscriber for one subpattern and evaluates that subpattern so
   # the subscriber gets an immediate answer if the node already satisfies it.
-  defp apply_supported_operation(
-         _graph_id,
+  defp do_apply_supported_operation(
          {:subscribe_to_subpattern, standing_query_id, subpattern_id, subscriber_id,
           required_half_edge_or_nil},
          node_state
@@ -209,8 +220,7 @@ defmodule StreamingGraph.Node do
 
   # Stores a neighbor's answer and re-evaluates the parent subpattern, because
   # that answer may be the last missing child requirement.
-  defp apply_supported_operation(
-         _graph_id,
+  defp do_apply_supported_operation(
          {:subpattern_answer_changed, standing_query_id, subpattern_id, answering_node_id,
           satisfied?},
          node_state
@@ -226,8 +236,7 @@ defmodule StreamingGraph.Node do
 
   # `:standing_query_matched` is sent to the manager, never to a node. Log it
   # instead of silently ignoring it so protocol mistakes are visible.
-  defp apply_supported_operation(
-         _graph_id,
+  defp do_apply_supported_operation(
          {:standing_query_matched, standing_query_id, root_node_id},
          node_state
        ) do
@@ -243,11 +252,7 @@ defmodule StreamingGraph.Node do
     {node_state, []}
   end
 
-  # Unknown cast messages are logged and ignored; the node keeps its state.
-  defp apply_supported_operation(graph_id, unsupported_message, node_state) do
-    log_unsupported_message(graph_id, node_state, unsupported_message)
-    {node_state, []}
-  end
+  defp do_apply_supported_operation(_unsupported_message, _node_state), do: :unsupported
 
   # Applies one write operation through `WriteOperations` and evaluates only when
   # the operation added a new fact.
