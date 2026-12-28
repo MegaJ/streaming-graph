@@ -188,7 +188,8 @@ defmodule StreamingGraph.Node do
          graph_id,
          {:set_property, _property_key, _value} = operation,
          node_state
-       ), do: apply_operation_and_evaluate(graph_id, operation, node_state)
+       ),
+       do: apply_operation_and_evaluate(graph_id, operation, node_state)
 
   defp do_apply_supported_operation(graph_id, {:add_label, _label} = operation, node_state),
     do: apply_operation_and_evaluate(graph_id, operation, node_state)
@@ -197,7 +198,8 @@ defmodule StreamingGraph.Node do
          graph_id,
          {:add_half_edge, _half_edge} = operation,
          node_state
-       ), do: apply_operation_and_evaluate(graph_id, operation, node_state)
+       ),
+       do: apply_operation_and_evaluate(graph_id, operation, node_state)
 
   # Records root participation for a newly registered query and evaluates the
   # root subpattern against the node's current state.
