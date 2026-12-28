@@ -176,13 +176,10 @@ defmodule StreamingGraph.Graphs do
   defp clear_stale_child_spec(graph_id) do
     child_id = GraphSupervisor.child_id(graph_id)
 
-    case Supervisor.terminate_child(StreamingGraph.Supervisor, child_id) do
-      :ok -> :ok
-      {:error, :not_found} -> :ok
-    end
-
-    case Supervisor.delete_child(StreamingGraph.Supervisor, child_id) do
-      :ok -> :ok
+    with :ok <- Supervisor.terminate_child(StreamingGraph.Supervisor, child_id),
+         :ok <- Supervisor.delete_child(StreamingGraph.Supervisor, child_id) do
+      :ok
+    else
       {:error, :not_found} -> :ok
     end
   end
