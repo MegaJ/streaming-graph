@@ -4,10 +4,17 @@ defmodule StreamingGraph.InFlightCounter do
   handled.
 
   The count lets `StreamingGraph.Testing.wait_for_quiescence/1` wait until all
-  casts have been processed. Each graph owns a `:counters` ref
+  casts have been processed. Each graph owns an `:atomics` ref
   held by its per-graph counter process; the ref is resolved through
   `StreamingGraph.Graphs.fetch_component/2` on each use, so no caller caches it
   long-term.
+
+  A single sequentially consistent atomic word is required here: increments
+  happen before sending a message and decrements after handling it (and
+  dispatching its children), so a read of zero is a valid quiescence point only
+  when readers cannot see a decrement without its causally prior increment.
+  `:counters` with `[:write_concurrency]` shards writes across schedulers and
+  allows such inconsistent reads; `:atomics` avoids that.
 
   Temporary: this counter is only a closed-batch test synchronization aid. It
   is not a snapshot barrier and is not valid under continuous streaming, where
@@ -21,8 +28,8 @@ defmodule StreamingGraph.InFlightCounter do
 
   @counter_index 1
 
-  @typedoc "The `:counters` ref one graph's in-flight count is stored in."
-  @type counters_ref :: :counters.counters_ref()
+  @typedoc "The `:atomics` ref one graph's in-flight count is stored in."
+  @type atomics_ref :: :atomics.atomics_ref()
 
   @doc "Starts the counter process of the addressed graph."
   @spec start_link(Graphs.graph_id(), keyword()) :: GenServer.on_start()
@@ -31,29 +38,29 @@ defmodule StreamingGraph.InFlightCounter do
   end
 
   @doc """
-  Returns the `:counters` ref of the addressed graph, raising when the graph
+  Returns the `:atomics` ref of the addressed graph, raising when the graph
   is not running.
   """
-  @spec counter_ref(Graphs.graph_id()) :: counters_ref()
+  @spec counter_ref(Graphs.graph_id()) :: atomics_ref()
   def counter_ref(graph_id), do: Graphs.fetch_component(graph_id, :in_flight_counter)
 
   @doc "Returns how many protocol messages of the addressed graph are still in flight."
   @spec read(Graphs.graph_id()) :: integer()
   def read(graph_id) when is_binary(graph_id) do
-    :counters.get(counter_ref(graph_id), @counter_index)
+    :atomics.get(counter_ref(graph_id), @counter_index)
   end
 
   @doc "Records one protocol message of the addressed graph as sent."
   @spec increment(Graphs.graph_id()) :: :ok
   def increment(graph_id) when is_binary(graph_id) do
-    :counters.add(counter_ref(graph_id), @counter_index, 1)
+    :atomics.add(counter_ref(graph_id), @counter_index, 1)
     :ok
   end
 
   @doc "Records one protocol message of the addressed graph as handled."
   @spec decrement(Graphs.graph_id()) :: :ok
   def decrement(graph_id) when is_binary(graph_id) do
-    :counters.sub(counter_ref(graph_id), @counter_index, 1)
+    :atomics.sub(counter_ref(graph_id), @counter_index, 1)
     :ok
   end
 
@@ -67,7 +74,7 @@ defmodule StreamingGraph.InFlightCounter do
   """
   @spec reset(Graphs.graph_id()) :: :ok
   def reset(graph_id) when is_binary(graph_id) do
-    :counters.put(counter_ref(graph_id), @counter_index, 0)
+    :atomics.put(counter_ref(graph_id), @counter_index, 0)
     :ok
   end
 
@@ -89,8 +96,8 @@ defmodule StreamingGraph.InFlightCounter do
 
   @impl GenServer
   def init(graph_id) do
-    counters_ref = :counters.new(1, [:write_concurrency])
-    :ok = Graphs.register_component(graph_id, :in_flight_counter, counters_ref)
-    {:ok, counters_ref}
+    atomics_ref = :atomics.new(1, [])
+    :ok = Graphs.register_component(graph_id, :in_flight_counter, atomics_ref)
+    {:ok, atomics_ref}
   end
 end

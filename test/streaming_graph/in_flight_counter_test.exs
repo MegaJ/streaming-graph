@@ -19,11 +19,11 @@ defmodule StreamingGraph.InFlightCounterTest do
     assert 0 == InFlightCounter.read()
   end
 
-  test "the counter is backed by a :counters instance" do
+  test "the counter is backed by an :atomics instance" do
     assert :ok = InFlightCounter.increment()
     counter_ref = InFlightCounter.counter_ref(StreamingGraph.default_graph_id())
 
-    assert 1 == :counters.get(counter_ref, 1)
+    assert 1 == :atomics.get(counter_ref, 1)
 
     assert :ok = InFlightCounter.decrement()
   end

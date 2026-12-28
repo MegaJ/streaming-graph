@@ -14,7 +14,7 @@ defmodule StreamingGraph.GraphsTest do
       assert :ets.info(Graphs.fetch_component(@default_graph_id, :standing_query_registry)) !=
                :undefined
 
-      assert is_reference(elem(Graphs.fetch_component(@default_graph_id, :in_flight_counter), 1))
+      assert is_reference(Graphs.fetch_component(@default_graph_id, :in_flight_counter))
       assert is_pid(Graphs.fetch_component(@default_graph_id, :standing_query_manager))
     end
 
@@ -76,7 +76,7 @@ defmodule StreamingGraph.GraphsTest do
       # components as stand-ins so fetch_context can resolve the full struct.
       :ok = Graphs.register_component(graph_id, :node_supervisor, self())
       :ok = Graphs.register_component(graph_id, :standing_query_registry, :fake_table)
-      :ok = Graphs.register_component(graph_id, :in_flight_counter, :counters.new(1, []))
+      :ok = Graphs.register_component(graph_id, :in_flight_counter, :atomics.new(1, []))
       :ok = Graphs.register_component(graph_id, :standing_query_manager, self())
 
       assert %Context{} = context = Graphs.fetch_context(graph_id)
