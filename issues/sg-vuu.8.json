@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-28T12:40:09Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "sg-vuu",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Move node unsupported-write and unknown-query-answer tests into a follow-up PR",
   "type": "task",
-  "updated_at": "2026-12-28T12:40:09Z"
+  "updated_at": "2026-12-28T12:40:13Z"
 }
