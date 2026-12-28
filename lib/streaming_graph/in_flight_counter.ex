@@ -3,7 +3,7 @@ defmodule StreamingGraph.InFlightCounter do
   Counts, per graph, the protocol messages that have been sent but not yet
   handled.
 
-  The count lets `StreamingGraph.Testing.wait_for_quiescence/1` wait until all
+  The count lets `StreamingGraph.Testing.wait_for_quiescence/2` wait until all
   casts have been processed. Each graph owns an `:atomics` ref
   held by its per-graph counter process; the ref is resolved through
   `StreamingGraph.Graphs.fetch_component/2` on each use, so no caller caches it

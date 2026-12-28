@@ -13,14 +13,16 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
   alias StreamingGraph.SubpatternState
   alias StreamingGraph.Testing
 
+  @default_graph_id StreamingGraph.default_graph_id()
+
   setup do
     StandingQueryRegistry.clear()
-    StandingQueryManager.clear()
+    StandingQueryManager.clear(@default_graph_id)
     assert :ok = Testing.clear_live_nodes()
 
     on_exit(fn ->
       StandingQueryRegistry.clear()
-      StandingQueryManager.clear()
+      StandingQueryManager.clear(@default_graph_id)
       assert :ok = Testing.clear_live_nodes()
     end)
 
@@ -82,7 +84,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
         {:subpattern_answer_changed, "exfiltration", "write_event", answering_node_id, true}
       )
 
-    Testing.wait_for_quiescence()
+    Testing.wait_for_quiescence(@default_graph_id)
 
     snapshot = NodeRouter.get_node_snapshot(root_id)
 
@@ -117,7 +119,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
         {:subscribe_to_subpattern, "exfiltration", "write_event", parent_id, required_half_edge}
       )
 
-    Testing.wait_for_quiescence()
+    Testing.wait_for_quiescence(@default_graph_id)
 
     snapshot = NodeRouter.get_node_snapshot(child_id)
 
@@ -142,7 +144,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
         :ok =
           NodeRouter.send_to_node(node_id, {:standing_query_matched, "exfiltration", node_id})
 
-        Testing.wait_for_quiescence()
+        Testing.wait_for_quiescence(@default_graph_id)
       end)
 
     assert log =~ "received manager-facing standing-query match notification"
@@ -166,7 +168,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
         {:subpattern_answer_changed, "unknown-query", "write_event", answering_node_id, true}
       )
 
-    Testing.wait_for_quiescence()
+    Testing.wait_for_quiescence(@default_graph_id)
 
     snapshot = NodeRouter.get_node_snapshot(node_id)
 
@@ -195,7 +197,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
         {:subpattern_answer_changed, "exfiltration", "file", answering_node_id, true}
       )
 
-    Testing.wait_for_quiescence()
+    Testing.wait_for_quiescence(@default_graph_id)
 
     snapshot = NodeRouter.get_node_snapshot(node_id)
 
@@ -217,7 +219,7 @@ defmodule StreamingGraph.NodeStandingQueryMessagesTest do
 
     :ok = NodeRouter.send_to_node(node_id, {:register_standing_query, standing_query})
     :ok = NodeRouter.send_to_node(node_id, {:register_standing_query, standing_query})
-    Testing.wait_for_quiescence()
+    Testing.wait_for_quiescence(@default_graph_id)
 
     snapshot = NodeRouter.get_node_snapshot(node_id)
 

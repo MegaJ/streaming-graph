@@ -10,6 +10,8 @@ defmodule StreamingGraph.OneShot.WriteAcceptanceTest do
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.Testing
 
+  @default_graph_id StreamingGraph.default_graph_id()
+
   # The two tier-0 ingest queries, verbatim.
   @endpoint_ingest_query ~S"""
   MATCH (process), (event), (object)
@@ -62,7 +64,7 @@ defmodule StreamingGraph.OneShot.WriteAcceptanceTest do
       assert {:ok, []} =
                StreamingGraph.run_query(@endpoint_ingest_query, %{"that" => @endpoint_record})
 
-      assert :ok = Testing.wait_for_quiescence()
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
 
       process_id = NodeId.from_values(["process", "p-1"])
       event_id = NodeId.from_values(["endpoint_event", @endpoint_record])
@@ -101,7 +103,7 @@ defmodule StreamingGraph.OneShot.WriteAcceptanceTest do
       assert {:ok, []} =
                StreamingGraph.run_query(@endpoint_ingest_query, %{"that" => @endpoint_record})
 
-      assert :ok = Testing.wait_for_quiescence()
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
       assert Enum.map(node_ids, &NodeRouter.get_node_snapshot/1) == before
     end
   end
@@ -111,7 +113,7 @@ defmodule StreamingGraph.OneShot.WriteAcceptanceTest do
       assert {:ok, []} =
                StreamingGraph.run_query(@network_ingest_query, %{"that" => @network_record})
 
-      assert :ok = Testing.wait_for_quiescence()
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
 
       source_id = NodeId.from_values(["endpoint", "10.0.0.1:80"])
       destination_id = NodeId.from_values(["endpoint", "10.0.0.2:443"])
@@ -153,7 +155,7 @@ defmodule StreamingGraph.OneShot.WriteAcceptanceTest do
       assert {:ok, []} =
                StreamingGraph.run_query(@network_ingest_query, %{"that" => @network_record})
 
-      assert :ok = Testing.wait_for_quiescence()
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
       assert Enum.map(node_ids, &NodeRouter.get_node_snapshot/1) == before
     end
   end

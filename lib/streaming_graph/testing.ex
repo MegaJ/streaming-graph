@@ -3,8 +3,9 @@ defmodule StreamingGraph.Testing do
   Helpers for tests that need to wait for asynchronous graph work or isolate
   the shared graph between suites.
 
-  The graph-id variants operate on one graph instance; their lower-arity forms
-  are transitional shims for the default graph (`StreamingGraph.default_graph_id/0`).
+  The graph-id variants operate on one graph instance; `clear_live_nodes/0` and
+  `clear_live_nodes/1` remain transitional shims for the default graph
+  (`StreamingGraph.default_graph_id/0`).
   """
 
   alias StreamingGraph.Graphs
@@ -14,16 +15,19 @@ defmodule StreamingGraph.Testing do
   @default_timeout_in_milliseconds 5_000
   @poll_interval_in_milliseconds 5
 
-  @doc "Waits until no protocol messages are in flight, or raises on timeout."
-  @spec wait_for_quiescence(non_neg_integer()) :: :ok
-  def wait_for_quiescence(timeout_in_milliseconds \\ @default_timeout_in_milliseconds) do
+  @doc "Waits until no protocol messages of the addressed graph are in flight, or raises on timeout."
+  @spec wait_for_quiescence(Graphs.graph_id(), non_neg_integer()) :: :ok
+  def wait_for_quiescence(graph_id, timeout_in_milliseconds \\ @default_timeout_in_milliseconds)
+      when is_binary(graph_id) do
     deadline = System.monotonic_time(:millisecond) + timeout_in_milliseconds
 
-    wait_for_quiescence(deadline, timeout_in_milliseconds)
+    wait_for_quiescence_loop(graph_id, deadline, timeout_in_milliseconds)
   end
 
-  defp wait_for_quiescence(deadline, timeout_in_milliseconds) do
-    in_flight_count = InFlightCounter.read()
+  # Polls the addressed graph's in-flight counter until it reads zero.
+  @spec wait_for_quiescence_loop(Graphs.graph_id(), integer(), non_neg_integer()) :: :ok
+  defp wait_for_quiescence_loop(graph_id, deadline, timeout_in_milliseconds) do
+    in_flight_count = InFlightCounter.read(graph_id)
 
     cond do
       in_flight_count <= 0 ->
@@ -36,7 +40,7 @@ defmodule StreamingGraph.Testing do
 
       true ->
         Process.sleep(@poll_interval_in_milliseconds)
-        wait_for_quiescence(deadline, timeout_in_milliseconds)
+        wait_for_quiescence_loop(graph_id, deadline, timeout_in_milliseconds)
     end
   end
 

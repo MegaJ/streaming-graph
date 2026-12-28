@@ -7,6 +7,8 @@ defmodule StreamingGraph.NodeRouterTest do
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.Testing
 
+  @default_graph_id StreamingGraph.default_graph_id()
+
   test "sending to a node starts it lazily and applies the write" do
     node_id = unique_node_id("lazy-start")
 
@@ -18,7 +20,7 @@ defmodule StreamingGraph.NodeRouterTest do
 
     assert node_snapshot.node_id == node_id
     assert MapSet.to_list(node_snapshot.labels) == ["Process"]
-    assert :ok = Testing.wait_for_quiescence(1_000)
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
     assert 0 == InFlightCounter.read()
   end
 
@@ -45,12 +47,12 @@ defmodule StreamingGraph.NodeRouterTest do
     ]
 
     Enum.each(operations, &NodeRouter.send_to_node(node_id, &1))
-    assert :ok = Testing.wait_for_quiescence(1_000)
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
     first_snapshot = NodeRouter.get_node_snapshot(node_id)
     assert [{^node_id, node_pid}] = :ets.lookup(node_table(), node_id)
 
     Enum.each(operations, &NodeRouter.send_to_node(node_id, &1))
-    assert :ok = Testing.wait_for_quiescence(1_000)
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
     second_snapshot = NodeRouter.get_node_snapshot(node_id)
     assert [{^node_id, ^node_pid}] = :ets.lookup(node_table(), node_id)
 
@@ -73,7 +75,7 @@ defmodule StreamingGraph.NodeRouterTest do
       |> Enum.to_list()
 
     assert Enum.all?(results, &match?({:ok, :ok}, &1))
-    assert :ok = Testing.wait_for_quiescence(1_000)
+    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
     assert [{^node_id, _node_pid}] = :ets.lookup(node_table(), node_id)
 
     node_snapshot = NodeRouter.get_node_snapshot(node_id)
@@ -163,7 +165,7 @@ defmodule StreamingGraph.NodeRouterTest do
       target_id = unique_node_id("edge-quiescence-target")
 
       assert :ok = NodeRouter.apply_edge(source_id, "NET_TRAFFIC", target_id)
-      assert :ok = Testing.wait_for_quiescence(1_000)
+      assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
       assert 0 == InFlightCounter.read()
     end
   end
