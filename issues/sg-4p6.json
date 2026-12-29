@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T08:40:59Z",
+  "description": "",
+  "id": "sg-4p6",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Fixture regeneration organization: registry + per-recipe selection",
+  "type": "task",
+  "updated_at": "2026-12-29T08:40:59Z"
+}
