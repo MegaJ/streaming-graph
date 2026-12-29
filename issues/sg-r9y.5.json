@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T09:22:33Z",
+  "description": "flames/ingest.exs, flames/standing_query_cascade.exs, flames/evaluator.exs reusing test/support/benchmark workload builders; :eflame.apply/2 dumps stacks, render with deps/eflame/stack_to_flame.sh \u003c stacks.out \u003e flame.svg (eflame hex package ships flamegraph.pl). Run via mix run flames/ingest.exs. Docs cover per-pid vs whole-VM dumps and mix profile.tprof fallback. Natural follow-up to #175 memory/time numbers.",
+  "id": "sg-r9y.5",
+  "labels": [],
+  "parent": "sg-r9y",
+  "priority": 2,
+  "status": "open",
+  "title": "PR-5: eflame profiling scripts (flames/*.exs) and profiling docs",
+  "type": "task",
+  "updated_at": "2026-12-29T09:22:33Z"
+}
