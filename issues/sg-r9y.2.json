@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-r9y.1"
+  ],
   "blocks": [],
   "created": "2026-12-29T09:22:25Z",
   "description": "First A/B subject per #54. test/streaming_graph/benchmark/node_message_accumulation_benchmark_test.exs with @moduletag :benchmark_decision: [batch | acc] |\u003e Enum.reverse |\u003e List.flatten vs ++ append vs Enum.flat_map vs flat_map_reduce, inputs 1/10/100 messages x small/large subpattern fan-out, time + memory (benchee native) + reductions (:erlang.statistics(:reductions) diff). Also evaluate whether Enum.sort/1 at node.ex:418 is droppable (protocol correct under any interleaving; correctness test if removed). Deliverable: recommendation posted as comment on GitHub #54; suite then deleted or promoted per lifecycle policy. mix ci green.",
