@@ -944,6 +944,8 @@ Adopt openCypher TCK scenarios per tier, starting with those exercising the tier
 
 A manual, uncommitted script may run a locally installed Quine against the same data and compare results by structure and properties (not by node id). Never commit its binaries or code.
 
+- Benchmarking and profiling guidance (benchee and eflame, the `:benchmark`/`:benchmark_decision` tag lifecycle): [docs/BENCHMARKING.md](BENCHMARKING.md).
+
 ---
 
 ## 15. Milestones and acceptance criteria
