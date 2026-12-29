@@ -1,5 +1,5 @@
 defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
@@ -12,23 +12,14 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
   alias StreamingGraph.StandingQuery.Subpattern
   alias StreamingGraph.SubpatternReference
   alias StreamingGraph.Testing
+  alias StreamingGraph.Testing.PrivateGraph
 
-  @default_graph_id StreamingGraph.default_graph_id()
+  @graph_id PrivateGraph.unique_id("incremental-delivery-test")
 
   @event_edge_type "EVENT"
 
   setup do
-    Registry.clear()
-    Manager.clear(@default_graph_id)
-    assert :ok = Testing.clear_live_nodes()
-
-    on_exit(fn ->
-      Registry.clear()
-      Manager.clear(@default_graph_id)
-      assert :ok = Testing.clear_live_nodes()
-    end)
-
-    :ok
+    :ok = PrivateGraph.start!(@graph_id)
   end
 
   test "matches planted exfiltration sequence when query is registered before writes" do
@@ -37,20 +28,20 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     standing_query = Patterns.exfiltration()
 
     assert {:ok, "exfiltration"} ==
-             Manager.register(@default_graph_id, standing_query,
+             Manager.register(@graph_id, standing_query,
                on_match: fn match -> send(test_pid, {:exfil_match, match}) end
              )
 
     planted_file_id = write_exfiltration_fixture_graph(run_id)
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
 
     assert_receive {:exfil_match, %{"fileId" => ^planted_file_id}}, 1_000
     refute_receive {:exfil_match, _other}, 50
 
-    assert Manager.matched_node_ids(@default_graph_id, "exfiltration") ==
+    assert Manager.matched_node_ids(@graph_id, "exfiltration") ==
              MapSet.new([planted_file_id])
 
-    assert 0 == InFlightCounter.read()
+    assert 0 == InFlightCounter.read(@graph_id)
   end
 
   test "matches planted exfiltration sequence when query is registered after writes" do
@@ -58,19 +49,19 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     run_id = System.unique_integer([:positive])
 
     planted_file_id = write_exfiltration_fixture_graph(run_id)
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
 
     assert {:ok, "exfiltration"} ==
-             Manager.register(@default_graph_id, Patterns.exfiltration(),
+             Manager.register(@graph_id, Patterns.exfiltration(),
                on_match: fn match -> send(test_pid, {:exfil_match, match}) end
              )
 
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
 
     assert_receive {:exfil_match, %{"fileId" => ^planted_file_id}}, 1_000
     refute_receive {:exfil_match, _other}, 50
 
-    assert Manager.matched_node_ids(@default_graph_id, "exfiltration") ==
+    assert Manager.matched_node_ids(@graph_id, "exfiltration") ==
              MapSet.new([planted_file_id])
   end
 
@@ -85,41 +76,43 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     send_id = node_id(run_id, "timing_send")
 
     assert {:ok, "exfiltration"} ==
-             Manager.register(@default_graph_id, Patterns.exfiltration(),
+             Manager.register(@graph_id, Patterns.exfiltration(),
                on_match: fn match -> send(test_pid, {:timing_match, match}) end
              )
 
     # Set up properties and full edges for write, read, and process->send,
     # plus only ONE half-edge between process and delete (delete holds :incoming,
     # process does NOT yet hold :outgoing back to delete).
-    NodeRouter.apply_edge(write_id, @event_edge_type, file_id)
-    NodeRouter.apply_edge(read_id, @event_edge_type, file_id)
-    NodeRouter.apply_edge(delete_id, @event_edge_type, file_id)
-    NodeRouter.apply_edge(process_id, @event_edge_type, send_id)
+    NodeRouter.apply_edge(@graph_id, {write_id, @event_edge_type, file_id})
+    NodeRouter.apply_edge(@graph_id, {read_id, @event_edge_type, file_id})
+    NodeRouter.apply_edge(@graph_id, {delete_id, @event_edge_type, file_id})
+    NodeRouter.apply_edge(@graph_id, {process_id, @event_edge_type, send_id})
 
-    NodeRouter.send_to_node(write_id, {:set_property, "type", "WRITE"})
-    NodeRouter.send_to_node(read_id, {:set_property, "type", "READ"})
-    NodeRouter.send_to_node(delete_id, {:set_property, "type", "DELETE"})
-    NodeRouter.send_to_node(send_id, {:set_property, "type", "SEND"})
+    NodeRouter.send_to_node(@graph_id, write_id, {:set_property, "type", "WRITE"})
+    NodeRouter.send_to_node(@graph_id, read_id, {:set_property, "type", "READ"})
+    NodeRouter.send_to_node(@graph_id, delete_id, {:set_property, "type", "DELETE"})
+    NodeRouter.send_to_node(@graph_id, send_id, {:set_property, "type", "SEND"})
 
     NodeRouter.send_to_node(
+      @graph_id,
       delete_id,
       {:add_half_edge, {:incoming, @event_edge_type, process_id}}
     )
 
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
     refute_receive {:timing_match, _}, 50
-    assert Manager.matched_node_ids(@default_graph_id, "exfiltration") == MapSet.new()
+    assert Manager.matched_node_ids(@graph_id, "exfiltration") == MapSet.new()
 
     # Now deliver the missing reciprocal half-edge on process_id.
     NodeRouter.send_to_node(
+      @graph_id,
       process_id,
       {:add_half_edge, {:outgoing, @event_edge_type, delete_id}}
     )
 
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
     assert_receive {:timing_match, %{"fileId" => ^file_id}}, 1_000
-    assert Manager.matched_node_ids(@default_graph_id, "exfiltration") == MapSet.new([file_id])
+    assert Manager.matched_node_ids(@graph_id, "exfiltration") == MapSet.new([file_id])
   end
 
   test "duplicate and no-op writes produce no duplicate match or cascade" do
@@ -127,28 +120,28 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     run_id = System.unique_integer([:positive])
 
     assert {:ok, "exfiltration"} ==
-             Manager.register(@default_graph_id, Patterns.exfiltration(),
+             Manager.register(@graph_id, Patterns.exfiltration(),
                on_match: fn match -> send(test_pid, {:dup_match, match}) end
              )
 
     planted_file_id = write_exfiltration_fixture_graph(run_id)
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
     assert_receive {:dup_match, %{"fileId" => ^planted_file_id}}, 1_000
 
     # Replay duplicate writes via both cast and call batch APIs.
     delete_id = node_id(run_id, "planted_delete_event")
-    NodeRouter.send_to_node(delete_id, {:set_property, "type", "DELETE"})
-    NodeRouter.apply_edge(delete_id, @event_edge_type, planted_file_id)
+    NodeRouter.send_to_node(@graph_id, delete_id, {:set_property, "type", "DELETE"})
+    NodeRouter.apply_edge(@graph_id, {delete_id, @event_edge_type, planted_file_id})
 
     :ok =
-      NodeRouter.apply_write_operations(delete_id, [
+      NodeRouter.apply_write_operations(@graph_id, delete_id, [
         {:set_property, "type", "DELETE"},
         {:add_label, "EndpointEvent"}
       ])
 
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
     refute_receive {:dup_match, _}, 50
-    assert Manager.matches(@default_graph_id, "exfiltration") == [%{"fileId" => planted_file_id}]
+    assert Manager.matches(@graph_id, "exfiltration") == [%{"fileId" => planted_file_id}]
   end
 
   test "node started after query registration evaluates root on init" do
@@ -171,16 +164,16 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     }
 
     assert {:ok, query_id} =
-             Manager.register(@default_graph_id, empty_root_query,
+             Manager.register(@graph_id, empty_root_query,
                on_match: fn match -> send(test_pid, {:init_match, match}) end
              )
 
     new_node_id = node_id(run_id, "fresh-node")
-    snapshot = NodeRouter.get_node_snapshot(new_node_id)
+    snapshot = NodeRouter.get_node_snapshot(@graph_id, new_node_id)
 
     assert_receive {:init_match, %{"nodeId" => ^new_node_id}}, 1_000
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
-    assert MapSet.member?(Manager.matched_node_ids(@default_graph_id, query_id), new_node_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
+    assert MapSet.member?(Manager.matched_node_ids(@graph_id, query_id), new_node_id)
 
     assert snapshot.standing_query_states[
              %SubpatternReference{standing_query_id: query_id, subpattern_id: "root"}
@@ -221,50 +214,51 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     }
 
     assert {:ok, query_id} =
-             Manager.register(@default_graph_id, self_loop_query,
+             Manager.register(@graph_id, self_loop_query,
                on_match: fn match -> send(test_pid, {:loop_match, match}) end
              )
 
     :ok =
-      NodeRouter.apply_write_operations(self_node_id, [
+      NodeRouter.apply_write_operations(@graph_id, self_node_id, [
         {:add_label, "Loop"},
         {:set_property, "active", true}
       ])
 
-    :ok = NodeRouter.apply_edge(self_node_id, "LOOP", self_node_id)
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    :ok = NodeRouter.apply_edge(@graph_id, {self_node_id, "LOOP", self_node_id})
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
 
     assert_receive {:loop_match, %{"nodeId" => ^self_node_id}}, 1_000
-    assert Manager.matched_node_ids(@default_graph_id, query_id) == MapSet.new([self_node_id])
+    assert Manager.matched_node_ids(@graph_id, query_id) == MapSet.new([self_node_id])
   end
 
   test "subscribing after node already matches immediately answers once and ignores duplicate subscriptions" do
     run_id = System.unique_integer([:positive])
     standing_query = Patterns.exfiltration()
-    assert :ok = Registry.put(standing_query)
+    assert :ok = Registry.put(@graph_id, standing_query)
 
     child_id = node_id(run_id, "late_sub_child")
     parent_id = node_id(run_id, "late_sub_parent")
     required_half_edge = {:outgoing, @event_edge_type, parent_id}
 
     :ok =
-      NodeRouter.apply_write_operations(child_id, [
+      NodeRouter.apply_write_operations(@graph_id, child_id, [
         {:set_property, "type", "WRITE"},
         {:add_half_edge, required_half_edge}
       ])
 
     # Pre-seed parent with root participation so it exists without holding the edge to child.
-    _parent_snapshot = NodeRouter.get_node_snapshot(parent_id)
+    _parent_snapshot = NodeRouter.get_node_snapshot(@graph_id, parent_id)
 
     :ok =
       NodeRouter.send_to_node(
+        @graph_id,
         child_id,
         {:subscribe_to_subpattern, "exfiltration", "write_event", parent_id, required_half_edge}
       )
 
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
 
-    parent_snapshot = NodeRouter.get_node_snapshot(parent_id)
+    parent_snapshot = NodeRouter.get_node_snapshot(@graph_id, parent_id)
 
     assert parent_snapshot.standing_query_states[
              %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "file"}
@@ -275,13 +269,14 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     # Duplicate subscription with same required half-edge leaves last_answers_sent intact.
     :ok =
       NodeRouter.send_to_node(
+        @graph_id,
         child_id,
         {:subscribe_to_subpattern, "exfiltration", "write_event", parent_id, required_half_edge}
       )
 
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
 
-    child_snapshot = NodeRouter.get_node_snapshot(child_id)
+    child_snapshot = NodeRouter.get_node_snapshot(@graph_id, child_id)
 
     assert child_snapshot.standing_query_states[
              %SubpatternReference{standing_query_id: "exfiltration", subpattern_id: "write_event"}
@@ -294,7 +289,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     run_id = System.unique_integer([:positive])
 
     assert {:ok, "exfiltration"} ==
-             Manager.register(@default_graph_id, Patterns.exfiltration(),
+             Manager.register(@graph_id, Patterns.exfiltration(),
                on_match: fn match -> send(test_pid, {:interleaved_match, match}) end
              )
 
@@ -360,20 +355,20 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     connect(run_id, "mixed_malicious_process", "mixed_malicious_send")
     connect(run_id, "mixed_benign_process", "mixed_benign_delete")
 
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
 
     malicious_file_id = node_id(run_id, "mixed_malicious_file")
 
     assert_receive {:interleaved_match, %{"fileId" => ^malicious_file_id}}, 1_000
     refute_receive {:interleaved_match, _other}, 50
 
-    assert Manager.matched_node_ids(@default_graph_id, "exfiltration") ==
+    assert Manager.matched_node_ids(@graph_id, "exfiltration") ==
              MapSet.new([malicious_file_id])
   end
 
   test "subscriptions grow exactly as candidate neighbors arrive" do
     run_id = System.unique_integer([:positive])
-    assert {:ok, "exfiltration"} == Manager.register(@default_graph_id, Patterns.exfiltration())
+    assert {:ok, "exfiltration"} == Manager.register(@graph_id, Patterns.exfiltration())
 
     file_id = node_id(run_id, "incremental_state_file")
     write_id = node_id(run_id, "incremental_state_write")
@@ -381,7 +376,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
 
     # The root participates immediately but has no neighbors to ask yet.
     file_state =
-      subpattern_state(NodeRouter.get_node_snapshot(file_id), %SubpatternReference{
+      subpattern_state(NodeRouter.get_node_snapshot(@graph_id, file_id), %SubpatternReference{
         standing_query_id: "exfiltration",
         subpattern_id: "file"
       })
@@ -392,12 +387,12 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     # One incoming event node makes the file ask it about every EVENT child
     # requirement, because all three share the same direction and edge type.
     write_node(run_id, "incremental_state_write", properties: [{"type", "WRITE"}], labels: [])
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
     connect(run_id, "incremental_state_write", "incremental_state_file")
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
 
     file_state =
-      subpattern_state(NodeRouter.get_node_snapshot(file_id), %SubpatternReference{
+      subpattern_state(NodeRouter.get_node_snapshot(@graph_id, file_id), %SubpatternReference{
         standing_query_id: "exfiltration",
         subpattern_id: "file"
       })
@@ -413,7 +408,7 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
              %NodeSubpattern{subpattern_id: "write_event", node_id: write_id} => true
            }
 
-    write_snapshot = NodeRouter.get_node_snapshot(write_id)
+    write_snapshot = NodeRouter.get_node_snapshot(@graph_id, write_id)
 
     write_state =
       subpattern_state(write_snapshot, %SubpatternReference{
@@ -452,12 +447,12 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     # A second candidate only adds its own subscriptions; it does not create a
     # spurious false answer or new subpattern state on the first node.
     write_node(run_id, "incremental_state_read", properties: [{"type", "READ"}], labels: [])
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
     connect(run_id, "incremental_state_read", "incremental_state_file")
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
 
     file_state =
-      subpattern_state(NodeRouter.get_node_snapshot(file_id), %SubpatternReference{
+      subpattern_state(NodeRouter.get_node_snapshot(@graph_id, file_id), %SubpatternReference{
         standing_query_id: "exfiltration",
         subpattern_id: "file"
       })
@@ -610,16 +605,22 @@ defmodule StreamingGraph.StandingQuery.IncrementalDeliveryTest do
     labels = Keyword.get(opts, :labels, [])
     property_ops = Enum.map(properties, fn {key, value} -> {:set_property, key, value} end)
     label_ops = Enum.map(labels, fn label -> {:add_label, label} end)
-    :ok = NodeRouter.apply_write_operations(node_id(run_id, name), property_ops ++ label_ops)
+
+    :ok =
+      NodeRouter.apply_write_operations(
+        @graph_id,
+        node_id(run_id, name),
+        property_ops ++ label_ops
+      )
   end
 
   defp connect(run_id, source_name, target_name) do
     :ok =
-      NodeRouter.apply_edge(
+      NodeRouter.apply_edge(@graph_id, {
         node_id(run_id, source_name),
         @event_edge_type,
         node_id(run_id, target_name)
-      )
+      })
   end
 
   defp node_id(run_id, name), do: NodeId.from_values(["incremental-delivery", run_id, name])

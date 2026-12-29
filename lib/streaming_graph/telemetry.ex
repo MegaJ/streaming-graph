@@ -31,7 +31,7 @@ defmodule StreamingGraph.Telemetry do
 
   * `[:streaming_graph, :watermark, :committed]`
 
-  Use `event_name/1` to look a name up by key and `node_started/1` to emit the
+  Use `event_name/1` to look a name up by key and `node_started/2` to emit the
   node lifecycle event.
   """
 
@@ -88,11 +88,5 @@ defmodule StreamingGraph.Telemetry do
       graph_id: graph_id,
       node_id: node_id
     })
-  end
-
-  @doc "Transitional shim: emits the node lifecycle event for the default graph."
-  @spec node_started(NodeState.node_id()) :: :ok
-  def node_started(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
-    node_started(StreamingGraph.default_graph_id(), node_id)
   end
 end
