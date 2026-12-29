@@ -1,6 +1,4 @@
 defmodule StreamingGraph.Benchmark.NodeMessageAccumulationTest do
-  use ExUnit.Case, async: false
-
   @moduledoc """
   Decision benchmark for how `Node.evaluate_all_participating/1` accumulates
   per-subpattern message batches (GitHub #54, ticket sg-r9y.2).
@@ -34,10 +32,15 @@ defmodule StreamingGraph.Benchmark.NodeMessageAccumulationTest do
   measurements.
   """
 
-  @moduletag :benchmark_decision
+  use ExUnit.Case, async: false
 
   alias StreamingGraph.TestSupport.NodeMessageAccumulationStrategies, as: Strategies
   alias StreamingGraph.TestSupport.NodeMessageAccumulationWorkload, as: Workload
+
+  # The benchee run legitimately needs a couple of minutes; the default test
+  # timeout is 60 s (ExUnit timeout, unrelated to the benchmark tag).
+  @moduletag timeout: 300_000
+  @moduletag :benchmark_decision
 
   # The current production pattern first; the alternatives from the #48 review
   # and #54 follow in the order they were proposed.
