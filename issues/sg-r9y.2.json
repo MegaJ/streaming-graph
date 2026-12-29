@@ -4,14 +4,15 @@
     "sg-r9y.1"
   ],
   "blocks": [],
+  "closed_at": "2026-12-29T09:58:35Z",
   "created": "2026-12-29T09:22:25Z",
   "description": "First A/B subject per #54. test/streaming_graph/benchmark/node_message_accumulation_benchmark_test.exs with @moduletag :benchmark_decision: [batch | acc] |\u003e Enum.reverse |\u003e List.flatten vs ++ append vs Enum.flat_map vs flat_map_reduce, inputs 1/10/100 messages x small/large subpattern fan-out, time + memory (benchee native) + reductions (:erlang.statistics(:reductions) diff). Also evaluate whether Enum.sort/1 at node.ex:418 is droppable (protocol correct under any interleaving; correctness test if removed). Deliverable: recommendation posted as comment on GitHub #54; suite then deleted or promoted per lifecycle policy. mix ci green.",
   "id": "sg-r9y.2",
   "labels": [],
   "parent": "sg-r9y",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "PR-2 (GitHub #54): decision benchmark for Node.evaluate_all_participating message accumulation",
   "type": "task",
-  "updated_at": "2026-12-29T09:38:08Z"
+  "updated_at": "2026-12-29T09:58:35Z"
 }
