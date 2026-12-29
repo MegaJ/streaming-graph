@@ -1,0 +1,191 @@
+defmodule StreamingGraph.StandingQuery.OutputTest do
+  use ExUnit.Case, async: true
+
+  import ExUnit.CaptureLog
+
+  alias StreamingGraph.Cypher
+  alias StreamingGraph.InFlightCounter
+  alias StreamingGraph.NodeId
+  alias StreamingGraph.NodeRouter
+  alias StreamingGraph.StandingQuery.Output
+  alias StreamingGraph.Testing
+  alias StreamingGraph.Testing.PrivateGraph
+
+  @graph_id PrivateGraph.unique_id("standing-query-output-test")
+
+  setup do
+    :ok = PrivateGraph.start!(@graph_id)
+  end
+
+  describe "deliver_match/4" do
+    test "delivers the match row as is when the output has no enrichment query" do
+      test_pid = self()
+      match = %{"fileId" => NodeId.from_values(["output-test", "file"])}
+
+      output = %Output{
+        name: "raw-match",
+        destination: {:callback, fn row -> send(test_pid, {:row, row, self()}) end}
+      }
+
+      assert :ok = Output.deliver_match(@graph_id, "exfiltration", [output], match)
+      assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+
+      assert_received {:row, ^match, task_pid}
+      assert task_pid != test_pid
+      assert 0 == InFlightCounter.read(@graph_id)
+    end
+
+    test "delivers each enrichment row to the destination callback" do
+      test_pid = self()
+      node_id = NodeId.from_values(["output-test", "enriched-node"])
+      :ok = NodeRouter.apply_write_operations(@graph_id, node_id, [{:set_property, "value", 42}])
+
+      {:ok, plan} =
+        Cypher.parse_and_lower_one_shot_query(
+          "MATCH (n) WHERE id(n) = $that.nodeId RETURN n.value AS value",
+          []
+        )
+
+      output = %Output{
+        name: "enriched",
+        parameter_name: "that",
+        enrichment_plan: plan,
+        destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+      }
+
+      assert :ok =
+               Output.deliver_match(@graph_id, "exfiltration", [output], %{"nodeId" => node_id})
+
+      assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+      assert_received {:row, %{"value" => 42}}
+      refute_received {:row, _other}
+    end
+
+    test "binds the match under a custom parameter_name" do
+      test_pid = self()
+      node_id = NodeId.from_values(["output-test", "custom-parameter"])
+      :ok = NodeRouter.apply_write_operations(@graph_id, node_id, [{:set_property, "value", 7}])
+
+      {:ok, plan} =
+        Cypher.parse_and_lower_one_shot_query(
+          "MATCH (n) WHERE id(n) = $matched.nodeId RETURN n.value AS value",
+          []
+        )
+
+      output = %Output{
+        name: "custom-parameter",
+        parameter_name: "matched",
+        enrichment_plan: plan,
+        destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+      }
+
+      assert :ok =
+               Output.deliver_match(@graph_id, "exfiltration", [output], %{"nodeId" => node_id})
+
+      assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+      assert_received {:row, %{"value" => 7}}
+    end
+
+    test "logs enrichment failures with the output names without invoking the callback" do
+      test_pid = self()
+      node_id = NodeId.from_values(["output-test", "failing-enrichment"])
+
+      {:ok, plan} =
+        Cypher.parse_and_lower_one_shot_query(
+          "MATCH (n) WHERE id(n) = $that.nodeId RETURN n.value AS value",
+          []
+        )
+
+      # parameter_name "other" leaves $that unbound, so the enrichment plan fails.
+      output = %Output{
+        name: "broken-enrichment",
+        parameter_name: "other",
+        enrichment_plan: plan,
+        destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+      }
+
+      log =
+        capture_log(fn ->
+          assert :ok =
+                   Output.deliver_match(@graph_id, "exfiltration", [output], %{
+                     "nodeId" => node_id
+                   })
+
+          assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+        end)
+
+      assert log =~ "exfiltration"
+      assert log =~ "broken-enrichment"
+      assert log =~ "enrichment failed"
+      refute_received {:row, _row}
+      assert 0 == InFlightCounter.read(@graph_id)
+    end
+
+    test "isolates destination callback failures between outputs" do
+      test_pid = self()
+      match = %{"fileId" => NodeId.from_values(["output-test", "isolation"])}
+
+      failing_output = %Output{
+        name: "raising-output",
+        destination: {:callback, fn _row -> raise "boom" end}
+      }
+
+      healthy_output = %Output{
+        name: "healthy-output",
+        destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+      }
+
+      log =
+        capture_log(fn ->
+          assert :ok =
+                   Output.deliver_match(
+                     @graph_id,
+                     "exfiltration",
+                     [failing_output, healthy_output],
+                     match
+                   )
+
+          assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+        end)
+
+      assert_received {:row, ^match}
+      assert log =~ "exfiltration"
+      assert log =~ "raising-output"
+      assert log =~ "boom"
+      assert 0 == InFlightCounter.read(@graph_id)
+    end
+
+    test "keeps the output in flight until the destination callback returns" do
+      test_pid = self()
+      match = %{"fileId" => NodeId.from_values(["output-test", "blocking"])}
+
+      blocking_output = %Output{
+        name: "blocking-output",
+        destination:
+          {:callback,
+           fn row ->
+             send(test_pid, {:started, self()})
+
+             receive do
+               :continue -> :ok
+             end
+
+             send(test_pid, {:delivered, row})
+           end}
+      }
+
+      assert :ok = Output.deliver_match(@graph_id, "exfiltration", [blocking_output], match)
+      assert_receive {:started, task_pid}, 1_000
+      assert InFlightCounter.read(@graph_id) > 0
+
+      assert_raise RuntimeError, ~r/timed out after 30 ms waiting for quiescence/, fn ->
+        Testing.wait_for_quiescence(@graph_id, 30)
+      end
+
+      send(task_pid, :continue)
+      assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+      assert_received {:delivered, ^match}
+      assert 0 == InFlightCounter.read(@graph_id)
+    end
+  end
+end
