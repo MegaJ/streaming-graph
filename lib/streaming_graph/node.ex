@@ -54,12 +54,6 @@ defmodule StreamingGraph.Node do
     )
   end
 
-  @doc "Transitional shim: starts the node in the default graph."
-  @spec start_link(NodeState.node_id()) :: GenServer.on_start()
-  def start_link(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
-    start_link(StreamingGraph.default_graph_id(), node_id)
-  end
-
   @doc "Returns a temporary child specification for one node of the addressed graph."
   @spec child_spec(Graphs.graph_id(), NodeState.node_id()) :: map()
   def child_spec(graph_id, node_id)
@@ -70,12 +64,6 @@ defmodule StreamingGraph.Node do
       restart: :temporary,
       type: :worker
     }
-  end
-
-  @doc "Transitional shim: child specification for the default graph."
-  @spec child_spec(NodeState.node_id()) :: map()
-  def child_spec(node_id) when is_binary(node_id) and byte_size(node_id) == 16 do
-    child_spec(StreamingGraph.default_graph_id(), node_id)
   end
 
   @impl GenServer

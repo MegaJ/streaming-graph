@@ -22,11 +22,11 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
   end
 
   # The three tests below deliberately cover the ASYNC delivery path: each edge
-  # is delivered as two raw `{:add_half_edge, _}` casts through send_to_node/2
+  # is delivered as two raw `{:add_half_edge, _}` casts through send_to_node/3
   # (the exact shape a propagated delivery takes), tracked by InFlightCounter
   # and settled with wait_for_quiescence. They keep that coverage after the
   # #169 removal of NodeRouter.create_edge/3. Seeding-only call sites use
-  # the synchronous NodeRouter.apply_edge/3 instead.
+  # the synchronous NodeRouter.apply_edge/2 instead.
 
   test "delivered half-edge casts write reciprocal halves to both endpoints" do
     source_id = fresh_node_id("source")

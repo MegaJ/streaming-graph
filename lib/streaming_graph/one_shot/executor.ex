@@ -286,7 +286,7 @@ defmodule StreamingGraph.OneShot.Executor do
   # way. Both go through the shared write-batch path, which groups the
   # operations by node id and applies one direct write batch per node.
   # A create_edge step creates one edge per binding through
-  # NodeRouter.apply_edge/3, which returns only after both endpoints applied
+  # NodeRouter.apply_edge/2, which returns only after both endpoints applied
   # their half-edges. Every step maps bindings to bindings — expand and scan
   # add variables, so they bind — but create_edge is pure creation: the edge
   # carries no data in tier 0, so each binding maps to itself. Concretely,

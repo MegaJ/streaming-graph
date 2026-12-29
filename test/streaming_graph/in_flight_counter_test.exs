@@ -34,12 +34,4 @@ defmodule StreamingGraph.InFlightCounterTest do
 
     assert :ok = InFlightCounter.decrement(@graph_id)
   end
-
-  test "reset sets the addressed graph's count to zero" do
-    assert :ok = InFlightCounter.increment(@graph_id)
-
-    assert :ok = InFlightCounter.reset(@graph_id)
-
-    assert 0 == InFlightCounter.read(@graph_id)
-  end
 end

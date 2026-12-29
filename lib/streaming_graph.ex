@@ -39,8 +39,10 @@ defmodule StreamingGraph do
   """
   @spec run_query(Graphs.graph_id(), String.t(), map(), Cypher.options()) ::
           {:ok, [row()]} | {:error, Error.t()}
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   def run_query(graph_id, query_text, parameters \\ %{}, options \\ [])
 
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   def run_query(graph_id, query_text, parameters, options)
       when is_binary(graph_id) and is_map(parameters) do
     with {:ok, plan} <- Cypher.parse_and_lower_one_shot_query(query_text, options) do
@@ -48,16 +50,9 @@ defmodule StreamingGraph do
     end
   end
 
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   def run_query(_graph_id, _query_text, _parameters, _options),
     do: {:error, Error.new(:semantic, "parameters must be a map")}
-
-  @doc """
-  Returns the conventional default graph id, `"default"`.
-
-  Temporary: removed once the remaining suites migrate to private graphs.
-  """
-  @spec default_graph_id() :: Graphs.graph_id()
-  def default_graph_id, do: "default"
 
   @doc """
   Starts a graph instance under the application supervisor.

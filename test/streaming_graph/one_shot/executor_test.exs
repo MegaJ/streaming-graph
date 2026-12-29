@@ -1221,9 +1221,9 @@ defmodule StreamingGraph.OneShot.ExecutorTest do
       assert message =~ "DELETE"
     end
 
-    # A SET query now executes its write steps through run_query/3: the graph
+    # A SET query now executes its write steps through run_query/4: the graph
     # holds the written property and label after the query returns.
-    test "a SET query through run_query/3 writes to the graph" do
+    test "a SET query through run_query/4 writes to the graph" do
       assert {:ok, []} =
                StreamingGraph.run_query(
                  @graph_id,

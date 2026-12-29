@@ -30,7 +30,7 @@ defmodule StreamingGraph.GraphsTest do
   end
 
   describe "fetch_component/2" do
-    test "resolves each live component of the default graph" do
+    test "resolves each live component of the host-owned graph" do
       assert is_pid(Graphs.fetch_component(@graph_id, :node_supervisor))
 
       assert :ets.info(Graphs.fetch_component(@graph_id, :standing_query_registry)) !=
@@ -64,7 +64,7 @@ defmodule StreamingGraph.GraphsTest do
   end
 
   describe "fetch_context/1" do
-    test "builds a context of the default graph's live handles for inspection" do
+    test "builds a context of the host-owned graph's live handles for inspection" do
       assert %Context{} = context = Graphs.fetch_context(@graph_id)
 
       assert context.graph_id == @graph_id

@@ -135,7 +135,7 @@ StreamingGraph.Graph.Supervisor (one per graph id; started by the host)
 ```
 
 - **One GenServer per node**, started lazily on first message by `NodeRouter`. Starting races are handled by `start_link` returning `{:error, {:already_started, pid}}`.
-- **`NodeRouter.send_to_node(node_id, message)`** is the only way to address a node. It looks up or starts the process and does a `GenServer.cast`.
+- **`NodeRouter.send_to_node(graph_id, node_id, message)`** is the only way to address a node. It looks up or starts the process and does a `GenServer.cast`.
 - Mailbox ordering is guaranteed only between one sender and one receiver. **The algorithm must be correct under any interleaving.** Never rely on global ordering.
 - Node processes are `:temporary`. If one crashes, its state is lost; let tests fail loudly. (Persistence later makes this recoverable.)
 - A `GenServer.call` is used only for reads (`:get_node_snapshot`) and for **direct** write batches from the executor, which returns `:ok` once the writes are applied (not once standing-query cascades finish). Propagated/cascade messages stay casts.
@@ -150,7 +150,7 @@ One BEAM application can host multiple independent graph instances. Each instanc
 
 Motivation:
 
-- **Test isolation by construction.** Every suite that touches graph state starts a private instance and never sees another suite's nodes, standing queries, or in-flight messages. Standing-query suites can then run with `async: true` instead of the current `clear_live_nodes` / `InFlightCounter.reset` cross-suite discipline.
+- **Test isolation by construction.** Every suite that touches graph state starts a private instance and never sees another suite's nodes, standing queries, or in-flight messages. Standing-query suites then run with `async: true` instead of cross-suite cleanup.
 - **Clean dynamic lifecycle.** `StreamingGraph.stop_graph/1` kills everything an instance owns at once, so teardown is one call rather than a per-suite cleanup convention that every suite must remember (see the leak described in issue #40).
 - **Embedding.** A host application can run two independent graphs side by side (separate tenants or workloads).
 
@@ -165,7 +165,7 @@ The library application starts no graph at boot: `StreamingGraph.Application` st
 - **Dynamically:** `StreamingGraph.start_graph/1` starts a `StreamingGraph.Graph.Supervisor` under `StreamingGraph.Supervisor`, and `StreamingGraph.stop_graph/1` stops it. Starting an id that is already running — including one owned by a host supervision tree — returns `{:error, {:already_started, graph_supervisor_pid}}`. Stopping an unknown id returns `{:error, :not_running}`.
 - **Declaratively:** the host puts `{StreamingGraph.Graph.Supervisor, graph_id}` in its own supervision tree; the host supervisor starts, restarts, and stops that graph. `StreamingGraph.stop_graph/1` does not reach into another supervisor and returns `{:error, :not_managed}` for such a graph, leaving it running.
 
-Stopping a managed graph kills its supervisor: the graph's ETS table, its `:atomics` reference, and every node process it owns die with it. For the existing (pre-migration) test suites, `test/test_helper.exs` starts the default graph (`StreamingGraph.default_graph_id/0`) at test start until sg-vuu.5 migrates them to private graphs.
+Stopping a managed graph kills its supervisor: the graph's ETS table, its `:atomics` reference, and every node process it owns die with it.
 
 #### Per graph vs shared
 
@@ -186,7 +186,7 @@ Node ids are unchanged by scoping. Each graph owns its own node-registry ETS tab
 
 #### Tests
 
-Suites that touch graph state start a private instance with `ExUnit.start_supervised!` and pass its graph id to every entry point they call. `StreamingGraph.Testing.wait_for_quiescence/2` takes the graph id and reads that graph's in-flight counter. Module-name conveniences that delegate to the default graph exist only as transitional shims during the migration and are removed once all suites have migrated. Until sg-vuu.5 migrates the existing suites to private graphs, `test/test_helper.exs` starts the default graph for the test run.
+Suites that touch graph state start a private instance with `ExUnit.start_supervised!` and pass its graph id to every entry point they call. `StreamingGraph.Testing.PrivateGraph` generates a graph id from a fixed per-suite prefix plus a random hash and starts the graph under ExUnit's per-test supervisor, so every test gets a fresh graph that dies with it and suites run with `async: true`. Only the application supervision test stays `async: false`. No default graph is started by the application or by `test/test_helper.exs`. `StreamingGraph.Testing.wait_for_quiescence/2` takes the graph id and reads that graph's in-flight counter.
 
 ---
 
@@ -239,7 +239,7 @@ Creating an edge changes the **physical graph**: two half-edge records land in t
 
 One entry point delivers these operations:
 
-- `NodeRouter.apply_edge(source_id, edge_type, target_id)` is synchronous: each half-edge is a direct write batch sent with `GenServer.call`, and the function returns `:ok` only after both endpoints applied theirs. The one-shot executor uses it, so a query (and therefore an ingest) returns only after its edges exist. Callers that do not need to know when the edge exists send the two `{:add_half_edge, _}` casts themselves through `send_to_node/2`, which stays asynchronous.
+- `NodeRouter.apply_edge(graph_id, {source_id, edge_type, target_id})` is synchronous: each half-edge is a direct write batch sent with `GenServer.call`, and the function returns `:ok` only after both endpoints applied theirs. The one-shot executor uses it, so a query (and therefore an ingest) returns only after its edges exist. Callers that do not need to know when the edge exists send the two `{:add_half_edge, _}` casts themselves through `send_to_node/3`, which stays asynchronous.
 
 ---
 
@@ -499,7 +499,7 @@ Worked example, the enrichment query of section 10.2 with one match. Anchoring p
 
 Every step maps each input binding to zero or more output bindings, so anchors and expands can produce cartesian products.
 
-Node state is read with `NodeRouter.get_node_snapshot/1` through a **per-query snapshot cache**: the first read of a node in a query fetches its state, later reads in the same query reuse it, and each write the query issues refreshes the entry (section 9.4). Anchoring computes an id and reads nothing; a node process starts on the first read or write. Shared with the standing-query engine: `Evaluator.predicate_holds?/2` and `Evaluator.neighbor_ids/3` are the only functions that interpret `NodeState`.
+Node state is read with `NodeRouter.get_node_snapshot/2` through a **per-query snapshot cache**: the first read of a node in a query fetches its state, later reads in the same query reuse it, and each write the query issues refreshes the entry (section 9.4). Anchoring computes an id and reads nothing; a node process starts on the first read or write. Shared with the standing-query engine: `Evaluator.predicate_holds?/2` and `Evaluator.neighbor_ids/3` are the only functions that interpret `NodeState`.
 
 ### 9.2 Anchoring
 
@@ -539,7 +539,7 @@ end
 | `expand` | For each binding, read the `from_variable` snapshot and follow half-edges of the given direction and type (direction is from `from_variable`'s point of view). If `to_variable` is unbound, emit one binding per neighbor; if it is already bound, keep the binding only when the half-edge to that node exists. That second case is the cycle check. |
 | `filter` | Keep the bindings where the expression evaluates to `true`. State-level structs (`Property`, `HasLabel`) read through the context's node-snapshot lookup; only `Function` structs dispatch to the pure catalog (section 10.6). |
 | `set_property`, `set_label` | Write operations applied per section 9.5. Bindings are unchanged. |
-| `create_edge` | For each binding, create the edge with `NodeRouter.apply_edge/3`. Bindings are unchanged. |
+| `create_edge` | For each binding, create the edge with `NodeRouter.apply_edge/2`. Bindings are unchanged. |
 | `project` | Turn each binding into a result row: evaluate every item and pair it with its column name. A node value stays a 16-byte node id. `distinct?` removes duplicate rows. |
 
 `columns` lists the output column names in order: the alias when present, otherwise the variable name, otherwise the expression's source text.
@@ -566,7 +566,7 @@ For an ingest query (section 10.2), where every variable is anchored, the plan r
 }
 ```
 
-The struct is built once from the query text; the executor's fixed algorithm turns each binding into an id computation and each write into `NodeRouter.apply_write_operations/2` or `apply_edge/3` calls, once per record. Nothing is generated per record. The same plan struct also serves ad hoc queries, where walking order matters and the `expand` steps carry it.
+The struct is built once from the query text; the executor's fixed algorithm turns each binding into an id computation and each write into `NodeRouter.apply_write_operations/3` or `apply_edge/2` calls, once per record. Nothing is generated per record. The same plan struct also serves ad hoc queries, where walking order matters and the `expand` steps carry it.
 
 ### 9.4 Semantics
 
@@ -578,7 +578,7 @@ The struct is built once from the query text; the executor's fixed algorithm tur
 
 ### 9.5 Writes during a query
 
-Each `set_property` or `set_label` step first evaluates its expression for every binding (reads). Consecutive `set_property` and `set_label` steps are then merged, so one `SET` clause costs one batch per node instead of one per item. The executor groups the resulting operations by node id **in binding order** and sends one direct write batch per node with `NodeRouter.apply_write_operations/2`. The executor continues once every batch is applied. The ack confirms that any standing-query cascades the writes triggered have been dispatched. Cascades are casts and continue asynchronously; they are never part of the executor's call tree. `create_edge` steps call `NodeRouter.apply_edge/3` once per binding, which is also synchronous.
+Each `set_property` or `set_label` step first evaluates its expression for every binding (reads). Consecutive `set_property` and `set_label` steps are then merged, so one `SET` clause costs one batch per node instead of one per item. The executor groups the resulting operations by node id **in binding order** and sends one direct write batch per node with `NodeRouter.apply_write_operations/3`. The executor continues once every batch is applied. The ack confirms that any standing-query cascades the writes triggered have been dispatched. Cascades are casts and continue asynchronously; they are never part of the executor's call tree. `create_edge` steps call `NodeRouter.apply_edge/2` once per binding, which is also synchronous.
 
 ---
 
@@ -600,10 +600,10 @@ query text
   -> Cypher.parse_and_lower_standing_query/2   -> %StandingQuery{}    (section 8)
   -> Cypher.parse_and_lower_one_shot_query/2   -> %OneShot.Plan{}     (sections 9.3 and 10.5)
   -> StandingQuery.Manager.register/2          (section 8.7)
-  -> OneShot.Executor.run/2                    -> rows (section 9)
+  -> OneShot.Executor.run/3                    -> rows (section 9)
 ```
 
-Every failure is `{:error, %Cypher.Error{}}`. `kind` is `:syntax` (the parser, with a byte span), `:semantic` (the parser's analysis against the function catalog, or a runtime error such as a missing parameter or an unknown function), `:unsupported` (lowering or execution met a construct outside the supported tier), `:port`, `:invalid_utf8`, or `:internal`. **Lower once, reuse the result.** Ingest lowers its query once per call and enrichment queries are lowered once at registration; `run_query/3` lowers on every call.
+Every failure is `{:error, %Cypher.Error{}}`. `kind` is `:syntax` (the parser, with a byte span), `:semantic` (the parser's analysis against the function catalog, or a runtime error such as a missing parameter or an unknown function), `:unsupported` (lowering or execution met a construct outside the supported tier), `:port`, `:invalid_utf8`, or `:internal`. **Lower once, reuse the result.** Ingest lowers its query once per call and enrichment queries are lowered once at registration; `run_query/4` lowers on every call.
 
 Each lowering module maps one AST kind to one IR kind: `Normalizer.Decypher.Expression` (expressions), `Normalizer.Decypher.Pattern` (paths, nodes, relationships), `Normalizer.Decypher` (standing queries), and `Normalizer.Decypher.OneShot` (plans). CI rejects duplicated code (`ex_dna --max-clones 0`), so new lowering reuses these modules instead of copying them.
 
@@ -796,7 +796,7 @@ StreamingGraph.ingest_ndjson_file(path, ingest_query_text, options \\ []) ::
 - Options: `:max_concurrency`, `:parameter_name`, and the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
 - **Many streams at once.** Concurrent calls are independent callers that lower their own queries and send write batches to the shared graph, so calls with different files or different queries interleave safely. Standing queries are global to the graph, so one match may be completed by records from several streams.
 - **Per-stream state.** In M6 the library keeps none: one call is one complete pass over one file, and the only recovery is running it again — correct, because write operations are set-like (section 6), so a replay converges to the same state. A stream that must resume rather than replay needs per-stream state (at least a read pointer): a Kafka consumer tracks its watermark so it knows where to read after a restart, a file follower starts at a byte offset. In M6 the caller owns that state. A library-owned stateful source is a later milestone, together with the non-file sources themselves; the MVP supports NDJSON files only.
-- The call returns only after every record's writes have been applied, because the executor's writes are synchronous (section 9.5). Standing-query cascades may still be running; `Testing.wait_for_quiescence/1` waits for them.
+- The call returns only after every record's writes have been applied, because the executor's writes are synchronous (section 9.5). Standing-query cascades may still be running; `Testing.wait_for_quiescence/2` waits for them.
 - Blank lines are skipped. Malformed JSON lines are counted and logged with their line number; they are not fatal. A record whose plan fails (a missing parameter, for example) is logged with its line number and counted as failed; it does not abort the ingest.
 - The summary is `%{records: n, applied: n, malformed_lines: n, failed: n}`: `records` counts decoded lines, `applied` the records whose plan ran without error.
 
@@ -820,7 +820,7 @@ StreamingGraph.ingest_ndjson_file(path, ingest_query_text, options \\ []) ::
 ```
 
 - `query` is lowered once with `Cypher.parse_and_lower_standing_query/2` at registration. An optional `enrichment_query` is also lowered once at registration, into the shared `Expression` IR (section 10.6) plus the pattern, filters, and projections it needs. `mode` must be `:distinct_id`. The `standing_query_id` is the query's `name` (a stable id provider is tracked separately as sg-jj9).
-- On a match the manager records it and invokes its `on_match` callback; `register_standing_query/1` builds that callback from the outputs. **Enrichment and delivery never run in the manager process.** For each output the callback starts a task under `StreamingGraph.TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/1` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task calls the destination callback with every row and decrements the counter in an `after` block.
+- On a match the manager records it and invokes its `on_match` callback; `register_standing_query/1` builds that callback from the outputs. **Enrichment and delivery never run in the manager process.** For each output the callback starts a task under `StreamingGraph.TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/2` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task calls the destination callback with every row and decrements the counter in an `after` block.
 - An error in an enrichment query or in a destination callback is logged with the standing-query and output names. It never crashes the manager and never stops the other outputs.
 - `{:callback, fun}` is the only destination in the MVP; the shape leaves room for others.
 
@@ -829,20 +829,21 @@ StreamingGraph.ingest_ndjson_file(path, ingest_query_text, options \\ []) ::
 ## 12. Public API (MVP)
 
 ```elixir
-StreamingGraph.run_query(query_text, parameters \\ %{}, options \\ []) ::
+StreamingGraph.run_query(graph_id, query_text, parameters \\ %{}, options \\ []) ::
   {:ok, [row]} | {:error, StreamingGraph.Cypher.Error.t()}
 StreamingGraph.register_standing_query(definition) ::
   {:ok, StandingQuery.standing_query_id()}
   | {:error, StreamingGraph.Cypher.Error.t() | {:invalid_definition, description}}
 StreamingGraph.ingest_ndjson_file(path, ingest_query_text, options \\ []) ::
   {:ok, StreamingGraph.Ingest.summary()} | {:error, StreamingGraph.Cypher.Error.t() | term()}
-StreamingGraph.Testing.wait_for_quiescence(timeout_in_milliseconds \\ 5_000)
+StreamingGraph.Testing.wait_for_quiescence(graph_id, timeout_in_milliseconds \\ 5_000)
 ```
 
 - A `row` is a map of column name to Cypher value (section 9.1); a node value is its 16-byte node id.
 - `parameters` is a map of `String.t() => term()`. `options` are the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
 - `definition` is the map shown in section 11.2. A malformed definition (an unknown mode, a missing name, or an output without a destination) returns `{:error, {:invalid_definition, description}}`.
-- Starting the engine is not part of this API: the application supervision tree does it (section 5).
+- The application supervision tree starts only the shared `StreamingGraph.Graphs` registry and optional parser port; hosts start graphs with `StreamingGraph.start_graph/1` or a `StreamingGraph.Graph.Supervisor` child (section 5.2).
+- Every graph-scoped entry point takes the graph id as its first argument.
 
 ---
 
@@ -857,7 +858,7 @@ lib/streaming_graph/node_id.ex                 idFrom values, canonical encoding
 lib/streaming_graph/node.ex                    GenServer
 lib/streaming_graph/node_state.ex
 lib/streaming_graph/node_registry.ex
-lib/streaming_graph/node_router.ex             send_to_node/2, get_node_snapshot/1, apply_write_operations/2, apply_edge/3 (M6)
+lib/streaming_graph/node_router.ex             send_to_node/3, get_node_snapshot/2, apply_write_operations/3, apply_edge/2 (M6)
 lib/streaming_graph/half_edge.ex
 lib/streaming_graph/write_operations.ex        apply_write_operation/2
 lib/streaming_graph/standing_query.ex          structs
@@ -885,7 +886,8 @@ lib/streaming_graph/one_shot/plan.ex           plan IR (M6, section 9.3)
 lib/streaming_graph/one_shot/expression.ex     expression evaluation against a binding (M6)
 lib/streaming_graph/one_shot/executor.ex       step execution (M6, section 9)
 lib/streaming_graph/ingest.ex                  ingest_ndjson_file/3 (M6, section 11.1)
-lib/streaming_graph/testing.ex                 quiescence, helpers
+lib/streaming_graph/testing.ex                 quiescence helper
+test/support/private_graph.ex                  private per-test graph ids and startup
 test/support/batch_matcher.ex                  brute-force oracle (section 14.2)
 test/support/synthetic_apt_data.ex             write-operation fixture generator (M3 and M4 tests)
 test/support/synthetic_apt_records.ex          NDJSON record generator (M6, section 14.3)
@@ -913,7 +915,7 @@ Write a **brute-force batch matcher** (`BatchMatcher`) over a plain in-memory ma
 
 1. Generate a random small graph (nodes with a `type` property, edges with types) and a random tree pattern.
 2. Feed the graph's operations to the engine in a **random order, with random duplicates**.
-3. `wait_for_quiescence`.
+3. `wait_for_quiescence(graph_id)`.
 4. Assert the set of matched root ids equals the oracle's result.
 
 This one property covers half-edge races, duplicate delivery, and lost updates. It is the most important test in the project.
@@ -966,8 +968,8 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 - **M6.4. Shared pattern lowering.** Path, node, and relationship lowering moved into `Normalizer.Decypher.Pattern` with no behavior change. *Done when:* the existing standing-query tests pass unchanged.
 - **M6.5. Plan IR and read-only lowering.** `OneShot.Plan`, the `Normalizer.OneShot` behaviour, and the lowering of `MATCH`, `WHERE`, and `RETURN`. *Done when:* anchoring, scan, expand order, cycle check, filter placement, and projection each have a test.
 - **M6.6. Write clauses and multi-part lowering.** `SET`, `CREATE`, and `WITH`. *Done when:* both ingest queries and the enrichment query lower to the exact documented plans.
-- **M6.7. Executor read path.** Anchor, expand, filter, and project steps, and `run_query/3`. *Done when:* queries against a hand-written graph return the expected rows and scans warn.
-- **M6.8. Executor write path.** `anchor`, `filter`, the write steps, and `NodeRouter.apply_edge/3`. *Done when:* one record of each ingest query builds the expected graph and a second run changes nothing.
+- **M6.7. Executor read path.** Anchor, expand, filter, and project steps, and `run_query/4`. *Done when:* queries against a hand-written graph return the expected rows and scans warn.
+- **M6.8. Executor write path.** `anchor`, `filter`, the write steps, and `NodeRouter.apply_edge/2`. *Done when:* one record of each ingest query builds the expected graph and a second run changes nothing.
 - **M6.9. Ingest.** `ingest_ndjson_file/3`. *Done when:* shuffled and duplicated lines produce the same graph, malformed lines are counted, and the query is lowered once per call.
 - **M6.10. Outputs with enrichment.** `register_standing_query/1`, `StandingQuery.Output`, and `TaskSupervisor`. *Done when:* a match runs the enrichment query and delivers its rows outside the manager process, and callback errors are isolated.
 - **M6.11. Acceptance from Cypher text.** Synthetic NDJSON records and the section 2.3 test in the default suite.
