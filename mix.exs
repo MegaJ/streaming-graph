@@ -141,6 +141,12 @@ defmodule StreamingGraph.MixProject do
         # Analysis tools ex_check doesn't know about stay sequential here.
         "ex_dna --max-clones 0",
         "reach.check --arch --smells"
+      ],
+      # Regenerates committed data fixtures first, then runs the suite against
+      # the regenerated files (Jest -u style).
+      fixtures: [
+        "cmd mix test --only regenerate_fixtures",
+        "cmd mix test"
       ]
     ]
   end
