@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [
     "sg-r9y.2",
@@ -13,7 +13,7 @@
   "labels": [],
   "parent": "sg-r9y",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "PR-1: benchmark scaffolding — benchee + eflame deps, benchmark tag config, test/support/benchmark, docs/BENCHMARKING.md",
   "type": "task",
   "updated_at": "2026-12-29T09:22:33Z"
