@@ -39,6 +39,14 @@ defmodule StreamingGraph.StandingQuery.Output do
           enrichment_plan: Plan.t() | nil
         }
 
+  # Everything one output delivery needs.
+  @typep delivery :: %{
+           graph_id: Graphs.graph_id(),
+           standing_query_id: StandingQuery.standing_query_id(),
+           output: t(),
+           match: StreamingGraph.StandingQuery.Manager.match()
+         }
+
   defstruct [:name, :destination, :enrichment_plan, parameter_name: @default_parameter_name]
 
   @doc """
@@ -54,28 +62,33 @@ defmodule StreamingGraph.StandingQuery.Output do
           [t()],
           StreamingGraph.StandingQuery.Manager.match()
         ) :: :ok
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   def deliver_match(graph_id, standing_query_id, outputs, match)
       when is_binary(graph_id) and is_binary(standing_query_id) and is_list(outputs) and
              is_map(match) do
-    Enum.each(outputs, &start_delivery_task(graph_id, standing_query_id, &1, match))
+    Enum.each(outputs, fn output ->
+      :ok =
+        start_delivery_task(%{
+          graph_id: graph_id,
+          standing_query_id: standing_query_id,
+          output: output,
+          match: match
+        })
+    end)
   end
 
   # Increments the counter before scheduling the task so the match's own
   # counter decrement in the manager can never race the task's increment and
   # let quiescence read zero before delivery starts. The task decrements it in
   # its `after` block no matter how the delivery ends.
-  @spec start_delivery_task(
-          Graphs.graph_id(),
-          StandingQuery.standing_query_id(),
-          t(),
-          StreamingGraph.StandingQuery.Manager.match()
-        ) :: :ok
-  defp start_delivery_task(graph_id, standing_query_id, output, match) do
+  @spec start_delivery_task(delivery()) :: :ok
+  defp start_delivery_task(delivery) do
+    graph_id = delivery.graph_id
     :ok = InFlightCounter.increment(graph_id)
 
     case Task.Supervisor.start_child(StreamingGraph.TaskSupervisor, fn ->
            try do
-             deliver_output(graph_id, standing_query_id, output, match)
+             deliver_output(delivery)
            after
              InFlightCounter.decrement(graph_id)
            end
@@ -85,44 +98,33 @@ defmodule StreamingGraph.StandingQuery.Output do
 
       {:error, reason} ->
         :ok = InFlightCounter.decrement(graph_id)
-        log_output_failure(standing_query_id, output, "task could not start", inspect(reason))
+        log_output_failure(delivery, "task could not start", inspect(reason))
         :ok
     end
   end
 
   # Runs one output's enrichment (if any) and hands its rows to the
   # destination. Without an enrichment plan the match row is the only row.
-  @spec deliver_output(
-          Graphs.graph_id(),
-          StandingQuery.standing_query_id(),
-          t(),
-          StreamingGraph.StandingQuery.Manager.match()
-        ) :: :ok
-  defp deliver_output(graph_id, standing_query_id, output, match) do
-    case run_enrichment(graph_id, standing_query_id, output, match) do
+  @spec deliver_output(delivery()) :: :ok
+  defp deliver_output(delivery) do
+    case run_enrichment(delivery) do
       {:ok, rows} ->
-        Enum.each(rows, &invoke_destination(standing_query_id, output, &1))
+        Enum.each(rows, &invoke_destination(delivery, &1))
 
       {:error, reason} ->
-        log_output_failure(standing_query_id, output, "enrichment failed", reason)
+        log_output_failure(delivery, "enrichment failed", reason)
     end
   end
 
-  @spec run_enrichment(
-          Graphs.graph_id(),
-          StandingQuery.standing_query_id(),
-          t(),
-          StreamingGraph.StandingQuery.Manager.match()
-        ) :: {:ok, [Executor.row()]} | {:error, String.t()}
-  defp run_enrichment(_graph_id, _standing_query_id, %__MODULE__{enrichment_plan: nil}, match),
+  @spec run_enrichment(delivery()) :: {:ok, [Executor.row()]} | {:error, String.t()}
+  defp run_enrichment(%{output: %__MODULE__{enrichment_plan: nil}, match: match}),
     do: {:ok, [match]}
 
-  defp run_enrichment(
-         graph_id,
-         standing_query_id,
-         %__MODULE__{enrichment_plan: plan, parameter_name: parameter_name},
-         match
-       ) do
+  defp run_enrichment(%{
+         graph_id: graph_id,
+         output: %__MODULE__{enrichment_plan: plan, parameter_name: parameter_name},
+         match: match
+       }) do
     case Executor.run(graph_id, plan, %{parameter_name => match}) do
       {:ok, rows} -> {:ok, rows}
       {:error, error} -> {:error, describe_error(error)}
@@ -132,46 +134,29 @@ defmodule StreamingGraph.StandingQuery.Output do
       {:error, Exception.message(exception)}
   catch
     kind, reason ->
-      {:error, "#{kind}: #{inspect(reason)} standing query #{standing_query_id}"}
+      {:error, "#{kind}: #{inspect(reason)}"}
   end
 
-  @spec invoke_destination(StandingQuery.standing_query_id(), t(), Executor.row()) :: :ok
-  defp invoke_destination(standing_query_id, output, row) do
-    {:callback, callback} = output.destination
+  @spec invoke_destination(delivery(), Executor.row()) :: :ok
+  defp invoke_destination(delivery, row) do
+    {:callback, callback} = delivery.output.destination
     _callback_result = callback.(row)
     :ok
   rescue
     exception ->
-      log_output_failure(
-        standing_query_id,
-        output,
-        "destination callback failed",
-        Exception.message(exception)
-      )
-
+      log_output_failure(delivery, "destination callback failed", Exception.message(exception))
       :ok
   catch
     kind, reason ->
-      log_output_failure(
-        standing_query_id,
-        output,
-        "destination callback failed",
-        "#{kind}: #{inspect(reason)}"
-      )
-
+      log_output_failure(delivery, "destination callback failed", "#{kind}: #{inspect(reason)}")
       :ok
   end
 
-  @spec log_output_failure(
-          StandingQuery.standing_query_id(),
-          t(),
-          String.t(),
-          String.t()
-        ) :: :ok
-  defp log_output_failure(standing_query_id, output, action, description) do
+  @spec log_output_failure(delivery(), String.t(), String.t()) :: :ok
+  defp log_output_failure(delivery, action, description) do
     Logger.warning(
-      "standing query #{inspect(standing_query_id)} output #{inspect(output.name)}: " <>
-        "#{action}: #{description}"
+      "standing query #{inspect(delivery.standing_query_id)} " <>
+        "output #{inspect(delivery.output.name)}: #{action}: #{description}"
     )
 
     :ok

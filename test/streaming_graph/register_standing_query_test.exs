@@ -31,7 +31,7 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
       assert {:error, {:invalid_definition, description}} =
                StreamingGraph.register_standing_query("not a map")
 
-      assert is_binary(description)
+      assert description =~ "definition"
     end
 
     test "rejects an unknown mode" do

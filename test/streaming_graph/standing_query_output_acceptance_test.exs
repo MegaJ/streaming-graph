@@ -165,10 +165,10 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
       destination: NodeId.from_values([@prefix, "destination"])
     }
 
-    write_event_properties(graph_id, node_ids.write_event, "WRITE", times.write)
-    write_event_properties(graph_id, node_ids.read_event, "READ", times.read)
-    write_event_properties(graph_id, node_ids.delete_event, "DELETE", times.delete)
-    write_event_properties(graph_id, node_ids.send_event, "SEND", times.send)
+    write_event_properties(graph_id, {node_ids.write_event, "WRITE", times.write})
+    write_event_properties(graph_id, {node_ids.read_event, "READ", times.read})
+    write_event_properties(graph_id, {node_ids.delete_event, "DELETE", times.delete})
+    write_event_properties(graph_id, {node_ids.send_event, "SEND", times.send})
 
     for {source, target} <- [
           {:writer, :write_event},
@@ -186,7 +186,7 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
     node_ids
   end
 
-  defp write_event_properties(graph_id, node_id, type, time) do
+  defp write_event_properties(graph_id, {node_id, type, time}) do
     assert {:ok, []} =
              StreamingGraph.run_query(
                graph_id,
