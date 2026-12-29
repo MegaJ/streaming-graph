@@ -1,5 +1,5 @@
 defmodule StreamingGraph.GraphsTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias StreamingGraph.Graph.Context
   alias StreamingGraph.Graphs
@@ -11,12 +11,17 @@ defmodule StreamingGraph.GraphsTest do
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
   alias StreamingGraph.Testing
+  alias StreamingGraph.Testing.PrivateGraph
 
-  @default_graph_id StreamingGraph.default_graph_id()
+  @graph_id PrivateGraph.unique_id("graphs-test")
+
+  setup do
+    :ok = PrivateGraph.start!(@graph_id)
+  end
 
   describe "component/2" do
     test "resolves a live component or returns :error" do
-      assert {:ok, supervisor_pid} = Graphs.component(@default_graph_id, :node_supervisor)
+      assert {:ok, supervisor_pid} = Graphs.component(@graph_id, :node_supervisor)
       assert is_pid(supervisor_pid)
 
       assert :error ==
@@ -26,13 +31,13 @@ defmodule StreamingGraph.GraphsTest do
 
   describe "fetch_component/2" do
     test "resolves each live component of the default graph" do
-      assert is_pid(Graphs.fetch_component(@default_graph_id, :node_supervisor))
+      assert is_pid(Graphs.fetch_component(@graph_id, :node_supervisor))
 
-      assert :ets.info(Graphs.fetch_component(@default_graph_id, :standing_query_registry)) !=
+      assert :ets.info(Graphs.fetch_component(@graph_id, :standing_query_registry)) !=
                :undefined
 
-      assert is_reference(Graphs.fetch_component(@default_graph_id, :in_flight_counter))
-      assert is_pid(Graphs.fetch_component(@default_graph_id, :standing_query_manager))
+      assert is_reference(Graphs.fetch_component(@graph_id, :in_flight_counter))
+      assert is_pid(Graphs.fetch_component(@graph_id, :standing_query_manager))
     end
 
     test "raises for a component of a graph that was never started" do
@@ -60,23 +65,23 @@ defmodule StreamingGraph.GraphsTest do
 
   describe "fetch_context/1" do
     test "builds a context of the default graph's live handles for inspection" do
-      assert %Context{} = context = Graphs.fetch_context(@default_graph_id)
+      assert %Context{} = context = Graphs.fetch_context(@graph_id)
 
-      assert context.graph_id == @default_graph_id
-      assert context.node_registry == Graphs.fetch_component(@default_graph_id, :node_registry)
-      assert context.node_table == Graphs.fetch_component(@default_graph_id, :node_table)
+      assert context.graph_id == @graph_id
+      assert context.node_registry == Graphs.fetch_component(@graph_id, :node_registry)
+      assert context.node_table == Graphs.fetch_component(@graph_id, :node_table)
 
       assert context.node_supervisor ==
-               Graphs.fetch_component(@default_graph_id, :node_supervisor)
+               Graphs.fetch_component(@graph_id, :node_supervisor)
 
       assert context.standing_query_table ==
-               Graphs.fetch_component(@default_graph_id, :standing_query_registry)
+               Graphs.fetch_component(@graph_id, :standing_query_registry)
 
       assert context.in_flight_counter ==
-               Graphs.fetch_component(@default_graph_id, :in_flight_counter)
+               Graphs.fetch_component(@graph_id, :in_flight_counter)
 
       assert context.standing_query_manager ==
-               Graphs.fetch_component(@default_graph_id, :standing_query_manager)
+               Graphs.fetch_component(@graph_id, :standing_query_manager)
     end
 
     test "raises when the addressed graph is not running" do
@@ -103,7 +108,7 @@ defmodule StreamingGraph.GraphsTest do
       assert context.graph_id == graph_id
       assert context.node_registry == registry_pid
       assert context.node_table == Graphs.fetch_component(graph_id, :node_table)
-      refute context.node_table == Graphs.fetch_component(@default_graph_id, :node_table)
+      refute context.node_table == Graphs.fetch_component(@graph_id, :node_table)
       assert context.node_supervisor == self()
     end
   end
@@ -118,7 +123,7 @@ defmodule StreamingGraph.GraphsTest do
 
       assert self() == Graphs.fetch_component(graph_id, :node_supervisor)
       assert graph_id in Graphs.list_graph_ids()
-      assert @default_graph_id in Graphs.list_graph_ids()
+      assert @graph_id in Graphs.list_graph_ids()
     end
 
     test "names a per-graph process through this registry without dynamic atoms" do
@@ -137,7 +142,7 @@ defmodule StreamingGraph.GraphsTest do
   end
 
   describe "start_graph/1 and stop_graph/1" do
-    test "starts a graph whose components are separate from the default graph's" do
+    test "starts a graph whose components are separate from the host-owned graph's" do
       graph_id = "graphs-test-private-#{unique_integer()}"
 
       assert {:ok, graph_supervisor_pid} = Graphs.start_graph(graph_id)
@@ -145,14 +150,14 @@ defmodule StreamingGraph.GraphsTest do
       assert graph_supervisor_pid == Graphs.graph_supervisor_pid(graph_id)
 
       assert %Context{} = context = Graphs.fetch_context(graph_id)
-      assert %Context{} = default_context = Graphs.fetch_context(@default_graph_id)
+      assert %Context{} = baseline_context = Graphs.fetch_context(@graph_id)
 
-      assert context.node_registry != default_context.node_registry
-      assert context.node_table != default_context.node_table
-      assert context.node_supervisor != default_context.node_supervisor
-      assert context.standing_query_table != default_context.standing_query_table
-      assert context.in_flight_counter != default_context.in_flight_counter
-      assert context.standing_query_manager != default_context.standing_query_manager
+      assert context.node_registry != baseline_context.node_registry
+      assert context.node_table != baseline_context.node_table
+      assert context.node_supervisor != baseline_context.node_supervisor
+      assert context.standing_query_table != baseline_context.standing_query_table
+      assert context.in_flight_counter != baseline_context.in_flight_counter
+      assert context.standing_query_manager != baseline_context.standing_query_manager
 
       assert :ok = Graphs.stop_graph(graph_id)
       refute Graphs.running?(graph_id)
@@ -174,6 +179,7 @@ defmodule StreamingGraph.GraphsTest do
       :ok = Graphs.register_component(graph_id, :node_table, self())
 
       assert {:error, _reason} = Graphs.start_graph(graph_id)
+      await_graph_supervisor_unregistered(graph_id)
       refute Graphs.running?(graph_id)
     end
 
@@ -277,7 +283,7 @@ defmodule StreamingGraph.GraphsTest do
       assert [%{"fileId" => ^root_id}] = Manager.matches(graph_id, "exfiltration")
       assert MapSet.new([root_id]) == Manager.matched_node_ids(graph_id, "exfiltration")
 
-      assert :error == StandingQueryRegistry.get(@default_graph_id, "exfiltration")
+      assert :error == StandingQueryRegistry.get(@graph_id, "exfiltration")
 
       assert :ok = Graphs.stop_graph(graph_id)
     end
@@ -320,33 +326,33 @@ defmodule StreamingGraph.GraphsTest do
 
       assert :ok =
                NodeRouter.send_to_node(
-                 @default_graph_id,
+                 @graph_id,
                  node_id,
-                 {:set_property, "owner", "default"}
+                 {:set_property, "owner", "baseline"}
                )
 
       assert :ok =
                NodeRouter.send_to_node(graph_id, node_id, {:set_property, "owner", graph_id})
 
-      assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
+      assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
       assert :ok = Testing.wait_for_quiescence(graph_id, 1_000)
 
-      default_snapshot = NodeRouter.get_node_snapshot(@default_graph_id, node_id)
+      baseline_snapshot = NodeRouter.get_node_snapshot(@graph_id, node_id)
       private_snapshot = NodeRouter.get_node_snapshot(graph_id, node_id)
 
-      assert default_snapshot.properties == %{"owner" => "default"}
+      assert baseline_snapshot.properties == %{"owner" => "baseline"}
       assert private_snapshot.properties == %{"owner" => graph_id}
-      assert default_snapshot != private_snapshot
+      assert baseline_snapshot != private_snapshot
 
       private_table = Graphs.fetch_component(graph_id, :node_table)
-      default_table = Graphs.fetch_component(@default_graph_id, :node_table)
+      baseline_table = Graphs.fetch_component(@graph_id, :node_table)
 
       assert [node_id] == NodeRegistry.list_node_ids(private_table)
 
       assert :ok = Graphs.stop_graph(graph_id)
 
       assert :ets.info(private_table) == :undefined
-      assert node_id in NodeRegistry.list_node_ids(default_table)
+      assert node_id in NodeRegistry.list_node_ids(baseline_table)
     end
   end
 
@@ -391,6 +397,15 @@ defmodule StreamingGraph.GraphsTest do
     end
   end
 
+  defp await_graph_supervisor_unregistered(graph_id) do
+    if Graphs.running?(graph_id) do
+      Process.sleep(5)
+      await_graph_supervisor_unregistered(graph_id)
+    else
+      :ok
+    end
+  end
+
   defp await_components_unregistered(graph_id) do
     if graph_id in Graphs.list_graph_ids() do
       Process.sleep(5)
@@ -401,10 +416,4 @@ defmodule StreamingGraph.GraphsTest do
   end
 
   defp unique_integer, do: System.unique_integer([:positive])
-end
-
-defmodule RegistryNameTestProcess do
-  use GenServer
-
-  def init(:ok), do: {:ok, :ok}
 end
