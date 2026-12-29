@@ -1,4 +1,6 @@
 [toolchain]
-channel = "1.94.0"
+# Track stable so CI can use the ubuntu-24.04 runner's preinstalled toolchain
+# instead of downloading one on every job.
+channel = "stable"
 profile = "minimal"
 components = ["rustfmt"]

@@ -18,7 +18,14 @@ jobs:
       STREAMING_GRAPH_ORACLE_MAX_RUNS: "1000"
       STREAMING_GRAPH_ORACLE_MAX_NODES: "5"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      # Git's tree object is already a Merkle hash of the crate's tracked files
+      # (src, Cargo.toml, Cargo.lock, rust-toolchain.toml), so no directory walk
+      # or file hashing is needed in CI.
+      - name: Compute cypher_ast_port tree hash
+        id: rust-tree
+        run: echo "hash=$(git rev-parse HEAD:tools/cypher_ast_port)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Elixir and Erlang/OTP
         id: setup-beam
@@ -29,7 +36,7 @@ jobs:
           version-type: strict
 
       - name: Cache deps and _build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             deps
@@ -39,28 +46,49 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-beam-${{ steps.setup-beam.outputs.otp-version }}-${{ steps.setup-beam.outputs.elixir-version }}-mix-
 
+      # rust-toolchain.toml tracks stable, which the ubuntu-24.04 runner already
+      # has installed (minimal profile + rustfmt), so the toolchain install is a
+      # no-op.
       - name: Set up Rust toolchain (M5a cypher_ast_port spike)
-        uses: dtolnay/rust-toolchain@1.94.0
+        id: setup-rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
+          rust-src-dir: tools/cypher_ast_port
           components: rustfmt
+          cache: false
 
-      - name: Cache cargo build artifacts
-        uses: actions/cache@v4
+      # The action's built-in cache does not preserve the compiled port binary,
+      # so a fresh checkout relinks it every run. Cache the full target dir plus
+      # the cargo registry; the rustc version in the key invalidates on runner
+      # stable updates.
+      - name: Cache cargo registry and port target
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             tools/cypher_ast_port/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('tools/cypher_ast_port/Cargo.lock', 'tools/cypher_ast_port/rust-toolchain.toml') }}
+          key: >-
+            ${{ runner.os }}-${{ runner.arch }}-cargo-${{ steps.setup-rust.outputs.cachekey }}-${{ steps.rust-tree.outputs.hash }}
 
       - name: Install dependencies
         run: mix deps.get
 
       - name: Build cypher_ast_port
-        run: cargo build --manifest-path tools/cypher_ast_port/Cargo.toml
+        working-directory: tools/cypher_ast_port
+        run: |
+          # A cache hit is keyed by the exact crate tree hash and rustc version,
+          # so the cached binary matches the source even though checkout gives
+          # src/main.rs a fresh mtime that would make Cargo relink it.
+          if [ -x target/debug/cypher_ast_port ]; then
+            echo "using cached cypher_ast_port"
+          else
+            cargo build
+          fi
 
       - name: Check cypher_ast_port formatting
-        run: cargo fmt --manifest-path tools/cypher_ast_port/Cargo.toml --check
+        working-directory: tools/cypher_ast_port
+        run: cargo fmt --check
 
       - name: Run CI gate
         run: mix ci

@@ -1,28 +1,52 @@
 defmodule StreamingGraph.HalfEdgeIntegrationTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   use ExUnitProperties
 
+  alias StreamingGraph.HalfEdge
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.NodeState
   alias StreamingGraph.Testing
+  alias StreamingGraph.Testing.PrivateGraph
   alias StreamingGraph.WriteOperations
+
+  @graph_id PrivateGraph.unique_id("half-edge-integration-test")
 
   @property_runs 15
   @node_count 4
   @edge_types ["EVENT", "NEXT"]
 
-  test "create_edge writes reciprocal half-edges to both endpoints" do
+  setup do
+    :ok = PrivateGraph.start!(@graph_id)
+  end
+
+  # The three tests below deliberately cover the ASYNC delivery path: each edge
+  # is delivered as two raw `{:add_half_edge, _}` casts through send_to_node/3
+  # (the exact shape a propagated delivery takes), tracked by InFlightCounter
+  # and settled with wait_for_quiescence. They keep that coverage after the
+  # #169 removal of NodeRouter.create_edge/3. Seeding-only call sites use
+  # the synchronous NodeRouter.apply_edge/2 instead.
+
+  test "delivered half-edge casts write reciprocal halves to both endpoints" do
     source_id = fresh_node_id("source")
     target_id = fresh_node_id("target")
 
-    assert :ok = NodeRouter.create_edge(source_id, "EVENT", target_id)
-    assert :ok = Testing.wait_for_quiescence(2_000)
-    assert 0 == InFlightCounter.read()
+    forward_half_edge = {:outgoing, "EVENT", target_id}
+    :ok = NodeRouter.send_to_node(@graph_id, source_id, {:add_half_edge, forward_half_edge})
 
-    source_snapshot = NodeRouter.get_node_snapshot(source_id)
-    target_snapshot = NodeRouter.get_node_snapshot(target_id)
+    :ok =
+      NodeRouter.send_to_node(
+        @graph_id,
+        target_id,
+        {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
+      )
+
+    assert :ok = Testing.wait_for_quiescence(@graph_id, 2_000)
+    assert 0 == InFlightCounter.read(@graph_id)
+
+    source_snapshot = NodeRouter.get_node_snapshot(@graph_id, source_id)
+    target_snapshot = NodeRouter.get_node_snapshot(@graph_id, target_id)
 
     assert MapSet.equal?(
              source_snapshot.half_edges,
@@ -35,26 +59,51 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
            )
   end
 
-  test "replaying create_edge leaves both endpoint states unchanged" do
+  test "replaying delivered half-edge casts leaves both endpoint states unchanged" do
     source_id = fresh_node_id("duplicate-source")
     target_id = fresh_node_id("duplicate-target")
 
-    assert :ok = NodeRouter.create_edge(source_id, "EVENT", target_id)
-    assert :ok = Testing.wait_for_quiescence(2_000)
+    forward_half_edge = {:outgoing, "EVENT", target_id}
+    :ok = NodeRouter.send_to_node(@graph_id, source_id, {:add_half_edge, forward_half_edge})
 
-    first_source_snapshot = NodeRouter.get_node_snapshot(source_id)
-    first_target_snapshot = NodeRouter.get_node_snapshot(target_id)
+    :ok =
+      NodeRouter.send_to_node(
+        @graph_id,
+        target_id,
+        {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
+      )
 
-    assert :ok = NodeRouter.create_edge(source_id, "EVENT", target_id)
-    assert :ok = NodeRouter.create_edge(source_id, "EVENT", target_id)
-    assert :ok = Testing.wait_for_quiescence(2_000)
+    assert :ok = Testing.wait_for_quiescence(@graph_id, 2_000)
 
-    assert NodeRouter.get_node_snapshot(source_id) == first_source_snapshot
-    assert NodeRouter.get_node_snapshot(target_id) == first_target_snapshot
-    assert 0 == InFlightCounter.read()
+    first_source_snapshot = NodeRouter.get_node_snapshot(@graph_id, source_id)
+    first_target_snapshot = NodeRouter.get_node_snapshot(@graph_id, target_id)
+
+    :ok = NodeRouter.send_to_node(@graph_id, source_id, {:add_half_edge, forward_half_edge})
+
+    :ok =
+      NodeRouter.send_to_node(
+        @graph_id,
+        target_id,
+        {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
+      )
+
+    :ok = NodeRouter.send_to_node(@graph_id, source_id, {:add_half_edge, forward_half_edge})
+
+    :ok =
+      NodeRouter.send_to_node(
+        @graph_id,
+        target_id,
+        {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
+      )
+
+    assert :ok = Testing.wait_for_quiescence(@graph_id, 2_000)
+
+    assert NodeRouter.get_node_snapshot(@graph_id, source_id) == first_source_snapshot
+    assert NodeRouter.get_node_snapshot(@graph_id, target_id) == first_target_snapshot
+    assert 0 == InFlightCounter.read(@graph_id)
   end
 
-  property "create_edge converges under shuffled and duplicate deliveries" do
+  property "concurrent shuffled and duplicate edge deliveries converge" do
     check all(
             edges <- StreamData.list_of(edge_spec_generator(), min_length: 1, max_length: 8),
             shuffled_edges <- StreamData.shuffle(edges),
@@ -67,10 +116,16 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
       delivery_order
       |> Task.async_stream(
         fn {source_index, edge_type, target_index} ->
-          NodeRouter.create_edge(
-            Enum.at(node_ids, source_index),
-            edge_type,
-            Enum.at(node_ids, target_index)
+          source_id = Enum.at(node_ids, source_index)
+          target_id = Enum.at(node_ids, target_index)
+          forward_half_edge = {:outgoing, edge_type, target_id}
+
+          NodeRouter.send_to_node(@graph_id, source_id, {:add_half_edge, forward_half_edge})
+
+          NodeRouter.send_to_node(
+            @graph_id,
+            target_id,
+            {:add_half_edge, HalfEdge.counterpart(forward_half_edge, source_id)}
           )
         end,
         max_concurrency: 4,
@@ -78,13 +133,13 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
       )
       |> Enum.each(fn result -> assert {:ok, :ok} = result end)
 
-      assert :ok = Testing.wait_for_quiescence(2_000)
-      assert 0 == InFlightCounter.read()
+      assert :ok = Testing.wait_for_quiescence(@graph_id, 2_000)
+      assert 0 == InFlightCounter.read(@graph_id)
 
       expected_half_edges = expected_half_edges(node_ids, edges)
 
       Enum.each(node_ids, fn node_id ->
-        node_snapshot = NodeRouter.get_node_snapshot(node_id)
+        node_snapshot = NodeRouter.get_node_snapshot(@graph_id, node_id)
 
         assert MapSet.equal?(node_snapshot.half_edges, Map.get(expected_half_edges, node_id))
       end)
@@ -102,8 +157,8 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
       node_id = fresh_node_id("write-batch")
       batch = shuffled_operations ++ duplicates
 
-      assert :ok = NodeRouter.apply_write_operations(node_id, batch)
-      assert 0 == InFlightCounter.read()
+      assert :ok = NodeRouter.apply_write_operations(@graph_id, node_id, batch)
+      assert 0 == InFlightCounter.read(@graph_id)
 
       expected_state =
         Enum.reduce(operations, %NodeState{node_id: node_id}, fn operation, current_state ->
@@ -113,7 +168,7 @@ defmodule StreamingGraph.HalfEdgeIntegrationTest do
           end
         end)
 
-      snapshot = NodeRouter.get_node_snapshot(node_id)
+      snapshot = NodeRouter.get_node_snapshot(@graph_id, node_id)
       assert snapshot.node_id == expected_state.node_id
       assert snapshot.properties == expected_state.properties
       assert snapshot.labels == expected_state.labels
