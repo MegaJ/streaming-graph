@@ -7,6 +7,7 @@
     "sg-r9y.4",
     "sg-r9y.6"
   ],
+  "closed_at": "2026-12-29T09:36:39Z",
   "created": "2026-12-29T09:22:24Z",
   "description": "Foundation slice. mix.exs: {:benchee, \"~\u003e 1.3\", only: [:dev, :test]} and {:eflame, \"~\u003e 1.0\", only: [:dev, :test]}. test_helper.exs: ExUnit.configure(exclude: [benchmark: true, benchmark_decision: true]) so default suite and mix ci never pay. test/support/benchmark/ with workload-builder seam (no full workloads yet). docs/BENCHMARKING.md skeleton: when to benchmark vs profile, running (mix test --only benchmark / --only benchmark_decision), lifecycle table (tracking stays; decision = post numbers to issue then delete, or promote if cheap guard), A/B protocol with benchee :save to tmp/bench, eflame how-to (deps/eflame/stack_to_flame.sh; mix profile.tprof fallback). mix ci green. Supports GitHub #54/#175 foundation intent.",
   "id": "sg-r9y.1",
@@ -19,8 +20,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "PR-1: benchmark scaffolding — benchee + eflame deps, benchmark tag config, test/support/benchmark, docs/BENCHMARKING.md",
   "type": "task",
-  "updated_at": "2026-12-29T09:23:44Z"
+  "updated_at": "2026-12-29T09:36:39Z"
 }
