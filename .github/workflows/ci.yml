@@ -39,10 +39,15 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-beam-${{ steps.setup-beam.outputs.otp-version }}-${{ steps.setup-beam.outputs.elixir-version }}-mix-
 
+      # rust-toolchain.toml tracks stable, which the ubuntu-24.04 runner already
+      # has installed (minimal profile + rustfmt), so the toolchain install is a
+      # no-op. The action's built-in Swatinem/rust-cache still caches ~/.cargo
+      # and the port target directory.
       - name: Set up Rust toolchain (M5a cypher_ast_port spike)
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           rust-src-dir: tools/cypher_ast_port
+          components: rustfmt
 
       - name: Install dependencies
         run: mix deps.get
