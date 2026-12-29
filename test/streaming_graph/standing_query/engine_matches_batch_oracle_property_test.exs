@@ -11,7 +11,7 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
   The current generator family covers random tree-shaped patterns over small
   random graphs. That is coverage for this invariant, not the invariant itself.
   """
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   use ExUnitProperties
 
   alias StreamingGraph.NodeRouter
@@ -19,25 +19,16 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
   alias StreamingGraph.StandingQuery.Registry
   alias StreamingGraph.Testing
   alias StreamingGraph.Testing.BatchMatcher
+  alias StreamingGraph.Testing.PrivateGraph
   alias StreamingGraph.Testing.StandingQueryOracleGenerators
 
-  @default_graph_id StreamingGraph.default_graph_id()
+  @graph_id PrivateGraph.unique_id("engine-matches-batch-oracle-test")
 
   @moduletag timeout: 300_000
   @default_max_runs 100
 
   setup do
-    Registry.clear()
-    Manager.clear(@default_graph_id)
-    assert :ok = Testing.clear_live_nodes()
-
-    on_exit(fn ->
-      Registry.clear()
-      Manager.clear(@default_graph_id)
-      assert :ok = Testing.clear_live_nodes()
-    end)
-
-    :ok
+    :ok = PrivateGraph.start!(@graph_id)
   end
 
   property "incremental engine matches the brute-force oracle over random graphs and write orders" do
@@ -51,7 +42,7 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
       # Register before writes so the engine processes the same facts as the oracle,
       # but in a random order and with duplicate deliveries.
       assert {:ok, standing_query_id} =
-               Manager.register(@default_graph_id, generated.standing_query)
+               Manager.register(@graph_id, generated.standing_query)
 
       # TODO(https://github.com/MegaJ/streaming-graph/issues/69): this materializes
       # every node in the oracle graph map, including isolated nodes with no
@@ -62,20 +53,20 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
       # mismatch (oracle includes undeclared-to-engine nodes), not a lazy-creation
       # bug. Revisit when deciding how oracle cases represent "existing" nodes.
       Enum.each(Map.keys(generated.graph), fn node_id ->
-        _snapshot = NodeRouter.get_node_snapshot(node_id)
+        _snapshot = NodeRouter.get_node_snapshot(@graph_id, node_id)
       end)
 
       Enum.each(shuffled_operations, fn {node_id, operation} ->
-        :ok = NodeRouter.send_to_node(node_id, operation)
+        :ok = NodeRouter.send_to_node(@graph_id, node_id, operation)
       end)
 
-      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+      assert :ok = Testing.wait_for_quiescence(@graph_id)
 
       expected_root_ids = BatchMatcher.match(generated.graph, generated.standing_query)
 
       actual_root_ids =
         standing_query_id
-        |> then(&Manager.matched_node_ids(@default_graph_id, &1))
+        |> then(&Manager.matched_node_ids(@graph_id, &1))
         |> MapSet.intersection(MapSet.new(Map.keys(generated.graph)))
 
       assert actual_root_ids == expected_root_ids
@@ -86,9 +77,9 @@ defmodule StreamingGraph.StandingQuery.EngineMatchesBatchOraclePropertyTest do
       # `check all`. Node processes still accumulate within one property run and
       # foreign matches from earlier cases are filtered out below by the
       # intersection with this case's graph; suite-level teardown happens in
-      # setup/on_exit via `Testing.clear_live_nodes/0`.
-      Registry.clear()
-      Manager.clear(@default_graph_id)
+      # the next generated case by reusing this test's private graph.
+      Registry.clear(@graph_id)
+      Manager.clear(@graph_id)
     end
   end
 

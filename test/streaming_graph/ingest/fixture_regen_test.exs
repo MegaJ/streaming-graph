@@ -6,9 +6,10 @@ defmodule StreamingGraph.Ingest.FixtureRegenTest do
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.Testing
   alias StreamingGraph.Testing.FixtureRegen
+  alias StreamingGraph.Testing.PrivateGraph
   alias StreamingGraph.Testing.SyntheticAptRecords
 
-  @default_graph_id StreamingGraph.default_graph_id()
+  @graph_id PrivateGraph.unique_id("fixture-regen-test")
 
   @moduletag :regenerate_fixtures
 
@@ -22,6 +23,10 @@ defmodule StreamingGraph.Ingest.FixtureRegenTest do
       object.data = $that.object
   CREATE (process)-[:EVENT]->(event)-[:EVENT]->(object)
   """
+
+  setup do
+    :ok = PrivateGraph.start!(@graph_id)
+  end
 
   test "regenerates committed APT fixtures when REGENERATE_FIXTURES is set" do
     if FixtureRegen.regenerate?("apt_detection") do
@@ -49,20 +54,18 @@ defmodule StreamingGraph.Ingest.FixtureRegenTest do
       assert network.regenerated
       assert File.exists?(endpoint_path <> ".meta.json")
 
-      Testing.clear_live_nodes()
-      on_exit(fn -> Testing.clear_live_nodes() end)
-
       assert {:ok, %{malformed_lines: 0, failed: 0}} =
                StreamingGraph.ingest_records(
+                 @graph_id,
                  %NDJSONFile{path: endpoint_path},
                  @endpoint_ingest_query
                )
 
-      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+      assert :ok = Testing.wait_for_quiescence(@graph_id)
 
       planted = NodeId.from_values(["object", fixture.metadata.planted_file])
 
-      assert NodeRouter.get_node_snapshot(planted).properties["data"] ==
+      assert NodeRouter.get_node_snapshot(@graph_id, planted).properties["data"] ==
                fixture.metadata.planted_file
     else
       IO.puts(

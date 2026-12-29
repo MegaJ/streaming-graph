@@ -31,10 +31,6 @@ defmodule StreamingGraph.NodeSupervisor do
     DynamicSupervisor.start_child(node_supervisor, Node.child_spec(graph_id, node_id))
   end
 
-  @doc "Transitional shim: starts one node in the default graph."
-  @spec start_node(NodeState.node_id()) :: {:ok, pid()} | {:error, term()}
-  def start_node(node_id), do: start_node(StreamingGraph.default_graph_id(), node_id)
-
   @impl DynamicSupervisor
   def init(graph_id) do
     :ok = Graphs.register_component(graph_id, :node_supervisor, self())

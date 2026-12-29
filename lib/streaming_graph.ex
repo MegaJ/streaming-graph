@@ -11,12 +11,11 @@ defmodule StreamingGraph do
   `stop_graph/1` stops dynamically-started graphs; a host-owned graph is
   stopped by its owning supervisor. Nodes, standing queries, and in-flight
   counts are scoped per graph, so two graphs can hold the same node id
-  independently. The application starts no graph at boot; `default_graph_id/0`
-  is the conventional id used by transitional default-graph shims.
+  independently. The application starts no graph at boot.
 
-  The module also exposes `run_query/3` (one-shot Cypher) and `ingest_records/3`
-  (record ingest through a source strategy); standing-query registration lands in
-  a later slice.
+  The module also exposes `run_query/4`, the one-shot Cypher entry point, and
+  `ingest_records/4` (record ingest through a source strategy); standing-query
+  registration lands in a later slice.
   """
 
   alias StreamingGraph.Cypher
@@ -28,10 +27,8 @@ defmodule StreamingGraph do
   @typedoc "One result row: output column name to Cypher value."
   @type row :: Executor.row()
 
-  @default_graph_id "default"
-
   @doc """
-  Parses, lowers, and runs a one-shot Cypher query against the graph.
+  Parses, lowers, and runs a one-shot Cypher query against the addressed graph.
 
   Returns one row per surviving binding — a map of output column name to
   Cypher value, where a node value is its 16-byte node id — or an error when
@@ -41,20 +38,26 @@ defmodule StreamingGraph do
   `parameters` is a map of `String.t()` to value for the query's `$name`
   parameters; `options` are the `StreamingGraph.Cypher` injection options.
   """
-  @spec run_query(String.t(), map(), Cypher.options()) :: {:ok, [row()]} | {:error, Error.t()}
-  def run_query(query_text, parameters \\ %{}, options \\ [])
+  @spec run_query(Graphs.graph_id(), String.t(), map(), Cypher.options()) ::
+          {:ok, [row()]} | {:error, Error.t()}
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
+  def run_query(graph_id, query_text, parameters \\ %{}, options \\ [])
 
-  def run_query(query_text, parameters, options) when is_map(parameters) do
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
+  def run_query(graph_id, query_text, parameters, options)
+      when is_binary(graph_id) and is_map(parameters) do
     with {:ok, plan} <- Cypher.parse_and_lower_one_shot_query(query_text, options) do
-      Executor.run(plan, parameters)
+      Executor.run(graph_id, plan, parameters)
     end
   end
 
-  def run_query(_query_text, _parameters, _options),
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
+  def run_query(_graph_id, _query_text, _parameters, _options),
     do: {:error, Error.new(:semantic, "parameters must be a map")}
 
   @doc """
-  Ingests records from `source` using `ingest_query_text`, returning a summary.
+  Ingests records from `source` into `graph_id` using `ingest_query_text`,
+  returning a summary.
 
   `source` is an ingest strategy struct (for example
   `%StreamingGraph.Ingest.NDJSONFile{path: path}`). The query is lowered once
@@ -69,26 +72,12 @@ defmodule StreamingGraph do
   summary. Options also accept `StreamingGraph.Cypher` injection options
   (`:parser`, `:normalizer`, `:catalog`, `:one_shot_normalizer`).
   """
-  @spec ingest_records(struct(), String.t(), keyword()) ::
+  @spec ingest_records(Graphs.graph_id(), struct(), String.t(), keyword()) ::
           {:ok, Ingest.summary()} | {:error, Error.t() | term()}
-  def ingest_records(source, ingest_query_text, options \\ []) do
-    Ingest.ingest_records(source, ingest_query_text, options)
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
+  def ingest_records(graph_id, source, ingest_query_text, options \\ []) do
+    Ingest.ingest_records(graph_id, source, ingest_query_text, options)
   end
-
-  @doc """
-  Returns the conventional default graph id, `"default"`.
-
-  The application no longer starts a graph with this id at boot; it remains
-  the id used by transitional default-graph shims.
-
-  ## Examples
-
-      iex> StreamingGraph.default_graph_id()
-      "default"
-
-  """
-  @spec default_graph_id() :: Graphs.graph_id()
-  def default_graph_id, do: @default_graph_id
 
   @doc """
   Starts a graph instance under the application supervisor.

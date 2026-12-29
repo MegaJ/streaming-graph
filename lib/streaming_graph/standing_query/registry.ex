@@ -7,10 +7,6 @@ defmodule StreamingGraph.StandingQuery.Registry do
   StandingQueryManager owns writes and nodes treat the table as read-only. The
   table ref is resolved through `StreamingGraph.Graphs.fetch_component/2` on
   each use and dies with the graph.
-
-  The zero-arity and single-binary functions are transitional shims that
-  operate on the default graph (`StreamingGraph.default_graph_id/0`); they
-  keep the current suite green until suites move to private instances.
   """
 
   use GenServer
@@ -80,24 +76,4 @@ defmodule StreamingGraph.StandingQuery.Registry do
     true = :ets.delete_all_objects(table(graph_id))
     :ok
   end
-
-  @doc "Transitional shim: stores the query in the default graph's registry."
-  @spec put(StandingQuery.t()) :: :ok
-  def put(%StandingQuery{} = standing_query) do
-    put(StreamingGraph.default_graph_id(), standing_query)
-  end
-
-  @doc "Transitional shim: reads the query from the default graph's registry."
-  @spec get(StandingQuery.standing_query_id()) :: {:ok, StandingQuery.t()} | :error
-  def get(standing_query_id) when is_binary(standing_query_id) do
-    get(StreamingGraph.default_graph_id(), standing_query_id)
-  end
-
-  @doc "Transitional shim: lists the default graph's registered standing queries."
-  @spec all() :: [StandingQuery.t()]
-  def all, do: all(StreamingGraph.default_graph_id())
-
-  @doc "Transitional shim: clears the default graph's registered standing queries."
-  @spec clear() :: :ok
-  def clear, do: clear(StreamingGraph.default_graph_id())
 end

@@ -34,7 +34,8 @@ defmodule StreamingGraph.Ingest do
         }
 
   @doc """
-  Ingests records from `source` using `ingest_query_text`, returning a summary.
+  Ingests records from `source` into `graph_id` using `ingest_query_text`,
+  returning a summary.
 
   `source` is a strategy struct whose module implements
   `StreamingGraph.Ingest.Source` (`stream/1` returns `{:ok, enumerable}` of
@@ -46,27 +47,32 @@ defmodule StreamingGraph.Ingest do
   is passed through to `StreamingGraph.Cypher` (`:parser`, `:normalizer`,
   `:catalog`, `:one_shot_normalizer`).
   """
-  @spec ingest_records(struct(), String.t(), keyword()) ::
+  @spec ingest_records(StreamingGraph.Graphs.graph_id(), struct(), String.t(), keyword()) ::
           {:ok, summary()} | {:error, Error.t() | term()}
-  def ingest_records(%module{} = source, ingest_query_text, options \\ [])
-      when is_binary(ingest_query_text) and is_list(options) do
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
+  def ingest_records(graph_id, %module{} = source, ingest_query_text, options \\ [])
+      when is_binary(graph_id) and is_binary(ingest_query_text) and is_list(options) do
     parameter_name = Keyword.get(options, :parameter_name, "that")
     max_concurrency = Keyword.get(options, :max_concurrency, System.schedulers_online())
 
     with {:ok, plan} <- Cypher.parse_and_lower_one_shot_query(ingest_query_text, options),
          {:ok, items} <- module.stream(source) do
-      {:ok, run_items(items, plan, {parameter_name, max_concurrency})}
+      context = {graph_id, plan, parameter_name}
+      {:ok, run_items(items, context, max_concurrency)}
     end
   end
 
   # Runs decoded source items concurrently through the plan. Each item carries
   # its origin string for diagnostics; skips are dropped before execution.
-  @spec run_items(Enumerable.t(Source.item()), Plan.t(), {String.t(), pos_integer()}) ::
-          summary()
-  defp run_items(items, plan, {parameter_name, max_concurrency}) do
+  @spec run_items(
+          Enumerable.t(Source.item()),
+          {StreamingGraph.Graphs.graph_id(), Plan.t(), String.t()},
+          pos_integer()
+        ) :: summary()
+  defp run_items(items, context, max_concurrency) do
     items
     |> Stream.reject(&match?({:skip, _origin}, &1))
-    |> Task.async_stream(&ingest_item(&1, {plan, parameter_name}),
+    |> Task.async_stream(&ingest_item(&1, context),
       max_concurrency: max_concurrency,
       ordered: false
     )
@@ -75,18 +81,18 @@ defmodule StreamingGraph.Ingest do
 
   # Handles one source item. A malformed item never reaches the executor; an
   # executor error is captured with its origin instead of raising.
-  @spec ingest_item(Source.item(), {Plan.t(), String.t()}) ::
+  @spec ingest_item(Source.item(), {StreamingGraph.Graphs.graph_id(), Plan.t(), String.t()}) ::
           {:applied, Source.origin(), nil}
           | {:malformed, Source.origin(), String.t()}
           | {:failed, Source.origin(), String.t()}
-  defp ingest_item({:record, origin, record}, {plan, parameter_name}) do
-    case Executor.run(plan, %{parameter_name => record}) do
+  defp ingest_item({:record, origin, record}, {graph_id, plan, parameter_name}) do
+    case Executor.run(graph_id, plan, %{parameter_name => record}) do
       {:ok, _rows} -> {:applied, origin, nil}
       {:error, error} -> {:failed, origin, describe_error(error)}
     end
   end
 
-  defp ingest_item({:malformed, origin, reason}, _plan), do: {:malformed, origin, reason}
+  defp ingest_item({:malformed, origin, reason}, _context), do: {:malformed, origin, reason}
 
   # Logs any non-applied item with its origin and folds its outcome into the
   # summary. Task.async_stream wraps each result in {:ok, outcome}.

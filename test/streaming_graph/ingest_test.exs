@@ -14,7 +14,7 @@ defmodule StreamingGraph.IngestTest.CountingNormalizer do
 end
 
 defmodule StreamingGraph.IngestTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   use ExUnitProperties
 
   alias StreamingGraph.Cypher.Error
@@ -23,9 +23,10 @@ defmodule StreamingGraph.IngestTest do
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.Testing
+  alias StreamingGraph.Testing.PrivateGraph
   alias StreamingGraph.Testing.SyntheticAptRecords
 
-  @default_graph_id StreamingGraph.default_graph_id()
+  @graph_id PrivateGraph.unique_id("ingest-test")
 
   @endpoint_fixture "test/fixtures/apt_detection/endpoint.ndjson"
 
@@ -61,9 +62,7 @@ defmodule StreamingGraph.IngestTest do
   """
 
   setup do
-    Testing.clear_live_nodes()
-    on_exit(fn -> Testing.clear_live_nodes() end)
-    :ok
+    :ok = PrivateGraph.start!(@graph_id)
   end
 
   describe "order and duplicate independence" do
@@ -112,15 +111,23 @@ defmodule StreamingGraph.IngestTest do
       path = write_ndjson!(Path.join(tmp_dir, "mixed.ndjson"), lines)
 
       assert {:ok, %{records: 4, applied: 3, malformed_lines: 1, failed: 1}} =
-               StreamingGraph.ingest_records(%NDJSONFile{path: path}, @endpoint_ingest_query)
+               StreamingGraph.ingest_records(
+                 @graph_id,
+                 %NDJSONFile{path: path},
+                 @endpoint_ingest_query
+               )
 
-      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+      assert :ok = Testing.wait_for_quiescence(@graph_id)
 
-      assert NodeRouter.get_node_snapshot(NodeId.from_values(["endpoint_event", valid])).properties ==
-               %{"type" => "WRITE", "time" => 1}
+      assert NodeRouter.get_node_snapshot(
+               @graph_id,
+               NodeId.from_values(["endpoint_event", valid])
+             ).properties == %{"type" => "WRITE", "time" => 1}
 
-      assert NodeRouter.get_node_snapshot(NodeId.from_values(["endpoint_event", missing_field])).labels ==
-               MapSet.new(["EndpointEvent"])
+      assert NodeRouter.get_node_snapshot(
+               @graph_id,
+               NodeId.from_values(["endpoint_event", missing_field])
+             ).labels == MapSet.new(["EndpointEvent"])
     end
 
     test "lowers the query once per invocation", %{tmp_dir: tmp_dir} do
@@ -134,7 +141,10 @@ defmodule StreamingGraph.IngestTest do
       path = write_ndjson!(Path.join(tmp_dir, "two.ndjson"), lines)
 
       assert {:ok, %{records: 2, applied: 2, malformed_lines: 0, failed: 0}} =
-               StreamingGraph.ingest_records(%NDJSONFile{path: path}, @endpoint_ingest_query,
+               StreamingGraph.ingest_records(
+                 @graph_id,
+                 %NDJSONFile{path: path},
+                 @endpoint_ingest_query,
                  one_shot_normalizer: CountingNormalizer
                )
 
@@ -147,16 +157,21 @@ defmodule StreamingGraph.IngestTest do
       path = write_ndjson!(Path.join(tmp_dir, "custom.ndjson"), lines)
 
       assert {:ok, %{records: 2, applied: 2, malformed_lines: 0, failed: 0}} =
-               StreamingGraph.ingest_records(%NDJSONFile{path: path}, @custom_parameter_query,
+               StreamingGraph.ingest_records(
+                 @graph_id,
+                 %NDJSONFile{path: path},
+                 @custom_parameter_query,
                  parameter_name: "record",
                  max_concurrency: 1
                )
 
-      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+      assert :ok = Testing.wait_for_quiescence(@graph_id)
 
       for key <- ["alpha", "beta"] do
-        assert NodeRouter.get_node_snapshot(NodeId.from_values(["custom", key])).properties ==
-                 %{"value" => key}
+        assert NodeRouter.get_node_snapshot(
+                 @graph_id,
+                 NodeId.from_values(["custom", key])
+               ).properties == %{"value" => key}
       end
     end
 
@@ -164,7 +179,11 @@ defmodule StreamingGraph.IngestTest do
       path = write_ndjson!(Path.join(tmp_dir, "empty.ndjson"), [])
 
       assert {:error, %Error{kind: :syntax}} =
-               StreamingGraph.ingest_records(%NDJSONFile{path: path}, "NOT A CYPHER QUERY")
+               StreamingGraph.ingest_records(
+                 @graph_id,
+                 %NDJSONFile{path: path},
+                 "NOT A CYPHER QUERY"
+               )
     end
   end
 
@@ -176,15 +195,17 @@ defmodule StreamingGraph.IngestTest do
 
       assert {:ok, %{records: count, applied: count, malformed_lines: 0, failed: 0}} =
                StreamingGraph.ingest_records(
+                 @graph_id,
                  %NDJSONFile{path: @endpoint_fixture},
                  @endpoint_ingest_query
                )
 
       assert count == length(lines)
-      assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+      assert :ok = Testing.wait_for_quiescence(@graph_id)
 
       planted = NodeId.from_values(["object", planted_file])
-      assert NodeRouter.get_node_snapshot(planted).properties["data"] == planted_file
+
+      assert NodeRouter.get_node_snapshot(@graph_id, planted).properties["data"] == planted_file
     end
   end
 
@@ -195,21 +216,20 @@ defmodule StreamingGraph.IngestTest do
             records <- list_of(endpoint_record_generator(), min_length: 1, max_length: 8),
             max_runs: 15
           ) do
-      Testing.clear_live_nodes()
       lines = Enum.map(records, &Jason.encode!/1)
       node_ids = endpoint_node_ids(records)
       shuffled = (lines ++ Enum.take(lines, min(2, length(lines)))) |> Enum.shuffle()
 
       ordered =
         ingest_and_snapshot(
+          new_graph!("ingest-prop-ordered"),
           Path.join(tmp_dir, "p-ordered.ndjson"),
           {@endpoint_ingest_query, lines, node_ids}
         )
 
-      Testing.clear_live_nodes()
-
       shuffled_snap =
         ingest_and_snapshot(
+          new_graph!("ingest-prop-shuffled"),
           Path.join(tmp_dir, "p-shuffled.ndjson"),
           {@endpoint_ingest_query, shuffled, node_ids}
         )
@@ -224,12 +244,15 @@ defmodule StreamingGraph.IngestTest do
     shuffled_lines = (lines ++ Enum.take(lines, 2)) |> Enum.shuffle()
 
     ordered =
-      ingest_and_snapshot(Path.join(tmp_dir, "#{name}-ordered.ndjson"), {query, lines, node_ids})
-
-    Testing.clear_live_nodes()
+      ingest_and_snapshot(
+        new_graph!("#{name}-ordered"),
+        Path.join(tmp_dir, "#{name}-ordered.ndjson"),
+        {query, lines, node_ids}
+      )
 
     shuffled =
       ingest_and_snapshot(
+        new_graph!("#{name}-shuffled"),
         Path.join(tmp_dir, "#{name}-shuffled.ndjson"),
         {query, shuffled_lines, node_ids}
       )
@@ -237,15 +260,21 @@ defmodule StreamingGraph.IngestTest do
     assert shuffled == ordered
   end
 
-  defp ingest_and_snapshot(path, {query, lines, node_ids}) do
+  defp ingest_and_snapshot(graph_id, path, {query, lines, node_ids}) do
     write_ndjson!(path, lines)
     count = length(lines)
 
     assert {:ok, %{records: ^count, applied: ^count, malformed_lines: 0, failed: 0}} =
-             StreamingGraph.ingest_records(%NDJSONFile{path: path}, query)
+             StreamingGraph.ingest_records(graph_id, %NDJSONFile{path: path}, query)
 
-    :ok = Testing.wait_for_quiescence(@default_graph_id)
-    Map.new(node_ids, &{&1, NodeRouter.get_node_snapshot(&1)})
+    :ok = Testing.wait_for_quiescence(graph_id)
+    Map.new(node_ids, &{&1, NodeRouter.get_node_snapshot(graph_id, &1)})
+  end
+
+  defp new_graph!(prefix) do
+    graph_id = PrivateGraph.unique_id(prefix)
+    :ok = PrivateGraph.start!(graph_id)
+    graph_id
   end
 
   defp write_ndjson!(path, lines) do

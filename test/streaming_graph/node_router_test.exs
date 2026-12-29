@@ -1,34 +1,39 @@
 defmodule StreamingGraph.NodeRouterTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias StreamingGraph.Graphs
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.Testing
+  alias StreamingGraph.Testing.PrivateGraph
 
-  @default_graph_id StreamingGraph.default_graph_id()
+  @graph_id PrivateGraph.unique_id("node-router-test")
+
+  setup do
+    :ok = PrivateGraph.start!(@graph_id)
+  end
 
   test "sending to a node starts it lazily and applies the write" do
     node_id = unique_node_id("lazy-start")
 
     assert [] == :ets.lookup(node_table(), node_id)
-    assert :ok = NodeRouter.send_to_node(node_id, {:add_label, "Process"})
+    assert :ok = NodeRouter.send_to_node(@graph_id, node_id, {:add_label, "Process"})
     assert [{^node_id, _node_pid}] = :ets.lookup(node_table(), node_id)
 
-    node_snapshot = NodeRouter.get_node_snapshot(node_id)
+    node_snapshot = NodeRouter.get_node_snapshot(@graph_id, node_id)
 
     assert node_snapshot.node_id == node_id
     assert MapSet.to_list(node_snapshot.labels) == ["Process"]
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
-    assert 0 == InFlightCounter.read()
+    assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+    assert 0 == InFlightCounter.read(@graph_id)
   end
 
   test "get_node_snapshot starts an otherwise unaddressed node" do
     node_id = unique_node_id("snapshot-start")
 
     assert [] == :ets.lookup(node_table(), node_id)
-    node_snapshot = NodeRouter.get_node_snapshot(node_id)
+    node_snapshot = NodeRouter.get_node_snapshot(@graph_id, node_id)
 
     assert node_snapshot.node_id == node_id
     assert node_snapshot.properties == %{}
@@ -46,14 +51,14 @@ defmodule StreamingGraph.NodeRouterTest do
       {:add_half_edge, {:outgoing, "EVENT", other_node_id}}
     ]
 
-    Enum.each(operations, &NodeRouter.send_to_node(node_id, &1))
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
-    first_snapshot = NodeRouter.get_node_snapshot(node_id)
+    Enum.each(operations, &NodeRouter.send_to_node(@graph_id, node_id, &1))
+    assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+    first_snapshot = NodeRouter.get_node_snapshot(@graph_id, node_id)
     assert [{^node_id, node_pid}] = :ets.lookup(node_table(), node_id)
 
-    Enum.each(operations, &NodeRouter.send_to_node(node_id, &1))
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
-    second_snapshot = NodeRouter.get_node_snapshot(node_id)
+    Enum.each(operations, &NodeRouter.send_to_node(@graph_id, node_id, &1))
+    assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+    second_snapshot = NodeRouter.get_node_snapshot(@graph_id, node_id)
     assert [{^node_id, ^node_pid}] = :ets.lookup(node_table(), node_id)
 
     assert second_snapshot == first_snapshot
@@ -68,17 +73,19 @@ defmodule StreamingGraph.NodeRouterTest do
     results =
       1..key_count
       |> Task.async_stream(
-        fn index -> NodeRouter.send_to_node(node_id, {:set_property, "key-#{index}", index}) end,
+        fn index ->
+          NodeRouter.send_to_node(@graph_id, node_id, {:set_property, "key-#{index}", index})
+        end,
         max_concurrency: key_count,
         timeout: 5_000
       )
       |> Enum.to_list()
 
     assert Enum.all?(results, &match?({:ok, :ok}, &1))
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
+    assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
     assert [{^node_id, _node_pid}] = :ets.lookup(node_table(), node_id)
 
-    node_snapshot = NodeRouter.get_node_snapshot(node_id)
+    node_snapshot = NodeRouter.get_node_snapshot(@graph_id, node_id)
 
     assert map_size(node_snapshot.properties) == key_count
 
@@ -113,14 +120,19 @@ defmodule StreamingGraph.NodeRouterTest do
     end)
 
     node_id = unique_node_id("two-graphs")
-    :ok = NodeRouter.apply_write_operations(node_id, [{:set_property, "graph", "default"}])
+
+    :ok =
+      NodeRouter.apply_write_operations(@graph_id, node_id, [
+        {:set_property, "graph", "baseline"}
+      ])
 
     :ok =
       NodeRouter.apply_write_operations(graph_id, node_id, [
         {:set_property, "graph", "private"}
       ])
 
-    assert %{properties: %{"graph" => "default"}} = NodeRouter.get_node_snapshot(node_id)
+    assert %{properties: %{"graph" => "baseline"}} =
+             NodeRouter.get_node_snapshot(@graph_id, node_id)
 
     assert %{properties: %{"graph" => "private"}} =
              NodeRouter.get_node_snapshot(graph_id, node_id)
@@ -136,10 +148,10 @@ defmodule StreamingGraph.NodeRouterTest do
 
       # No quiescence wait: the :ok must mean both endpoints already applied
       # their half-edge.
-      assert :ok = NodeRouter.apply_edge(source_id, "EVENT", target_id)
+      assert :ok = NodeRouter.apply_edge(@graph_id, {source_id, "EVENT", target_id})
 
-      source_snapshot = NodeRouter.get_node_snapshot(source_id)
-      target_snapshot = NodeRouter.get_node_snapshot(target_id)
+      source_snapshot = NodeRouter.get_node_snapshot(@graph_id, source_id)
+      target_snapshot = NodeRouter.get_node_snapshot(@graph_id, target_id)
 
       assert MapSet.to_list(source_snapshot.half_edges) == [{:outgoing, "EVENT", target_id}]
       assert MapSet.to_list(target_snapshot.half_edges) == [{:incoming, "EVENT", source_id}]
@@ -149,14 +161,14 @@ defmodule StreamingGraph.NodeRouterTest do
       source_id = unique_node_id("edge-replay-source")
       target_id = unique_node_id("edge-replay-target")
 
-      assert :ok = NodeRouter.apply_edge(source_id, "EVENT", target_id)
-      first_source = NodeRouter.get_node_snapshot(source_id)
+      assert :ok = NodeRouter.apply_edge(@graph_id, {source_id, "EVENT", target_id})
+      first_source = NodeRouter.get_node_snapshot(@graph_id, source_id)
 
-      assert :ok = NodeRouter.apply_edge(source_id, "EVENT", target_id)
+      assert :ok = NodeRouter.apply_edge(@graph_id, {source_id, "EVENT", target_id})
 
-      assert NodeRouter.get_node_snapshot(source_id) == first_source
+      assert NodeRouter.get_node_snapshot(@graph_id, source_id) == first_source
 
-      assert MapSet.to_list(NodeRouter.get_node_snapshot(target_id).half_edges) ==
+      assert MapSet.to_list(NodeRouter.get_node_snapshot(@graph_id, target_id).half_edges) ==
                [{:incoming, "EVENT", source_id}]
     end
 
@@ -164,14 +176,14 @@ defmodule StreamingGraph.NodeRouterTest do
       source_id = unique_node_id("edge-quiescence-source")
       target_id = unique_node_id("edge-quiescence-target")
 
-      assert :ok = NodeRouter.apply_edge(source_id, "NET_TRAFFIC", target_id)
-      assert :ok = Testing.wait_for_quiescence(@default_graph_id, 1_000)
-      assert 0 == InFlightCounter.read()
+      assert :ok = NodeRouter.apply_edge(@graph_id, {source_id, "NET_TRAFFIC", target_id})
+      assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+      assert 0 == InFlightCounter.read(@graph_id)
     end
   end
 
   defp node_table do
-    Graphs.fetch_component(StreamingGraph.default_graph_id(), :node_table)
+    Graphs.fetch_component(@graph_id, :node_table)
   end
 
   defp unique_node_id(prefix),
