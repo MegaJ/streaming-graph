@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-29T08:55:02Z",
@@ -7,8 +7,8 @@
   "id": "sg-6jw",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Use runner Rust stable and cache toolchain in CI",
   "type": "task",
-  "updated_at": "2026-12-29T08:55:02Z"
+  "updated_at": "2026-12-29T08:55:09Z"
 }
