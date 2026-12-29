@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T09:22:25Z",
+  "description": "Tracking suite (tag :benchmark, permanent): private graph -\u003e register exfil standing query -\u003e StreamingGraph.ingest_records(%NDJSONFile{path: path}, query) multi-tenant API -\u003e wait_for_quiescence(graph_id) -\u003e exactly-one-match sanity. Inputs 100/1k/10k default, 30k tier via STREAMING_GRAPH_BENCH_MAX_RECORDS, STREAMING_GRAPH_BENCH_NDJSON_PATH for ~/Downloads/endpoint.json (never committed; synthetic SyntheticAptRecords default). Measure throughput (\u003e=7k records/sec target), memory (benchee native + :erlang.memory/0 buckets + node process count) vs ~1.8GiB baseline, time-to-quiescence vs ingest-return.",
+  "id": "sg-r9y.3",
+  "labels": [],
+  "parent": "sg-r9y",
+  "priority": 2,
+  "status": "open",
+  "title": "PR-3 (GitHub #175): tracking E2E ingest + exfil standing-query benchmark",
+  "type": "task",
+  "updated_at": "2026-12-29T09:22:25Z"
+}
