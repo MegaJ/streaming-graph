@@ -4,6 +4,7 @@
     "sg-zhn.8"
   ],
   "blocks": [
+    "sg-4p6",
     "sg-zhn.10"
   ],
   "closed_at": "2026-12-26T09:40:20Z",
@@ -16,5 +17,5 @@
   "status": "closed",
   "title": "M6.9: NDJSON ingest (ingest_ndjson_file/3)",
   "type": "task",
-  "updated_at": "2026-12-26T09:40:20Z"
+  "updated_at": "2026-12-29T08:41:05Z"
 }
