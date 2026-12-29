@@ -124,6 +124,7 @@ Our ids will not equal Quine's. Never try to match them.
 ```
 StreamingGraph.Application
 ├── StreamingGraph.Graphs                         (Registry: {graph_id, component} -> live resource)
+├── StreamingGraph.TaskSupervisor                 (Task.Supervisor shared by all graphs)
 └── StreamingGraph.Cypher.Parser.DecypherPort     (optional, configured; Cypher parser Port)
 
 StreamingGraph.Graph.Supervisor (one per graph id; started by the host)
@@ -820,7 +821,8 @@ StreamingGraph.ingest_records(graph_id, source, ingest_query_text, options \\ []
 ```
 
 - `query` is lowered once with `Cypher.parse_and_lower_standing_query/2` at registration. An optional `enrichment_query` is also lowered once at registration, into the shared `Expression` IR (section 10.6) plus the pattern, filters, and projections it needs. `mode` must be `:distinct_id`. The `standing_query_id` is the query's `name` (a stable id provider is tracked separately as sg-jj9).
-- On a match the manager records it and invokes its `on_match` callback; `register_standing_query/1` builds that callback from the outputs. **Enrichment and delivery never run in the manager process.** For each output the callback starts a task under `StreamingGraph.TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/2` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task calls the destination callback with every row and decrements the counter in an `after` block.
+- The graph id is the first argument (`StreamingGraph.register_standing_query(graph_id, definition)`), matching every graph-scoped entry point (section 5.2); the single-argument form `register_standing_query(definition)` reads a `:graph_id` key from the definition.
+- On a match the manager records it and invokes its `on_match` callback; `register_standing_query/2` (and the single-argument form) builds that callback from the outputs. **Enrichment and delivery never run in the manager process.** For each output the callback starts a task under `StreamingGraph.TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/2` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task calls the destination callback with every row and decrements the counter in an `after` block.
 - An error in an enrichment query or in a destination callback is logged with the standing-query and output names. It never crashes the manager and never stops the other outputs.
 - `{:callback, fun}` is the only destination in the MVP; the shape leaves room for others.
 
@@ -831,6 +833,9 @@ StreamingGraph.ingest_records(graph_id, source, ingest_query_text, options \\ []
 ```elixir
 StreamingGraph.run_query(graph_id, query_text, parameters \\ %{}, options \\ []) ::
   {:ok, [row]} | {:error, StreamingGraph.Cypher.Error.t()}
+StreamingGraph.register_standing_query(graph_id, definition) ::
+  {:ok, StandingQuery.standing_query_id()}
+  | {:error, StreamingGraph.Cypher.Error.t() | {:invalid_definition, description}}
 StreamingGraph.register_standing_query(definition) ::
   {:ok, StandingQuery.standing_query_id()}
   | {:error, StreamingGraph.Cypher.Error.t() | {:invalid_definition, description}}
@@ -843,7 +848,7 @@ StreamingGraph.Testing.wait_for_quiescence(graph_id, timeout_in_milliseconds \\ 
 - `parameters` is a map of `String.t() => term()`. `options` are the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
 - `definition` is the map shown in section 11.2. A malformed definition (an unknown mode, a missing name, or an output without a destination) returns `{:error, {:invalid_definition, description}}`.
 - `source` is an ingest strategy struct (section 11.1), e.g. `%StreamingGraph.Ingest.NDJSONFile{path: path}`.
-- The application supervision tree starts only the shared `StreamingGraph.Graphs` registry and optional parser port; hosts start graphs with `StreamingGraph.start_graph/1` or a `StreamingGraph.Graph.Supervisor` child (section 5.2).
+- The application supervision tree starts only the shared `StreamingGraph.Graphs` registry, the shared `StreamingGraph.TaskSupervisor`, and the optional parser port; hosts start graphs with `StreamingGraph.start_graph/1` or a `StreamingGraph.Graph.Supervisor` child (section 5.2).
 - Every graph-scoped entry point takes the graph id as its first argument.
 
 ---
@@ -1014,7 +1019,7 @@ graph LR
 10. **Scans are expensive.** A scan visits every live node on each execution, so an unanchored variable costs work proportional to the graph. Ingest queries anchor every variable; ad hoc queries should too.
 11. **Reads can create empty nodes.** Reading a node that was never written starts an empty node process for it, the same effect as the snapshot loop in GitHub #69. A query does this whenever it reads an anchored node that does not exist yet, for example `MATCH (n) WHERE id(n) = idFrom("process", 1) RETURN n.pid`. A scan does not, because it visits only live nodes. Empty node processes hold no data but stay registered until they exit. The mirror image is a scan's blind spot (GitHub #96): an id that should logically exist — a future record will write to it, but nothing has reified it yet — is invisible to a scan until a node process exists. For the MVP a scan covers the reified nodes the registry knows; extending scans to un-reified ids is future work.
 12. **Ingest completion.** `ingest_records/4` returns when the records' writes are applied, but standing-query cascades are only observable through the global in-flight counter. Batch-scoped completion (sg-3gj) replaces that counter later; the ingest API shape does not depend on it.
-13. **Enrichment IR.** The enrichment task reuses the executor's step vocabulary (anchors, expands, filters, projections, section 9.3) and the shared `Expression` IR, but it is a single fan-out read from the matched node, not a general query execution. Whether the enrichment query lowers into an `OneShot.Plan` walked by the task or into a dedicated struct is settled when the outputs slice (sg-zhn.10) is implemented; the mechanism is the same either way.
+13. **Enrichment IR.** The enrichment task reuses the executor's step vocabulary (anchors, expands, filters, projections, section 9.3) and the shared `Expression` IR, but it is a single fan-out read from the matched node, not a general query execution. Settled in sg-zhn.10: the enrichment query lowers once into an `OneShot.Plan`, and the output task runs it through `OneShot.Executor.run/3` (the same mechanism as any other one-shot query, including `CREATE` and projections).
 
 ---
 
