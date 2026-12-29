@@ -2,8 +2,7 @@ defmodule StreamingGraph.NodeSubpattern do
   @moduledoc """
   Identifies one subpattern evaluated against one node.
 
-  Used as the key in `SubpatternState.subscribed_to` (subscription targets) and
-  `SubpatternState.answers_received` (answers received from those targets).
+  Used as the key in `SubpatternState.subscribed_to` (subscription targets).
   """
 
   alias StreamingGraph.NodeState

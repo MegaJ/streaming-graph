@@ -201,22 +201,20 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
   # Returns true when every child requirement has at least one candidate neighbor
   # whose latest recorded answer is true.
   defp child_requirements_satisfied?(node_state, subpattern_reference, candidate_neighbors) do
-    answers_received =
-      node_state
-      |> fetch_subpattern_state(subpattern_reference)
-      |> Map.fetch!(:answers_received)
+    subpattern_state = fetch_subpattern_state(node_state, subpattern_reference)
 
     # A child requirement holds when at least one of its candidate neighbors
     # answered true. Missing answers count as false, so silence never satisfies a
     # requirement.
     Enum.all?(candidate_neighbors, fn {child_subpattern_id, {_requirement, neighbor_ids}} ->
+      # Keep the check scoped to current candidates (the live graph shape) while
+      # using bucketed answer storage for the per-neighbor latest answer.
       Enum.any?(neighbor_ids, fn neighbor_id ->
-        node_subpattern = %NodeSubpattern{
-          node_id: neighbor_id,
-          subpattern_id: child_subpattern_id
-        }
-
-        Map.get(answers_received, node_subpattern, false)
+        SubpatternState.neighbor_answered_true?(
+          subpattern_state,
+          child_subpattern_id,
+          neighbor_id
+        )
       end)
     end)
   end
@@ -261,11 +259,12 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
             subpattern_id: child_subpattern_id
           },
           not MapSet.member?(subpattern_state.subscribed_to, node_subpattern) do
-        {child_requirement, node_subpattern}
+        {child_subpattern_id, child_requirement, node_subpattern}
       end
 
     messages =
-      Enum.map(candidates_to_subscribe_to, fn {child_requirement, node_subpattern} ->
+      Enum.map(candidates_to_subscribe_to, fn {_child_subpattern_id, child_requirement,
+                                               node_subpattern} ->
         required_half_edge =
           HalfEdge.pointing_back(
             child_requirement.direction,
@@ -278,17 +277,24 @@ defmodule StreamingGraph.StandingQuery.Evaluator do
           node_state.node_id, required_half_edge}}
       end)
 
-    updated_subscribed =
-      Enum.reduce(candidates_to_subscribe_to, subpattern_state.subscribed_to, fn
-        {_child_requirement, node_subpattern}, subscribed_to ->
-          MapSet.put(subscribed_to, node_subpattern)
+    updated_subpattern_state =
+      Enum.reduce(candidates_to_subscribe_to, subpattern_state, fn
+        {child_subpattern_id, _child_requirement, node_subpattern}, acc ->
+          acc
+          |> Map.update!(:subscribed_to, fn subscribed_to ->
+            MapSet.put(subscribed_to, node_subpattern)
+          end)
+          # Record the subscription as a known-false answer until the neighbor
+          # replies. This preserves the invariant that silence never satisfies a
+          # requirement while keeping the answer in the per-child buckets.
+          |> SubpatternState.put_neighbor_answer(
+            child_subpattern_id,
+            {node_subpattern.node_id, false}
+          )
       end)
 
     updated_node_state =
-      put_subpattern_state(node_state, subpattern_reference, %{
-        subpattern_state
-        | subscribed_to: updated_subscribed
-      })
+      put_subpattern_state(node_state, subpattern_reference, updated_subpattern_state)
 
     {updated_node_state, messages}
   end

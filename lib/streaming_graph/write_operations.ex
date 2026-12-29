@@ -30,6 +30,9 @@ defmodule StreamingGraph.WriteOperations do
     end
   end
 
+  # Edges are only added today. If half-edge removal is added later, it must also
+  # drop the neighbor from SubpatternState.subscribed_to and from both
+  # neighbors_by_answer buckets.
   def apply_write_operation(node_state, {:add_half_edge, {direction, edge_type, other_node_id}})
       when direction in [:outgoing, :incoming] and is_binary(edge_type) and
              is_binary(other_node_id) and byte_size(other_node_id) == 16 do
