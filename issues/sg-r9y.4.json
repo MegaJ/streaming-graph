@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T09:22:25Z",
+  "description": "Decision benchmark (tag :benchmark_decision) for evaluate_subpattern/3: baseline flat answers_received scan on current main; rebase #67 bucketing onto the answers_received shape; identical benchmark re-run; land or close with data. Reconcile bw sg-hvz.5 marked done while PR #67 is open. NOTE: PR #67's sg-hvz.5 was closed in bw but the PR never merged; change is NOT in main (node.ex still reverse+flatten, evaluator still flat scan).",
+  "id": "sg-r9y.4",
+  "labels": [],
+  "parent": "sg-r9y",
+  "priority": 2,
+  "status": "open",
+  "title": "PR-4 (GitHub PR #67 / sg-hvz.5): measure-then-decide on evaluator neighbor-answer buckets",
+  "type": "task",
+  "updated_at": "2026-12-29T09:22:25Z"
+}
