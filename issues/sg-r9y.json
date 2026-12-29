@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T09:22:11Z",
+  "description": "Tracking benchmarking/profiling for ingestion and standing queries. Tagged isolated ExUnit tests (not long-lived metrics/logs/traces): @moduletag :benchmark excluded by default, mix test --only benchmark. Decision benchmarks get :benchmark_decision with delete-or-promote lifecycle. Docs agent-facing guide in docs/BENCHMARKING.md.\n\nChildren (PR order, stacked):\n- sg-bench.1 PR-1 scaffolding: deps, tag config, test/support/benchmark, docs skeleton\n- sg-bench.2 PR-2 = GitHub #54: decision benchmark for Node.evaluate_all_participating accumulation (reverse+flatten vs ++ vs flat_map vs flat_map_reduce), 1/10/100 messages, time+memory+reductions, plus Enum.sort at node.ex:418\n- sg-bench.3 PR-3 = GitHub #175: tracking E2E ingest_records + exfil standing query (endpoint.json 30k tier, \u003e=7k rec/sec target, memory breakdown vs ~1.8GiB baseline)\n- sg-bench.4 PR-4 = GitHub PR #67 (sg-hvz.5): measure-then-decide on evaluator neighbor-answer buckets; rebase onto answers_received shape\n- sg-bench.5 PR-5 eflame flames/*.exs profiling scripts + docs\n- sg-bench.6 PR-6 one-shot/enrichment read-path benchmark as worked example for the add-a-scenario recipe\n\nPR discipline: one concern per PR, branch N+1 off branch N, mix ci green before push, Mermaid in every PR description.",
+  "id": "sg-r9y",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "[EPIC] Benchmarking and profiling foundation (benchee + eflame, tagged isolated tests)",
+  "type": "task",
+  "updated_at": "2026-12-29T09:22:11Z"
+}
