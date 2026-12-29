@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-29T08:58:27Z",
   "created": "2026-12-29T08:55:02Z",
   "description": "Drop the 1.94.0 pin in tools/cypher_ast_port/rust-toolchain.toml so CI uses the ubuntu-24.04 runner's preinstalled stable toolchain, avoid the ~14s rustup download in setup-rust-toolchain, and verify CI setup time drops. Add toolchain caching if it helps.",
   "id": "sg-6jw",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Use runner Rust stable and cache toolchain in CI",
   "type": "task",
-  "updated_at": "2026-12-29T08:55:09Z"
+  "updated_at": "2026-12-29T08:58:27Z"
 }
