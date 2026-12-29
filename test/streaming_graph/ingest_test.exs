@@ -209,6 +209,12 @@ defmodule StreamingGraph.IngestTest do
     end
   end
 
+  # Convergence is only expected for monotone writes. The endpoint query sets
+  # each process/object property to the same value derived from the node's id
+  # key, sets event properties only from the unique record that defines the
+  # event, and only adds edges, so any order or duplication is equivalent to
+  # unioning the keys. A non-monotonic write (for example toggling a boolean)
+  # would legitimately make order matter and is intentionally not generated.
   property "generated endpoint records converge regardless of order and duplicates", %{
     tmp_dir: tmp_dir
   } do

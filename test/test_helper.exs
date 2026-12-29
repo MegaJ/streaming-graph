@@ -37,7 +37,9 @@ Application.put_env(:streaming_graph, StreamingGraph.Cypher.Parser.DecypherPort,
 # warnings visible.
 #
 # Regenerate committed data fixtures explicitly (Jest -u style):
-#   REGENERATE_FIXTURES=1 mix test --include regenerate_fixtures
+#   mix test --only regenerate_fixtures
+# or run the generator and the full suite:
+#   mix fixtures
 ExUnit.start(
   capture_log: is_nil(System.get_env("LOG_LEVEL")),
   exclude: [:regenerate_fixtures]
