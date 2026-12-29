@@ -16,13 +16,14 @@ defmodule StreamingGraph.ApplicationTest do
     :ok = PrivateGraph.start!(@graph_id)
   end
 
-  test "the graphs registry and parser are the only children started at boot" do
+  test "the graphs registry, task supervisor, and parser are the only children started at boot" do
     children = Supervisor.which_children(StreamingGraph.Supervisor)
     child_names = Enum.map(children, &elem(&1, 0))
 
     # Supervisor.which_children/1 reports children in reverse start order.
     assert child_names == [
              DecypherPort,
+             StreamingGraph.TaskSupervisor,
              StreamingGraph.Graphs
            ]
 
