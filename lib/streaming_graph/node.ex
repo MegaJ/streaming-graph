@@ -148,7 +148,8 @@ defmodule StreamingGraph.Node do
   defp do_apply_write_without_evaluation(
          {:set_property, _property_key, _value} = operation,
          node_state
-       ), do: WriteOperations.apply_write_operation(node_state, operation)
+       ),
+       do: WriteOperations.apply_write_operation(node_state, operation)
 
   defp do_apply_write_without_evaluation({:add_label, _label} = operation, node_state),
     do: WriteOperations.apply_write_operation(node_state, operation)
@@ -175,7 +176,8 @@ defmodule StreamingGraph.Node do
          graph_id,
          {:set_property, _property_key, _value} = operation,
          node_state
-       ), do: apply_operation_and_evaluate(graph_id, operation, node_state)
+       ),
+       do: apply_operation_and_evaluate(graph_id, operation, node_state)
 
   defp do_apply_supported_operation(graph_id, {:add_label, _label} = operation, node_state),
     do: apply_operation_and_evaluate(graph_id, operation, node_state)
@@ -184,7 +186,8 @@ defmodule StreamingGraph.Node do
          graph_id,
          {:add_half_edge, _half_edge} = operation,
          node_state
-       ), do: apply_operation_and_evaluate(graph_id, operation, node_state)
+       ),
+       do: apply_operation_and_evaluate(graph_id, operation, node_state)
 
   # Records root participation for a newly registered query and evaluates the
   # root subpattern against the node's current state.
@@ -373,7 +376,8 @@ defmodule StreamingGraph.Node do
   # manager, not stored as a parent's neighbor answer.
   defp store_neighbor_answer_and_evaluate(node_state, _standing_query, %{
          parent_subpattern_id: nil
-       }), do: {node_state, []}
+       }),
+       do: {node_state, []}
 
   # Stores the answer under the parent subpattern and re-evaluates that parent.
   defp store_neighbor_answer_and_evaluate(node_state, standing_query, %{

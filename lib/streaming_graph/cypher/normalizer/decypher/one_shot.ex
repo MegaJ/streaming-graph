@@ -405,7 +405,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   defp set_property_target(%Expression.Property{
          base: %Expression.Variable{name: name},
          key: key
-       }), do: {:ok, name, key}
+       }),
+       do: {:ok, name, key}
 
   defp set_property_target(_expression),
     do: unsupported("SET properties on expressions that are not variables")
@@ -718,7 +719,8 @@ defmodule StreamingGraph.Cypher.Normalizer.Decypher.OneShot do
   defp id_argument_variable(%Expression.Function{
          name: "id",
          arguments: [%Expression.Variable{name: variable}]
-       }), do: {:ok, variable}
+       }),
+       do: {:ok, variable}
 
   defp id_argument_variable(_expression), do: :error
 
