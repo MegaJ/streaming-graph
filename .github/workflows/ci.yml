@@ -41,16 +41,28 @@ jobs:
 
       # rust-toolchain.toml tracks stable, which the ubuntu-24.04 runner already
       # has installed (minimal profile + rustfmt), so the toolchain install is a
-      # no-op. The action's built-in Swatinem/rust-cache still caches ~/.cargo
-      # and the port target directory; workspace crates are included so the
-      # compiled port binary is reused instead of relinking it every run.
+      # no-op.
       - name: Set up Rust toolchain (M5a cypher_ast_port spike)
+        id: setup-rust
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           rust-src-dir: tools/cypher_ast_port
           components: rustfmt
-          cache-workspace-crates: true
-          cache-key: workspace-crates-v1
+          cache: false
+
+      # The action's built-in cache does not preserve the compiled port binary,
+      # so a fresh checkout relinks it every run. Cache the full target dir plus
+      # the cargo registry; the rustc version in the key invalidates on runner
+      # stable updates.
+      - name: Cache cargo registry and port target
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tools/cypher_ast_port/target
+          key: >-
+            ${{ runner.os }}-${{ runner.arch }}-cargo-${{ steps.setup-rust.outputs.cachekey }}-${{ hashFiles('tools/cypher_ast_port/Cargo.lock') }}
 
       - name: Install dependencies
         run: mix deps.get
