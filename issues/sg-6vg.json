@@ -2,13 +2,14 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-29T00:18:47Z",
   "created": "2026-12-29T00:14:47Z",
   "description": "Update mint dependency from 1.12.1 to 1.12.2 to address EEF-CVE-2026-155482 (GHSA-342q-p7p7-qqcm), a medium-severity throttling/resource-allocation issue in mint's HTTP content-length parsing. Fix is available in mint 1.12.2.",
   "id": "sg-6vg",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Bump mint to 1.12.2 (EEF-CVE-2026-155482)",
   "type": "task",
-  "updated_at": "2026-12-29T00:15:09Z"
+  "updated_at": "2026-12-29T00:18:47Z"
 }
