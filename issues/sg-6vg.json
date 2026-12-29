@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-29T00:14:47Z",
@@ -7,8 +7,8 @@
   "id": "sg-6vg",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Bump mint to 1.12.2 (EEF-CVE-2026-155482)",
   "type": "task",
-  "updated_at": "2026-12-29T00:14:47Z"
+  "updated_at": "2026-12-29T00:15:09Z"
 }
