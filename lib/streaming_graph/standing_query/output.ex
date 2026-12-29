@@ -14,10 +14,14 @@ defmodule StreamingGraph.StandingQuery.Output do
   `parameter_name` (default `"that"`), invokes the `{:callback, fun}`
   destination with every resulting row, and decrements the counter in an
   `after` block. Without an enrichment plan the match row itself is delivered.
-  Errors in enrichment or in the destination callback are logged with the
-  standing-query and output names and never escape the task.
+  Evaluation errors in the enrichment plan and failures in the destination
+  callback are logged with the standing-query and output names and never
+  escape the task; a task crash (for example a graph shutting down
+  mid-lookup) is contained by `StreamingGraph.TaskSupervisor` and still
+  drains the counter.
   """
 
+  alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Graphs
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.OneShot.Executor
@@ -125,16 +129,15 @@ defmodule StreamingGraph.StandingQuery.Output do
          output: %__MODULE__{enrichment_plan: plan, parameter_name: parameter_name},
          match: match
        }) do
+    # Executor.run returns evaluation errors as values, so every enrichment
+    # failure reaches the log below. An unexpected raise (for example a graph
+    # shutting down mid-lookup) ends this delivery task; TaskSupervisor
+    # contains the crash and the `after` block in start_delivery_task still
+    # drains the counter.
     case Executor.run(graph_id, plan, %{parameter_name => match}) do
       {:ok, rows} -> {:ok, rows}
       {:error, error} -> {:error, describe_error(error)}
     end
-  rescue
-    exception ->
-      {:error, Exception.message(exception)}
-  catch
-    kind, reason ->
-      {:error, "#{kind}: #{inspect(reason)}"}
   end
 
   @spec invoke_destination(delivery(), Executor.row()) :: :ok
@@ -162,7 +165,6 @@ defmodule StreamingGraph.StandingQuery.Output do
     :ok
   end
 
-  @spec describe_error(term()) :: String.t()
-  defp describe_error(%{message: message}) when is_binary(message), do: message
-  defp describe_error(reason), do: inspect(reason)
+  @spec describe_error(Error.t()) :: String.t()
+  defp describe_error(%Error{message: message}), do: message
 end

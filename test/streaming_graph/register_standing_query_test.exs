@@ -34,6 +34,63 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
       assert description =~ "definition"
     end
 
+    test "rejects the single-argument form without a string :graph_id" do
+      assert {:error, {:invalid_definition, description}} =
+               StreamingGraph.register_standing_query(valid_definition())
+
+      assert description =~ ":graph_id"
+    end
+
+    test "rejects a non-map definition in the two-argument form" do
+      assert {:error, {:invalid_definition, description}} =
+               StreamingGraph.register_standing_query(@graph_id, :not_a_map)
+
+      assert description =~ "definition"
+    end
+
+    test "rejects a non-binary graph_id" do
+      assert {:error, {:invalid_definition, description}} =
+               StreamingGraph.register_standing_query(42, valid_definition())
+
+      assert description =~ "definition"
+    end
+
+    test "rejects an empty-string name" do
+      definition = valid_definition(name: "")
+
+      assert {:error, {:invalid_definition, description}} =
+               StreamingGraph.register_standing_query(@graph_id, definition)
+
+      assert description =~ "name"
+    end
+
+    test "rejects an output that is not a map" do
+      definition = valid_definition(outputs: [:not_a_map])
+
+      assert {:error, {:invalid_definition, description}} =
+               StreamingGraph.register_standing_query(@graph_id, definition)
+
+      assert description =~ "output 1 must be a map"
+    end
+
+    test "rejects a non-string enrichment query" do
+      definition =
+        valid_definition(
+          outputs: [
+            %{
+              name: "stolen-data",
+              enrichment_query: 42,
+              destination: {:callback, fn _row -> :ok end}
+            }
+          ]
+        )
+
+      assert {:error, {:invalid_definition, description}} =
+               StreamingGraph.register_standing_query(@graph_id, definition)
+
+      assert description =~ "enrichment_query"
+    end
+
     test "rejects an unknown mode" do
       definition = valid_definition(mode: :multiple_values)
 

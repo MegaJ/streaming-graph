@@ -155,6 +155,40 @@ defmodule StreamingGraph.StandingQuery.OutputTest do
       assert 0 == InFlightCounter.read(@graph_id)
     end
 
+    test "isolates a destination callback that throws" do
+      test_pid = self()
+      match = %{"fileId" => NodeId.from_values(["output-test", "throwing"])}
+
+      throwing_output = %Output{
+        name: "throwing-output",
+        destination: {:callback, fn _row -> throw(:boom) end}
+      }
+
+      healthy_output = %Output{
+        name: "healthy-output",
+        destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+      }
+
+      log =
+        capture_log(fn ->
+          assert :ok =
+                   Output.deliver_match(
+                     @graph_id,
+                     "exfiltration",
+                     [throwing_output, healthy_output],
+                     match
+                   )
+
+          assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+        end)
+
+      assert_received {:row, ^match}
+      assert log =~ "exfiltration"
+      assert log =~ "throwing-output"
+      assert log =~ "destination callback failed"
+      assert 0 == InFlightCounter.read(@graph_id)
+    end
+
     test "keeps the output in flight until the destination callback returns" do
       test_pid = self()
       match = %{"fileId" => NodeId.from_values(["output-test", "blocking"])}
