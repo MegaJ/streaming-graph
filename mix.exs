@@ -122,6 +122,12 @@ defmodule StreamingGraph.MixProject do
       # Engine dependencies (docs/ARCHITECTURE.md section 1.3).
       {:telemetry, "~> 1.0"},
       {:jason, "~> 1.4"},
+      # Benchmarking stack (docs/BENCHMARKING.md). Runtime deps in dev/test:
+      # benchee drives the repeatable suites under
+      # test/streaming_graph/benchmark/, and eflame ships flamegraph.pl with
+      # its shell scripts for flame-graph profiling.
+      {:benchee, "~> 1.5", only: [:dev, :test]},
+      {:eflame, "~> 1.0", only: [:dev, :test]},
       {:stream_data, "~> 1.0", only: :test},
       {:excoveralls, "~> 0.18", only: :test},
       # Documentation generation (`mix docs`, `mix hex.build`). Never a runtime
