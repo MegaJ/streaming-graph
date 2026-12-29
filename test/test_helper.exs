@@ -40,9 +40,23 @@ Application.put_env(:streaming_graph, StreamingGraph.Cypher.Parser.DecypherPort,
 #   mix test --only regenerate_fixtures
 # or run the generator and the full suite:
 #   mix fixtures
+#
+# Benchmark suites are excluded by default (docs/BENCHMARKING.md) so that the
+# default suite and `mix ci` never pay for them; run them explicitly with
+# `mix test --only benchmark` (tracking) or `mix test --only benchmark_decision`
+# (one-shot A/B). The two tags share one exclusion list here because
+# ExUnit.configure/1 replaces the :exclude key wholesale — splitting the tags
+# into a second call would drop :regenerate_fixtures.
 ExUnit.start(
   capture_log: is_nil(System.get_env("LOG_LEVEL")),
-  exclude: [:regenerate_fixtures]
+  exclude: [
+    :regenerate_fixtures,
+    # Tracking: permanent suites watching performance across feature changes.
+    benchmark: true,
+    # Decision: one-shot A/B that is deleted (or promoted) once it has settled
+    # its question; see the lifecycle table in docs/BENCHMARKING.md.
+    benchmark_decision: true
+  ]
 )
 
 Logger.configure(level: String.to_existing_atom(System.get_env("LOG_LEVEL") || "debug"))
