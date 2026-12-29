@@ -87,6 +87,10 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   # have more than `@edge_count_factor` incident edges, and self-loops are allowed.
   @edge_count_factor 2
   @default_max_nodes 5
+  # Above this many possible directed edges, draw edges directly instead of
+  # enumerating and shuffling the whole edge space. The default max nodes (5)
+  # yields at most 50 edges, so default runs stay on the structural path.
+  @max_enumerated_edges 100
 
   @doc "Generates a random case: graph, operations, and a tree-shaped standing query."
   @spec oracle_case() :: StreamData.t(map())
@@ -164,10 +168,21 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
     |> StreamData.map(&Map.new/1)
   end
 
-  # Generates a small set of directed edges between generated node names.
+  # Generates a small set of unique directed edges between generated node names.
   #
-  # Total-case cap: at most `@edge_count_factor * length(names)` edges.
+  # Total-case cap: at most `@edge_count_factor * length(names)` edges, and never
+  # more than the number of possible unique edges for the case (which matters when
+  # the node/edge-type space is tiny).
   # A node may have more than `@edge_count_factor` incident edges; self-loops allowed.
+  #
+  # The possible edge count is computed combinatorially: one directed edge per
+  # `{source, edge_type, target}` record. Ordered pairs already include
+  # `(node, node)` once, and that single self-loop record expands into both the
+  # outgoing and incoming half-edges when the graph is built, so there is no
+  # self-loop duplicate to subtract.
+  #
+  # A small edge space is enumerated and shuffled so uniqueness is structural;
+  # a large edge space draws unique edges directly without materializing it.
   #
   # Example possible outputs (actual edge_type values here are "EVENT"/"NEXT"):
   #
@@ -181,6 +196,47 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
   #       %{source: "node_1", target: "node_0", edge_type: "NEXT"}
   #     ]
   defp edges(names) do
+    node_count = length(names)
+    possible_edge_count = node_count * node_count * length(@edge_types)
+    max_total_edges = min(@edge_count_factor * node_count, possible_edge_count)
+
+    if possible_edge_count <= @max_enumerated_edges do
+      enumerated_edges(names, max_total_edges)
+    else
+      sampled_edges(names, max_total_edges)
+    end
+  end
+
+  # Enumerates every directed edge for a small edge space, shuffles them, and
+  # takes a random count. Uniqueness is structural, so no duplicate draws are
+  # retried.
+  #
+  # Example (names = ["node_0"], max_total_edges = 2):
+  #
+  #     # possible_edges: [node_0 -> node_0 :EVENT, node_0 -> node_0 :NEXT]
+  #     # shuffled and take(0..2)
+  defp enumerated_edges(names, max_total_edges) do
+    possible_edges =
+      for source <- names,
+          target <- names,
+          edge_type <- @edge_types,
+          do: %{source: source, edge_type: edge_type, target: target}
+
+    StreamData.bind(StreamData.shuffle(possible_edges), fn shuffled_edges ->
+      StreamData.bind(StreamData.integer(0..max_total_edges), fn count ->
+        StreamData.constant(Enum.take(shuffled_edges, count))
+      end)
+    end)
+  end
+
+  # Draws unique edges directly for a large edge space. The space is much
+  # larger than the requested count, so duplicate retries are negligible and
+  # the StreamData defaults apply.
+  #
+  # Example (names = ["node_0", "node_1"]):
+  #
+  #     StreamData.uniq_list_of(edge, max_length: 4)
+  defp sampled_edges(names, max_total_edges) do
     edge =
       StreamData.fixed_map(%{
         source: StreamData.member_of(names),
@@ -188,7 +244,6 @@ defmodule StreamingGraph.Testing.StandingQueryOracleGenerators do
         target: StreamData.member_of(names)
       })
 
-    max_total_edges = @edge_count_factor * length(names)
     StreamData.uniq_list_of(edge, max_length: max_total_edges)
   end
 
