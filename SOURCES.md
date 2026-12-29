@@ -38,7 +38,7 @@ Every public source used for a design decision is recorded here.
 
 ### Build / install
 
-- Port: `tools/cypher_ast_port/` (`cypher_ast_port` binary). Pinned toolchain `rustc 1.94.0` (`tools/cypher_ast_port/rust-toolchain.toml`).
+- Port: `tools/cypher_ast_port/` (`cypher_ast_port` binary). Toolchain follows stable (`rustc stable`, minimal profile plus `rustfmt`) in `tools/cypher_ast_port/rust-toolchain.toml`.
 - Build: `cargo build --manifest-path tools/cypher_ast_port/Cargo.toml` (debug binary at `tools/cypher_ast_port/target/debug/cypher_ast_port`).
 - Protocol: 4-byte big-endian length-prefixed request/response frames over stdin/stdout (`Port.open({:spawn_executable, path}, [:binary, packet: 4])` shape). Requests are JSON objects: `{"op":"parse","query":"..."}` or `{"op":"analyze","query":"...","catalog":{"strict":true,"functions":[{"name":"id","min_args":1,"max_args":1}]}}`. Responses: `{"ok":true,"ast":...}` for parse, `{"ok":true}` for analyze, or `{"ok":false,"error":{"kind":"syntax|unsupported|semantic|internal|invalid_utf8","message":"...","span":{"start":N,"end":M},"diagnostics":[...]}}` (`span` and `diagnostics` are optional; semantic errors carry the analyzer diagnostics in `diagnostics`).
 
