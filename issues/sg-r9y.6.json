@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-r9y.1"
+  ],
   "blocks": [],
   "created": "2026-12-29T09:22:33Z",
   "description": "run_query/4 read-path benchmark on a generated graph; doubles as the worked example for the 'adding a new benchmark scenario' recipe in docs/BENCHMARKING.md (the guideline for extending to enrichment queries etc.)",
