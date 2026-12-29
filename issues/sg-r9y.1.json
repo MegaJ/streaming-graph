@@ -12,9 +12,15 @@
   "id": "sg-r9y.1",
   "labels": [],
   "parent": "sg-r9y",
+  "comments": [
+    {
+      "text": "Scope refinement during planning: PR-1 ships only deps + tag exclusion config + the guard test + docs/BENCHMARKING.md skeleton. The test/support/benchmark workload-builder seam lands with its first consumer (sg-r9y.2 or sg-r9y.3) instead of pre-creating dead code.",
+      "timestamp": "2026-12-29T09:23:44Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "PR-1: benchmark scaffolding — benchee + eflame deps, benchmark tag config, test/support/benchmark, docs/BENCHMARKING.md",
   "type": "task",
-  "updated_at": "2026-12-29T09:22:33Z"
+  "updated_at": "2026-12-29T09:23:44Z"
 }
