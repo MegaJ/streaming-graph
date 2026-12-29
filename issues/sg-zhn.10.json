@@ -12,9 +12,15 @@
   "id": "sg-zhn.10",
   "labels": [],
   "parent": "sg-zhn",
+  "comments": [
+    {
+      "text": "Implementation decisions: (1) Open question 16.13 settled: the enrichment query lowers once at registration into a OneShot.Plan and the Output task executes it via OneShot.Executor.run/3 with parameters %{parameter_name =\u003e match}; no dedicated enrichment struct. (2) Spec gap: section 11.2/12 wrote register_standing_query/1 without a graph id after sg-vuu.7 removed the default graph. Implemented register_standing_query(graph_id, definition) as the graph-scoped form per section 5.2, plus register_standing_query(definition) reading :graph_id from the definition. (3) StreamingGraph.TaskSupervisor is a shared {Task.Supervisor, name: StreamingGraph.TaskSupervisor} child; Output increments InFlightCounter before scheduling each task so the manager's own decrement cannot race delivery, and decrements in the task's after block. mix ci is green.",
+      "timestamp": "2026-12-29T09:15:58Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "M6.10: Standing-query outputs with enrichment and register_standing_query/1",
   "type": "task",
-  "updated_at": "2026-12-29T09:04:22Z"
+  "updated_at": "2026-12-29T09:15:58Z"
 }
