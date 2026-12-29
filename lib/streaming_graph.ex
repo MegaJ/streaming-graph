@@ -13,14 +13,15 @@ defmodule StreamingGraph do
   counts are scoped per graph, so two graphs can hold the same node id
   independently. The application starts no graph at boot.
 
-  The module also exposes `run_query/4`, the one-shot Cypher entry point (the
-  other public entry points — standing-query registration, ingest — land in
-  later slices and will appear here as they do).
+  The module also exposes `run_query/4`, the one-shot Cypher entry point, and
+  `ingest_records/4` (record ingest through a source strategy); standing-query
+  registration lands in a later slice.
   """
 
   alias StreamingGraph.Cypher
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Graphs
+  alias StreamingGraph.Ingest
   alias StreamingGraph.OneShot.Executor
 
   @typedoc "One result row: output column name to Cypher value."
@@ -53,6 +54,30 @@ defmodule StreamingGraph do
   # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   def run_query(_graph_id, _query_text, _parameters, _options),
     do: {:error, Error.new(:semantic, "parameters must be a map")}
+
+  @doc """
+  Ingests records from `source` into `graph_id` using `ingest_query_text`,
+  returning a summary.
+
+  `source` is an ingest strategy struct (for example
+  `%StreamingGraph.Ingest.NDJSONFile{path: path}`). The query is lowered once
+  per invocation and its plan runs once per decoded record, with
+  `%{parameter_name => record}` as parameters (`:parameter_name` defaults to
+  `"that"`). Records run concurrently under `:max_concurrency` (default
+  `System.schedulers_online/0`); order and duplicates do not change the
+  resulting graph.
+
+  Malformed source items and failing records are logged with their origin and
+  counted in the `%{records: n, applied: n, malformed_lines: n, failed: n}`
+  summary. Options also accept `StreamingGraph.Cypher` injection options
+  (`:parser`, `:normalizer`, `:catalog`, `:one_shot_normalizer`).
+  """
+  @spec ingest_records(Graphs.graph_id(), struct(), String.t(), keyword()) ::
+          {:ok, Ingest.summary()} | {:error, Error.t() | term()}
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
+  def ingest_records(graph_id, source, ingest_query_text, options \\ []) do
+    Ingest.ingest_records(graph_id, source, ingest_query_text, options)
+  end
 
   @doc """
   Starts a graph instance under the application supervisor.
