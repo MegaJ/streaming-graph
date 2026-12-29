@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T09:19:15Z",
+  "description": "Follow-up to sg-6jw: key the Rust cargo target cache on the git tree hash of tools/cypher_ast_port (Merkle hash, no directory hashing) and skip cargo build when the cached cypher_ast_port binary is already present, so warm CI runs avoid the ~5s workspace relink.",
+  "id": "sg-3xh",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Use git tree hash for Rust CI cache and skip cached build",
+  "type": "task",
+  "updated_at": "2026-12-29T09:19:15Z"
+}
