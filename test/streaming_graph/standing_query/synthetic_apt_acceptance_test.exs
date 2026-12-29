@@ -1,29 +1,19 @@
 defmodule StreamingGraph.StandingQuery.SyntheticAptAcceptanceTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.StandingQuery.Manager
   alias StreamingGraph.StandingQuery.Patterns
-  alias StreamingGraph.StandingQuery.Registry
   alias StreamingGraph.Testing
+  alias StreamingGraph.Testing.PrivateGraph
   alias StreamingGraph.Testing.SyntheticAptData
 
-  @default_graph_id StreamingGraph.default_graph_id()
+  @graph_id PrivateGraph.unique_id("synthetic-apt-acceptance-test")
 
   @moduletag timeout: 120_000
 
   setup do
-    Registry.clear()
-    Manager.clear(@default_graph_id)
-    assert :ok = Testing.clear_live_nodes()
-
-    on_exit(fn ->
-      Registry.clear()
-      Manager.clear(@default_graph_id)
-      assert :ok = Testing.clear_live_nodes()
-    end)
-
-    :ok
+    :ok = PrivateGraph.start!(@graph_id)
   end
 
   test "synthetic APT noise with one planted exfiltration yields exactly one match" do
@@ -32,7 +22,7 @@ defmodule StreamingGraph.StandingQuery.SyntheticAptAcceptanceTest do
     planted_file_id = SyntheticAptData.planted_file_id(run_id)
 
     assert {:ok, "exfiltration"} ==
-             Manager.register(@default_graph_id, Patterns.exfiltration(),
+             Manager.register(@graph_id, Patterns.exfiltration(),
                on_match: fn match -> send(test_pid, {:synthetic_apt_match, match}) end
              )
 
@@ -41,17 +31,17 @@ defmodule StreamingGraph.StandingQuery.SyntheticAptAcceptanceTest do
     operations = SyntheticAptData.operations(run_id) |> Enum.shuffle()
 
     Enum.each(operations, fn {node_id, operation} ->
-      :ok = NodeRouter.send_to_node(node_id, operation)
+      :ok = NodeRouter.send_to_node(@graph_id, node_id, operation)
     end)
 
-    assert :ok = Testing.wait_for_quiescence(@default_graph_id)
+    assert :ok = Testing.wait_for_quiescence(@graph_id)
 
     assert_receive {:synthetic_apt_match, %{"fileId" => ^planted_file_id}}, 5_000
     refute_receive {:synthetic_apt_match, _other_match}, 100
 
-    assert Manager.matches(@default_graph_id, "exfiltration") == [%{"fileId" => planted_file_id}]
+    assert Manager.matches(@graph_id, "exfiltration") == [%{"fileId" => planted_file_id}]
 
-    assert Manager.matched_node_ids(@default_graph_id, "exfiltration") ==
+    assert Manager.matched_node_ids(@graph_id, "exfiltration") ==
              MapSet.new([planted_file_id])
   end
 end

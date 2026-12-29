@@ -4,8 +4,14 @@ defmodule StreamingGraph.TelemetryTest do
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.Telemetry
+  alias StreamingGraph.Testing.PrivateGraph
 
   @node_started_event [:streaming_graph, :node, :started]
+  @graph_id PrivateGraph.unique_id("telemetry-test")
+
+  setup do
+    :ok = PrivateGraph.start!(@graph_id)
+  end
 
   test "emits a node started event when a node process starts through the router" do
     node_id = unique_node_id("telemetry-node-started")
@@ -15,24 +21,24 @@ defmodule StreamingGraph.TelemetryTest do
     :ok = attach_forwarding_handler(handler_id, test_process)
     on_exit(fn -> :telemetry.detach(handler_id) end)
 
-    node_snapshot = NodeRouter.get_node_snapshot(node_id)
+    node_snapshot = NodeRouter.get_node_snapshot(@graph_id, node_id)
 
     assert node_snapshot.node_id == node_id
     assert_receive {:telemetry_event, @node_started_event, %{count: 1}, %{node_id: ^node_id}}
   end
 
-  test "the transitional shim emits the event for the default graph" do
-    node_id = unique_node_id("telemetry-default-shim")
+  test "emits the event for the addressed graph" do
+    node_id = unique_node_id("telemetry-graph-id")
     handler_id = unique_handler_id()
     test_process = self()
 
     :ok = attach_forwarding_handler(handler_id, test_process)
     on_exit(fn -> :telemetry.detach(handler_id) end)
 
-    assert :ok = Telemetry.node_started(node_id)
+    assert :ok = Telemetry.node_started(@graph_id, node_id)
 
     assert_receive {:telemetry_event, @node_started_event, %{count: 1},
-                    %{graph_id: "default", node_id: ^node_id}}
+                    %{graph_id: @graph_id, node_id: ^node_id}}
   end
 
   test "detaching the handler stops deliveries to that test process" do
@@ -44,7 +50,7 @@ defmodule StreamingGraph.TelemetryTest do
 
     assert :ok = :telemetry.detach(handler_id)
 
-    _node_snapshot = NodeRouter.get_node_snapshot(unique_node_id("telemetry-detached"))
+    _node_snapshot = NodeRouter.get_node_snapshot(@graph_id, unique_node_id("telemetry-detached"))
 
     refute_receive {:telemetry_event, _, _, _}, 100
   end
@@ -71,11 +77,19 @@ defmodule StreamingGraph.TelemetryTest do
   end
 
   @doc false
-  @spec handle_telemetry_event([atom()], map(), map(), pid()) :: :ok
+  @spec handle_telemetry_event([atom()], map(), map(), {pid(), String.t()}) :: :ok
   # The :telemetry handler contract fixes this arity at 4.
   # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
-  def handle_telemetry_event(event_name, measurements, metadata, test_process) do
-    send(test_process, {:telemetry_event, event_name, measurements, metadata})
+  def handle_telemetry_event(
+        event_name,
+        measurements,
+        %{graph_id: graph_id} = metadata,
+        {test_process, expected_graph_id}
+      ) do
+    if graph_id == expected_graph_id do
+      send(test_process, {:telemetry_event, event_name, measurements, metadata})
+    end
+
     :ok
   end
 
@@ -84,7 +98,7 @@ defmodule StreamingGraph.TelemetryTest do
       handler_id,
       @node_started_event,
       &__MODULE__.handle_telemetry_event/4,
-      test_process
+      {test_process, @graph_id}
     )
   end
 

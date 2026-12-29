@@ -64,36 +64,6 @@ defmodule StreamingGraph.InFlightCounter do
     :ok
   end
 
-  @doc """
-  Sets the addressed graph's in-flight count to zero.
-
-  Test-support only: suites that terminate live node processes discard those
-  nodes' unprocessed casts, which would otherwise leave the count stuck above
-  zero and break later quiescence waits. Never call this while real protocol
-  work of the graph is still in flight.
-  """
-  @spec reset(Graphs.graph_id()) :: :ok
-  def reset(graph_id) when is_binary(graph_id) do
-    :atomics.put(counter_ref(graph_id), @counter_index, 0)
-    :ok
-  end
-
-  @doc "Transitional shim: reads the default graph's in-flight count."
-  @spec read() :: integer()
-  def read, do: read(StreamingGraph.default_graph_id())
-
-  @doc "Transitional shim: records one message as sent in the default graph."
-  @spec increment() :: :ok
-  def increment, do: increment(StreamingGraph.default_graph_id())
-
-  @doc "Transitional shim: records one message as handled in the default graph."
-  @spec decrement() :: :ok
-  def decrement, do: decrement(StreamingGraph.default_graph_id())
-
-  @doc "Transitional shim: resets the default graph's in-flight count."
-  @spec reset() :: :ok
-  def reset, do: reset(StreamingGraph.default_graph_id())
-
   @impl GenServer
   def init(graph_id) do
     atomics_ref = :atomics.new(1, [])
