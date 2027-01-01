@@ -3,10 +3,23 @@ defmodule StreamingGraph.SetupWorktreeScriptTest do
 
   @script Path.expand("../../scripts/setup-worktree", __DIR__)
 
-  test "trusts mise config for the worktree root" do
+  # System.unique_integer restarts per BEAM instance, so a directory named
+  # only after it can collide with one left by a previous run (and the stale
+  # mise.log then breaks the assertion). Include the OS pid, which differs
+  # across runs, and always remove the directory in on_exit.
+  setup do
     worktree_root =
-      Path.join(System.tmp_dir!(), "setup-worktree-#{System.unique_integer([:positive])}")
+      Path.join(
+        System.tmp_dir!(),
+        "setup-worktree-#{:os.getpid()}-#{System.unique_integer([:positive])}"
+      )
 
+    on_exit(fn -> File.rm_rf!(worktree_root) end)
+
+    %{worktree_root: worktree_root}
+  end
+
+  test "trusts mise config for the worktree root", %{worktree_root: worktree_root} do
     fake_bin = Path.join(worktree_root, "bin")
     log_path = Path.join(worktree_root, "mise.log")
     config_path = Path.join(worktree_root, "mise.toml")
@@ -35,11 +48,8 @@ defmodule StreamingGraph.SetupWorktreeScriptTest do
     assert File.read!(log_path) == "trust #{config_path}\n"
   end
 
-  test "is a no-op when mise is not installed" do
-    worktree_root =
-      Path.join(System.tmp_dir!(), "setup-worktree-#{System.unique_integer([:positive])}")
-
-    File.mkdir_p!(worktree_root)
+  test "is a no-op when mise is not installed", %{worktree_root: worktree_root} do
+    File.mkdir!(worktree_root)
     File.write!(Path.join(worktree_root, "mise.toml"), "[tools]\n")
 
     {output, 0} =
