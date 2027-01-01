@@ -1,0 +1,599 @@
+# Persistence domain
+
+Design for persisting node state, node metadata, and compiled standing_query
+plans. Agreed in the architecture discussion of 2026-12 (ticket `sg-k4j`).
+**Status: design only — nothing here is implemented yet.** Section 14 breaks
+the work into tickets.
+
+The MVP keeps everything in memory (`docs/ARCHITECTURE.md` section 2.2). This
+domain doc defines what replaces that, without changing the protocol model:
+every node is still a process, writes still flow per-node through
+`NodeRouter`, and mailbox-order independence still holds. Persistence adds
+two behaviors the MVP never had: state survives crashes, and state can leave
+memory and come back on demand.
+
+---
+
+## 1. Goals and decisions
+
+| Decision | Choice |
+| --- | --- |
+| Durability contract | WAL before ack: a write batch is durable before its caller learns it applied |
+| Standing_query delivery | At-least-once: duplicates after crash/redelivery are acceptable; silent drops are not |
+| Store scope v1 | `Persistence.Store` behaviour; adapters `Store.RocksDB` (real) and `Store.Memory` (tests) |
+| Later stores | Scylla/Cassandra on the roadmap; the behaviour contract is written for them now (section 10.3) |
+| Serialization | JSON codec v1 behind a versioned, checksummed envelope (section 9) |
+| Eviction | Idle → hibernate first (safe); kill only under pressure/long idle, via the drain protocol (section 7) |
+| Floats | NaN/Inf are an error at the write boundary. The BEAM does not produce them; if user data carries one, reject it |
+| Restore | Load materialized state + replay the journal tail. Same path for crash recovery and deliberate eviction |
+
+Non-goals for v1: historical (time-travel) queries (the journal accommodates
+them later, section 4.4), swapping the store under a live graph (future, like
+any full-store migration), multi-node clustering, and an automatic memory
+governor process (explicit eviction API first).
+
+## 2. Process topology: the node process is the write serializer
+
+The node GenServer exists for exactly one reason: **to serialize writes and
+standing_query transitions for its node.** From the API user's perspective
+the node is always there — that is an invariant. No caller can ever observe
+whether a process is alive.
+
+```
+caller ──ETS lookup (node table)──▶ alive? ──yes──▶ call/cast the node process
+                                              └──no──▶ read state from the store; no process
+write  ──ETS lookup──▶ not alive? ──▶ spawn process ──▶ load state from store ──▶ apply
+```
+
+- **Cold reads never spawn a process.** A snapshot read of a dead or
+  never-written node is a store point-get, decoded in the caller. A
+  standing_query evaluator walking a neighborhood of evicted nodes does N
+  lookups and starts zero processes.
+- **Writes spawn and load.** `NodeRouter.send_to_node/3` for a cold node
+  starts the process, which loads its persisted state before applying the
+  first message.
+- **Reads of a node while it persists wait in its mailbox.** The node's state
+  is mid-transition during batch handling; a concurrent reader would race.
+  The wait is the persist time itself (section 11). Reads of every other
+  node are untouched — they are other processes.
+- **MVP change:** `get_node_snapshot/2` on a never-written node stops
+  spawning an empty node process (architecture section on reads creating
+  empty nodes, GitHub #69). With persistence, a cold miss is an empty
+  snapshot from the store: no process, no side effect.
+
+The store handle is a shared resource (a RocksDB NIF resource; later a
+connection pool). Nodes call it directly from their own handling. There is
+**no persistence GenServer on the write path** — the only call is the
+existing `NodeRouter.apply_write_operations/3` round trip.
+
+One store instance serves one graph instance, matching the per-graph
+component model (`Graphs.fetch_component/2`).
+
+## 3. Durability model
+
+### 3.1 The durability unit is one node's write batch
+
+Per handled batch, in order:
+
+| Step | Blocking? | Notes |
+| --- | --- | --- |
+| 1. Apply write operations to in-memory state | — | as today |
+| 2. Persist (journal record + materialized node state) | yes, inline | direct store call, µs–sub-ms in v1 |
+| 3. Evaluate standing queries against the new state | — | |
+| 4. Deliver matches / send cascades | — | **at-least-once boundary — step 5 comes after** |
+| 5. Persist standing_query state deltas | yes, inline | see section 5 |
+
+Steps 2 and 5 are two store writes of one process's own state; they may be
+issued as one write when no notification intervenes. What may **not** be
+reordered: the standing_query deltas that a notification depends on are
+persisted *after* the notification is sent (section 5).
+
+### 3.2 Why this ordering
+
+With WAL-before-ack the store is never behind the process for *acked*
+writes. The process state is a materialized cache of durable state; it is
+more up to date only for in-flight, unacked work — exactly the work a crash
+loses anyway. That is what makes eviction trivial (kill = exit, no
+checkpoint step) and cold reads sound.
+
+### 3.3 Batch writes: the shim we do not have to build
+
+RocksDB's write path group-commits concurrent writers' records into shared
+WAL/memtable writes. Per-node synchronous writes therefore amortize fsync
+without our own batching layer. A RocksDB group commit may cover records
+from many logical batches at once; that is irrelevant to recovery —
+**durability and recovery are per-record**, and RocksDB's batch boundaries
+are never our boundaries.
+
+### 3.4 Sequences and the journal
+
+- A per-graph `graph_seq` (an `:atomics` counter) is stamped when the
+  executor creates a write batch. On boot it initializes to
+  `max(seq in journal) + 1`, never from a stale in-memory value:
+  monotonicity across restarts comes from the journal.
+- **Journal record:** `{graph_seq, node_id, [write_ops], source, timestamp}`
+  (section 4.2). Keyed by `graph_seq`; records appear in arrival order, not
+  seq order, and readers tolerate that.
+- **Node-state record carries `last_seq`** — the highest `graph_seq` that
+  node has persisted. This is the per-node watermark that scopes tail
+  replay exactly (section 6).
+- **Every state mutation goes through step 2.** A mutation outside the
+  apply-persist path is invisible to crash recovery and to eviction. This is
+  the invariant to enforce in review.
+
+## 4. Watermarks: three, not to be confused
+
+### 4.1 RocksDB's internal sequence
+
+Never ours, never consulted. WAL record granularity is what matters; internal
+flush/compaction bookkeeping cannot lose a WAL-committed record.
+
+### 4.2 `graph_seq`
+
+Per-node journal ordering, used by tail replay (section 6) and journal
+retention (section 8.2).
+
+### 4.3 The ingest watermark (per stream)
+
+"Every write batch derived from ingest records up to offset O of stream S is
+durably journaled." This is a distributed fact spanning many nodes; no single
+node knows it, so it has an owner: **the ingest stream's coordinator
+process.** In v1 the tracking mechanism is already there — the executor's
+write path is synchronous calls that return after the node journaled the
+batch:
+
+```
+Kafka batch K consumed
+  → executor submits write batches, one per node touched (each call returns after journal write)
+  → all calls returned ⟹ every node batch derived from K is durable, by construction
+  → coordinator appends one journal record: {:ingest_watermark, S, offset_high}
+  → only now commit offsets to Kafka
+```
+
+Journal records carry `source: [{stream_id, offset_range}]` — for debugging
+today, and the time axis for historical queries later.
+
+### 4.4 Crash windows around the marker
+
+- **Crash after node batches journaled, before the marker:** the node batches
+  are durable but no marker covers them. Resume point is the last marker (or
+  Kafka's committed offsets); Kafka redelivers; write batches regenerate and
+  reapply. Safe because node-state operations are idempotent by construction
+  — properties, labels, and half-edges are maps and sets, so replaying a
+  write operation never changes the resulting state. Standing_query
+  transitions may re-fire: duplicates, covered by section 5.
+- **Crash after marker, before Kafka offset commit:** Kafka resumes from its
+  own committed offsets and redelivers; same idempotent reapply.
+
+The boundary is always Kafka's committed offsets. The marker's job is to
+guarantee that everything before that boundary is engine-durable, to give
+boot a reconciliation check (marker behind Kafka's committed offset is an
+alarm; the ordering above makes it impossible), and to answer "where do I
+resume" if Kafka offsets are ever lost or reset.
+
+### 4.5 The async future (network stores)
+
+When writes go async (Cassandra/Scylla, where a round trip costs 2–10 ms),
+call returns stop being the ack. Then each node batch is tagged with the
+ingest batch ids it came from; nodes ack after journaling; the coordinator
+keeps an outstanding-set per in-flight batch and writes the marker only when
+the set drains. The marker record and its ordering invariants are identical
+in both modes — designing the marker now does not paint us into the async
+corner.
+
+## 5. Standing_query delivery: at-least-once (decided)
+
+If standing_query state deltas were persisted *before* notifications fire, a
+crash in that window would restore a node whose standing_query state says
+"already processed" while the match was never delivered — and the triggering
+data never re-arrives. That is a **silent permanent drop**, which the
+standing_query contract cannot have.
+
+So the deltas are persisted **after** notifications (section 3.1, step 5),
+and restore replays the journal tail to re-derive anything not yet reflected
+in the snapshot (section 6). A crash can then cause a **duplicate** match;
+it can never cause a silent miss. Consumers of standing_query matches must
+tolerate duplicate delivery — this goes in the public API documentation.
+
+## 6. Restore protocol
+
+Restore is the same path whether the node crashed or was deliberately
+evicted: there is no "restart from hibernation" distinction and no
+checkpoint step — with WAL-before-ack the node is always already durable.
+
+On spawn (write arrives):
+
+1. Load the materialized state record (properties, labels, half-edges,
+   standing_query states, `last_seq`).
+2. Replay the journal tail: records with `seq > last_seq` for this
+   `node_id`, applied in seq order. Gaps are tolerated — a missing record
+   was never acked.
+3. Re-emit standing_query matches and cascades the snapshot did not reflect.
+   **Duplicates possible, drops not** (section 5).
+
+On boot (whole graph):
+
+1. Open the store; initialize the `graph_seq` counter from the journal.
+2. Load compiled standing_query plans (section 8.3) and re-register them —
+   reload, not recompile.
+3. Read the latest `{:ingest_watermark, S, offset}` per stream and reconcile
+   against the ingest sources (section 4.4).
+4. Nodes restore lazily, as writes and reads touch them.
+
+## 7. Eviction: hibernate first, kill only under pressure
+
+Two layers, because killing has one real hazard and hibernation has none:
+
+- **Idle → hibernate** (short idle, default 5 s, configurable). The process
+  never dies, so no message can be dropped. The timer resets on writes and
+  standing_query transitions — **not on reads**: reads bypass the process by
+  design, so a node that is only being read has no reason to exist.
+- **Deeper pressure → kill**, when idle-from-last-write exceeds the kill
+  threshold (default 60 s), under explicit host pressure, or — size-aware,
+  since persist knows the encoded size — for large states where hibernation
+  is not a real reclaim.
+
+### 7.1 Kill: the drain protocol
+
+The eviction request travels through the mailbox like any message; the node
+then unregisters from the node table, drains its queue to empty, and exits.
+State needs no checkpoint (section 3.2).
+
+### 7.2 The documented race
+
+A cast resolved from the node table *just before* unregister can arrive
+during exit and be silently discarded — the same class of race as a crash,
+which the MVP already accepts ("let tests fail loudly"), but eviction makes
+it routine rather than exceptional. Executor writes and reads are calls, so
+they detect a dead pid and recover (re-resolve: cold read or spawn). The
+exposed class is propagated casts from node to node.
+
+Known principled fixes, both deferred (not smuggled into v1):
+
+1. durable per-sender sequence counters so casts become at-least-once
+   redeliverable, or
+2. cascade redelivery via journal replay.
+
+Because of this, **hibernate is the default policy and killing is the
+exception** (explicit pressure or long idle), and `StreamingGraph.evict_node/2`
+is the v1 surface. An automatic memory-governor process is a later ticket on
+top of the same primitives.
+
+## 8. Tables
+
+Four adapter-neutral tables per graph. On RocksDB these are column families;
+the `Store.Memory` adapter backs them with ETS.
+
+### 8.1 `node_state` — the materialized graph
+
+| | |
+| --- | --- |
+| Key | `node_id` (16 bytes, canonical encoding) |
+| Value | `{last_seq, encoded NodeState}` — properties, labels, half-edges, standing_query states, in the envelope (section 9) |
+| Written by | node processes (steps 2 and 5 of section 3.1) |
+| Read by | cold snapshot reads; node restore; scans |
+| Retention | never pruned — this is the graph |
+
+This is also the **node metadata store**: "all the nodes in the graph" means
+every `node_id` ever written lives here, and graph-wide scans read from it
+instead of the process registry. Scan support is best-effort per adapter
+(section 10.3) and does not create nodes for un-reified ids (GitHub #96
+remains the documented blind spot).
+
+### 8.2 `journal` — the ordered log of applied write batches
+
+| | |
+| --- | --- |
+| Key | `graph_seq` (8-byte big-endian) |
+| Value | `{:batch, node_id, ops, source, timestamp}` or `{:ingest_watermark, stream_id, offset}` |
+| Written by | node processes; stream coordinators (markers) |
+| Read by | tail replay (restore); boot reconciliation; retention pruning |
+| Retention | capped at 100 MB by default; prune oldest only behind the committed watermark floor. Revisit when historical queries arrive |
+
+Not "total persistence": node states, standing_query plans, and meta are
+separate. Only the journal is prunable, and only behind watermarks.
+
+### 8.3 `standing_query` — compiled plans
+
+| | |
+| --- | --- |
+| Key | standing_query id |
+| Value | the compiled execution plan (already translated from the Cypher AST), envelope-wrapped |
+| Written by | `StandingQuery.Manager` at registration |
+| Read by | boot re-registration (reload instead of recompile) |
+| Retention | deleted when the query is unregistered |
+
+### 8.4 `meta` — graph-level bookkeeping
+
+| | |
+| --- | --- |
+| Key | name (`format_version`, `seq_high_water`, `watermark_checkpoint`, …) |
+| Value | small scalars |
+| Written by | boot, coordinators |
+| Retention | n/a |
+
+`meta` entries are hints; the journal scan remains the authority for
+anything a hint could disagree with.
+
+## 9. Serialization: envelope and codec are different layers
+
+The distinction does real work — it is what makes codec swaps version bumps
+instead of rewrites:
+
+```mermaid
+flowchart LR
+    subgraph envelope["Envelope — codec-agnostic, never changes shape"]
+        M["magic bytes 'SGPV'"] --> V["format version u8"] --> F["flags u16"] --> K["CRC32C u32"] --> P["payload"]
+    end
+    P -- v1 --> J["JSON payload (Codec.Json)"]
+    P -- future --> B["whitelisted binary payload"]
+```
+
+- **Codec** = how the payload itself is encoded: the JSON structure of a
+  node state or plan. This evolves across versions and is governed by the
+  declarative schema and migration chain (section 9.3).
+- **Envelope** = the transport wrapper around whatever payload the codec
+  produced. Read time: unknown magic/version or failed checksum →
+  `{:error, :corrupt}` — never a legacy decode attempt.
+
+### 9.1 Rules that hold regardless of codec
+
+1. Node ids stay on the canonical `NodeId` encoding — never
+   `term_to_binary`, per architecture section 4.1.
+2. Decode is total: `{:ok, value} | {:error, :corrupt | :too_large |
+   :unsupported_version}` — never raises. Property-tested with `stream_data`:
+   roundtrip identity on generated values, plus thousands of
+   mutated/truncated/malformed inputs asserting decode never raises or
+   hangs.
+3. For a future network-facing store (Scylla/Cassandra), the envelope
+   checksum upgrades to HMAC-SHA256 — the OTP documentation's own
+   recommendation for values crossing untrusted boundaries.
+
+### 9.2 Security: why not `binary_to_term` on persisted data (decided)
+
+Plain `binary_to_term/1` — even with `[:safe]` — is not acceptable for
+values read back from the store. The ETF decoder had five separate
+VM-aborting advisories published in 2026 alone (zero-length references →
+heap overrun, nested funs → C-stack exhaustion, `FLOAT_EXT` heap overrun,
+`LARGE_TUPLE_EXT` heap-pointer corruption, `BIT_BINARY_EXT` crash). The abort
+takes down the whole node, and neither supervision, `try/catch`, nor the
+`[:safe]` option can intercept it; `[:safe]` only prevents new atom/fun
+creation, not the crash class, and there is no decoded-size cap (documented
+compressed-ETF amplifications reached 256 MiB from 260 KB against code
+already using `:safe`). Sources and advisory identifiers are recorded in
+`SOURCES.md` (section "Persistence design", sg-k4j).
+
+JSON first is accepted **as the mitigation** — the decoder is pure Elixir
+over a whitelisted shape, architecturally immune to the crash class. If a
+codec without that property is ever proposed, the rule above stands.
+
+### 9.3 Codec v1: JSON
+
+Declared in one module as data — per-version field/type specs — so version
+upgrades are a table entry plus a converter, not scattered code. The
+migration chain is `v(n) → v(n+1)` converters driven by the same
+declarative definitions.
+
+Payload rules:
+
+- Map keys decode as strings only — never atoms (Jason's `keys: :atoms` is
+  a runtime atom-creation DoS vector).
+- Node ids: canonical hex via `NodeId.to_string/1` — self-describing and
+  debuggable on disk.
+- `MapSet` → JSON array; structs → tagged maps (e.g. `{"__t": "half_edge",
+  ...}`); integers stay arbitrary-precision JSON numbers.
+- Floats: NaN/Inf are an **error at the write boundary**. The BEAM does not
+  produce them; a value that somehow carries one is corrupt input, not data
+  to represent.
+- Known cost, accepted for v1: JSON is roughly 2–5× slower to encode/decode
+  and 2–3× larger than a purpose-built binary codec. Benchmarks (sg-r9y
+  epic) decide when the whitelisted binary codec earns its ticket; the
+  envelope makes that a version bump and a migration, not an architectural
+  change.
+
+## 10. Store behaviour and adapters
+
+### 10.1 `StreamingGraph.Persistence.Store` (behaviour)
+
+```elixir
+@callback init(graph_id, opts) :: {:ok, store}
+@callback put_node_state(store, node_id, record) :: :ok
+@callback get_node_state(store, node_id) :: {:ok, record} | :not_found
+@callback get_node_states(store, node_ids) :: [record_or_missing]   # multi-get
+@callback delete_node_state(store, node_id) :: :ok
+@callback append_journal(store, record) :: :ok
+@callback journal_tail(store, node_id | :all, after_seq) :: [record]
+@callback latest_ingest_watermark(store, stream_id) :: {:ok, offset} | :none
+@callback highest_seq(store) :: non_neg_integer()
+@callback put_standing_query(store, standing_query_id, compiled_plan) :: :ok
+@callback get_standing_query(store, standing_query_id) :: {:ok, compiled_plan} | :not_found
+@callback list_standing_queries(store) :: [{standing_query_id, compiled_plan}]
+@callback delete_standing_query(store, standing_query_id) :: :ok
+@callback scan_node_ids(store) :: Enumerable.t()  # best-effort, adapter-dependent
+@callback prune_journal(store, before_seq) :: :ok
+```
+
+Concurrency model: no callback serializes callers through a process — the
+node calls the store from its own handling (section 2).
+
+### 10.2 v1 adapters
+
+- **`Store.RocksDB`** — one store per graph instance (directory named by
+  graph id); column families per section 8; synchronous writes (`sync:
+  true`); `MultiGet` for `get_node_states`; iterators for scans and the
+  journal tail. Implementation ticket picks the binding (Erlang `rocksdb`
+  NIF vs. Rust bindings) — an open question, section 15.
+- **`Store.Memory`** — ETS-backed, implements the identical contract
+  *including the journal and retention*, so property tests exercise the
+  restore path in every suite at memory-only speed.
+
+### 10.3 Constraints inherited from the multi-node roadmap
+
+Scylla/Cassandra is real (Quine supports it), so the behaviour assumes
+nothing Cassandra cannot do:
+
+- **No cross-node-id transactions.** Each node's batch is independently
+  durable — which matches the existing architecture (per-node write batches;
+  edges are two independent half-edge writes). No design path may
+  atomically write two nodes.
+- **Keys shard by node id.** All keys are `(graph_id, node_id, …)`-shaped so
+  a Cassandra adapter maps `node_id` to a partition cleanly.
+- **Scans are best-effort.** A Cassandra adapter cannot offer RocksDB-style
+  full-graph iterators; the contract says so, not silently degrades.
+- **`get_node_states/2` exists from day one** — the Cassandra `IN`-per-shard
+  batching story is exactly the callback the cold read path wants.
+
+### 10.4 Candidate stores and criteria
+
+Held against: single-key atomicity, batch writes, range scans, sharding by
+node id, MVCC-ish sequence support.
+
+| Store | Status |
+| --- | --- |
+| RocksDB (embedded) | v1 |
+| Scylla/Cassandra | roadmap (matches Quine's supported stores) |
+| PostgreSQL | candidate (strong ops story) |
+| LMDB / SQLite / FoundationDB | parked unless the RocksDB NIF story bites |
+
+## 11. Expected costs (estimates — replaced by benchmarks)
+
+| Path | Estimate | Notes |
+| --- | --- | --- |
+| Node batch persist, RocksDB WAL | +0.05–0.5 ms per batch | NVMe; group commit amortizes fsync; p99 worse under pressure |
+| Edge ingest (2 endpoints + cascades) | +0.2–2 ms total | each cascade hop adds its own persist |
+| Live node read | unchanged (~µs) | same call round-trip as today |
+| Cold node read, RocksDB | 0.1–1 ms | point get 0.02–0.2 ms warm cache, ≤1 ms cold disk, + JSON decode ~10–100 µs |
+| Cold read, Scylla (future) | 0.5–5 ms per node (in-DC) | snapshot cache + parallel fetch + `get_node_states/2` get tens of nodes into ~5–20 ms |
+| Sync write, Scylla (future) | ~5–30 ms per edge | untenable per-node-synchronous → async + watermark ledger becomes load-bearing (section 4.5) |
+
+Benchmark before/after against the memory-only baseline (sg-r9y epic).
+
+## 12. Failure-case recoveries
+
+### 12.1 Standing_query notification window — duplicate, never a drop
+
+```mermaid
+sequenceDiagram
+    participant E as Executor
+    participant N as Node A
+    participant S as Store
+    participant M as Match consumer
+    E->>N: write batch (call)
+    N->>S: persist data write (WAL, returns durable)
+    N->>M: deliver match / cascade
+    Note over N: crash — before standing_query deltas persist
+    Note over S: journal tail has the data write; node_state has stale standing_query state
+    E->>N: next write (node respawns)
+    N->>S: load node_state; replay journal tail (seq > last_seq)
+    N->>M: re-emit match (DUPLICATE — acceptable per section 5)
+```
+
+### 12.2 Crash before the ingest watermark marker
+
+```mermaid
+sequenceDiagram
+    participant K as Kafka
+    participant C as Stream coordinator
+    participant N as Node processes
+    participant S as Store
+    K->>C: batch K1 (records x, y)
+    C->>N: write batches via executor (calls return after journal write)
+    N->>S: journal records durable
+    Note over C: crash — marker never written
+    Note over S: x, y durable; no {:ingest_watermark, S, o}
+    K->>C: redelivery from last committed offset (x, y again)
+    C->>N: reapply — idempotent (maps and sets)
+    C->>S: journal {:ingest_watermark, S, offset}
+    C->>K: commit offsets
+```
+
+### 12.3 Crash after the marker, before the Kafka offset commit
+
+```mermaid
+sequenceDiagram
+    participant K as Kafka
+    participant C as Stream coordinator
+    participant S as Store
+    K->>C: batch K2
+    C->>S: node batches journaled; marker written
+    Note over C: crash — offsets not committed
+    K->>C: resume from Kafka's committed offsets (redelivers K2)
+    C->>S: reapply K2 (idempotent); marker rewritten
+    C->>K: commit offsets
+```
+
+### 12.4 Eviction kill: drain protocol and the documented race
+
+```mermaid
+sequenceDiagram
+    participant R as Evictor (evict_node/2)
+    participant N as Node B
+    participant G as Node table (ETS)
+    participant S as Store
+    R->>N: :evict (via mailbox, serialized like any message)
+    N->>N: drain mailbox to empty
+    N->>G: unregister node_id
+    Note over N,S: state already durable — no checkpoint step
+    N->>N: exit
+    Note over R,G: RACE: a cast resolved before unregister arrives during exit — dropped<br/>(same class as a crash; documented, section 7.2)
+    R->>G: resolve → miss → cold read from store (or spawn on write)
+```
+
+## 13. Invariants summary
+
+1. A write batch is durable before its caller learns it applied.
+2. Every state mutation goes through the apply-persist path.
+3. Standing_query deltas persist after their notifications (at-least-once).
+4. The journal is the authority for sequence continuity and watermarks;
+   `meta` entries are hints only.
+5. The node process is a write serializer; reads bypass it when it is cold.
+6. The user-visible node is always there; process aliveness is never
+   observable through the API.
+7. No cross-node-id atomicity anywhere.
+8. `binary_to_term` never touches persisted data; the envelope guards every
+   payload.
+
+## 14. Implementation breakdown
+
+One concern per ticket, one PR each, stacked per `docs/process.md`. Child
+tickets of a persistence epic; created when implementation starts.
+
+```mermaid
+graph TD
+    T1["1. Store behaviour + Memory adapter + Envelope + JSON codec (property tests)"]
+    T2["2. Journal + node_state on the Node write path (inline persist, last_seq)"]
+    T3["3. Restore protocol (load + tail replay, at-least-once re-emit)"]
+    T4["4. Cold read path (snapshot fallback, no empty-node spawn)"]
+    T5["5. RocksDB adapter"]
+    T6["6. Ingest watermark coordinator + markers + Kafka commit ordering"]
+    T7["7. Eviction: hibernate policy + evict_node/2 + drain protocol"]
+    T8["8. standing_query plan persistence (reload instead of recompile)"]
+    T1 --> T2
+    T1 --> T4
+    T2 --> T3
+    T1 --> T5
+    T2 --> T6
+    T2 --> T7
+    T2 --> T8
+```
+
+- **1** is the foundation and lands with the fuzz/roundtrip property tests.
+- **2** carries the ordering invariant (section 3.1) and the idempotence
+  tests.
+- **3** depends on 2; its brute-force oracle test replays the journal
+  against a from-scratch replay and asserts equality.
+- **4** depends on 1 (codec) and touches the reads-create-empty-nodes
+  behavior.
+- **5** depends on 1; benchmark harness (sg-r9y) measures before/after.
+- **6** depends on 2; integrates with ingest (sg-zhn epic).
+- **7** depends on 2; documents the race in module docs.
+- **8** depends on 2.
+
+## 15. Open questions
+
+- **RocksDB binding**: Erlang `rocksdb` NIF vs. Rust bindings (ticket 5).
+- **Hibernate/kill timeout defaults**: 5 s / 60 s proposed; tune with
+  benchmarks.
+- **Journal cap**: 100 MB default (section 8.2); revisit with historical
+  queries.
+- **Scan contract shape**: paging vs. lazy enumerable across adapters.
