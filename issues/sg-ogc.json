@@ -2,13 +2,14 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2027-01-01T11:51:09Z",
   "created": "2027-01-01T11:46:43Z",
   "description": "The sg-4fv test 'maps a port death signal while a request is in flight' runs close_stdin.sh: exec 0\u003c\u0026-; touch marker; exec sleep 30. Erlang port programs inherit their parent's stderr, so the orphaned sleep 30 keeps the ex_check tool-output pipe open after mix test exits; ex_check blocks waiting for EOF until sleep exits (~16s in CI, ~30s locally, measured tail after the coverage table with zero output). Coveralls upload was ruled out (tail persists with upload removed, PR #192). Fix: have the script write its own pid and kill the child in the test/on_exit (plus 2\u003e/dev/null belt-and-braces) so nothing outlives the test VM.",
   "id": "sg-ogc",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Kill the lingering sleep-30 fake port child in parser_decypher_port_test (ex_check tail ~16s in CI)",
   "type": "task",
-  "updated_at": "2027-01-01T11:47:01Z"
+  "updated_at": "2027-01-01T11:51:09Z"
 }
