@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T06:24:56Z",
@@ -7,8 +7,8 @@
   "id": "sg-k4j",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Persistence layer domain design doc",
   "type": "task",
-  "updated_at": "2027-01-01T06:24:56Z"
+  "updated_at": "2027-01-01T06:24:58Z"
 }
