@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:10:30Z",
+  "description": "Spawn-on-write restore per section 6: load materialized state incl. standing_query states, replay journal tail (seq \u003e last_seq, gaps tolerated), re-emit matches (duplicates fine, drops not). Brute-force oracle test: journal replay vs from-scratch replay equality. Parent epic sg-595.",
+  "id": "sg-595.4",
+  "labels": [],
+  "parent": "sg-595",
+  "priority": 2,
+  "status": "open",
+  "title": "Persistence P2.2: Restore protocol (load + journal tail replay, at-least-once re-emit)",
+  "type": "task",
+  "updated_at": "2027-01-01T10:10:30Z"
+}
