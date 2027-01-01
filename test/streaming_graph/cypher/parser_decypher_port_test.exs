@@ -307,6 +307,54 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
                DecypherPort.parse("MATCH (n) RETURN n", server: server, timeout: 1000)
     end
 
+    test "maps a port death signal while a request is in flight", %{tmp_dir: tmp_dir} do
+      marker_dir = Path.join(tmp_dir, "markers")
+      File.mkdir_p!(marker_dir)
+      marker = Path.join(marker_dir, "stdin_closed")
+
+      script =
+        write_script!(tmp_dir, "close_stdin.sh", """
+        #!/usr/bin/env sh
+        exec 0<&-
+        touch #{marker}
+        exec sleep 30
+        """)
+
+      server = start_fake_server!(script)
+      server_pid = Process.whereis(server)
+
+      # The child closes its stdin before sleeping, so the next write fails with
+      # EPIPE: ERTS closes the port and delivers an exit signal instead of a
+      # response or {:exit_status, _} (erlang/otp#12233).
+      wait_until(fn -> File.exists?(marker) end)
+
+      assert {:error, %Error{kind: :port, message: "cypher port exited before responding"}} =
+               DecypherPort.parse("MATCH (n) RETURN n", server: server, timeout: 1000)
+
+      assert Process.alive?(server_pid)
+    end
+
+    test "clears a dead port on a death signal between requests", %{tmp_dir: tmp_dir} do
+      script = write_script!(tmp_dir, "responsive.sh", framed_response_script(~s({"ok":true})))
+      server = start_fake_server!(script)
+      server_pid = Process.whereis(server)
+
+      assert :ok = DecypherPort.analyze("RETURN 1", %{}, server: server, timeout: 1000)
+      port_before = :sys.get_state(server_pid).port
+
+      # A death signal can also land while no request is in flight. Clearing
+      # state.port lets the next request reopen the port.
+      send(server_pid, {:EXIT, port_before, :epipe})
+      wait_until(fn -> :sys.get_state(server_pid).port == nil end)
+
+      assert :ok = DecypherPort.analyze("RETURN 1", %{}, server: server, timeout: 1000)
+      assert :sys.get_state(server_pid).port != port_before
+
+      # A real linked-process exit must never match the port pattern.
+      send(server_pid, {:EXIT, self(), :normal})
+      assert is_port(:sys.get_state(server_pid).port)
+    end
+
     test "maps error kinds and missing span/default message", %{tmp_dir: tmp_dir} do
       unsupported_error_server =
         write_script!(
