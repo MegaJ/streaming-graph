@@ -194,6 +194,10 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   # config/binary breaks application startup instead of failing later at query time.
   @impl GenServer
   def init(options) do
+    # Port death signals ({:EXIT, port, reason}) must become ordinary messages
+    # instead of killing this server mid-request (erlang/otp#12233).
+    Process.flag(:trap_exit, true)
+
     with {:ok, executable_path} <- executable_path(options),
          {:ok, port} <- open_port_safe(executable_path) do
       {:ok, %{executable_path: executable_path, port: port, options: options}}
@@ -224,6 +228,14 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
   end
 
   def handle_info({port, {:data, _data}}, %{port: port} = state), do: {:noreply, state}
+
+  # A port death signal can also land while no request is in flight (for
+  # example, right after a request timed out). Clear the dead port so the next
+  # request reopens. Matching on the port in both the message and the state
+  # keeps real linked-process exits from ever clearing state.port.
+  def handle_info({:EXIT, port, _reason}, %{port: port} = state),
+    do: {:noreply, %{state | port: nil}}
+
   def handle_info(_message, state), do: {:noreply, state}
 
   @impl GenServer
@@ -371,6 +383,21 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPort do
         {{:error,
           Error.new(:port, "cypher port exited before responding", details: %{status: status})},
          %{state | port: nil}}
+
+      # ERTS reports a failed write to a dead port child by closing the port and
+      # delivering an exit signal instead of {:exit_status, _} (erlang/otp#12233).
+      # trap_exit turns that signal into an ordinary message so the request maps
+      # to the friendly port error instead of killing this server with :epipe.
+      {:EXIT, ^port, reason} ->
+        Logger.warning(
+          "cypher_ast_port exited before responding reason=#{inspect(reason)}; will reopen on next request " <>
+            "(executable_path=#{inspect(state.executable_path)})"
+        )
+
+        {{:error,
+          Error.new(:port, "cypher port exited before responding",
+            details: %{reason: inspect(reason)}
+          )}, %{state | port: nil}}
     after
       timeout ->
         safe_close_port(port)
