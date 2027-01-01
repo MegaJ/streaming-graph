@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-cxq.1"
+  ],
   "blocks": [],
   "created": "2027-01-01T10:38:08Z",
   "description": "Additional adapters (docs/domains/egress.md E6): Redis Streams (Redix), RabbitMQ (amqp_client), SQS/SNS, Slack webhook preset; each optional and tested.",
