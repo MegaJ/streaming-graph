@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-595.3"
+  ],
   "blocks": [],
   "created": "2027-01-01T10:10:30Z",
   "description": "Per-stream watermark ownership per section 4.3: marker journaled only after all executor calls return, Kafka offsets committed only after the marker; source fields on journal records; boot reconciliation + alarm. Integrates with ingest (sg-zhn epic). Parent epic sg-595.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Persistence P3.1: Ingest watermark coordinator + markers + Kafka commit ordering",
   "type": "task",
-  "updated_at": "2027-01-01T10:10:30Z"
+  "updated_at": "2027-01-01T10:10:36Z"
 }

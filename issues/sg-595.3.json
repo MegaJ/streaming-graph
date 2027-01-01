@@ -4,7 +4,8 @@
     "sg-595.2"
   ],
   "blocks": [
-    "sg-595.4"
+    "sg-595.4",
+    "sg-595.7"
   ],
   "created": "2027-01-01T10:10:30Z",
   "description": "Inline persist per docs/domains/persistence.md section 3: apply -\u003e journal record + materialized node state (with last_seq) -\u003e standing_query eval -\u003e notify -\u003e persist standing_query deltas. graph_seq atomics counter initialized from journal max+1. Ordering invariant + idempotence property tests. Parent epic sg-595.",
