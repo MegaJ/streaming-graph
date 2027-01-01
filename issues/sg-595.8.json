@@ -5,13 +5,13 @@
   ],
   "blocks": [],
   "created": "2027-01-01T10:10:30Z",
-  "description": "Section 7: idle -\u003e hibernate (resets on writes/standing_query transitions, not reads), kill under pressure/long idle via the tombstone drain protocol: swap node-table entry for a :draining tombstone (blocks spawn-on-write -\u003e never two writers), drain only pre-tombstone messages as sole writer, clear tombstone, exit; documented resolve-before-tombstone cast drop race; explicit evict_node/2 API. Tests (section 7.3): eviction hammer with write calls while evicting in a loop (v1 gate: every acked write lands, in-flight counter returns to zero, no two-writer regression) and eviction hammer with casts (bounded until the at-least-once cast fix, then acceptance test for it).",
+  "description": "v1 scope per the deferral decision (2027-01): idle -\u003e hibernate policy only (resets on writes/standing_query transitions, not reads), with the hibernate roundtrip tests of persistence.md section 7.3. The kill path (evict_node/2, tombstone drain protocol, hammer tests) is DEFERRED - design lives in persistence.md sections 7.1/7.2/7.4 and diagram 12.4; its open issues (stale-pid drop window, drain livelock, tombstone ownership/crash cleanup, retention policy, quiescence, missing benchmark inputs) are listed in section 7.4 and tracked in the separate deferred ticket. Do not implement the kill path until those are resolved.",
   "id": "sg-595.8",
   "labels": [],
   "parent": "sg-595",
   "priority": 2,
   "status": "open",
-  "title": "Persistence P3.2: Eviction: hibernate policy + evict_node/2 + drain protocol",
+  "title": "Persistence P3.2: Eviction, v1 scope: idle -\u003e hibernate policy only",
   "type": "task",
-  "updated_at": "2027-01-01T10:15:07Z"
+  "updated_at": "2027-01-01T10:23:19Z"
 }
