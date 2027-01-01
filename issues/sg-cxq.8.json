@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:38:08Z",
+  "description": "Port transform hook (docs/domains/egress.md E8): per-destination user transform running in a Port (event JSON in, transformed payload out); a crashing Port is isolated and retried or dead-lettered per policy. Deferred until E1-E3 are stable.",
+  "id": "sg-cxq.8",
+  "labels": [],
+  "parent": "sg-cxq",
+  "priority": 2,
+  "status": "open",
+  "title": "Egress E8: Port transform hook",
+  "type": "task",
+  "updated_at": "2027-01-01T10:38:08Z"
+}
