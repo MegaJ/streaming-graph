@@ -23,7 +23,7 @@ memory and come back on demand.
 | Store scope v1 | `Persistence.Store` behaviour; adapters `Store.RocksDB` (real) and `Store.Memory` (tests) |
 | Later stores | Scylla/Cassandra on the roadmap; the behaviour contract is written for them now (section 10.3) |
 | Serialization | JSON codec v1 behind a versioned, checksummed envelope (section 9) |
-| Eviction | Idle → hibernate first (safe); kill only under pressure/long idle, via the drain protocol (section 7) |
+| Eviction | v1: idle → hibernate only (safe). Kill path (pressure) is **deferred**, with its open issues recorded in section 7.4 |
 | Floats | NaN/Inf are an error at the write boundary. The BEAM does not produce them; if user data carries one, reject it |
 | Restore | Load materialized state + replay the journal tail. Same path for crash recovery and deliberate eviction |
 
@@ -276,15 +276,18 @@ Two layers, because killing has one real hazard and hibernation has none:
   never dies, so no message can be dropped. The timer resets on writes and
   standing_query transitions — **not on reads**: reads bypass the process by
   design, so a node that is only being read has no reason to exist.
-- **Deeper pressure → kill**, when idle-from-last-write exceeds the kill
-  threshold (default 60 s), under explicit host pressure, or — size-aware,
-  since persist knows the encoded size — for large states where hibernation
-  is not a real reclaim.
+- **Deeper pressure → kill — DEFERRED, not in v1.** The kill path
+  (`evict_node/2`, the tombstone drain protocol) is designed below so the
+  analysis survives, but it is explicitly **not scheduled and not to be
+  implemented** until the issues in section 7.4 are resolved. In v1, memory
+  pressure is the host's problem, and the host's lever is a full
+  `stop_graph` / `start_graph` cycle — which is safe *today* because every
+  node restores from the store on demand (section 6).
 
-### 7.1 Kill: the drain protocol
+### 7.1 The kill path's drain protocol (deferred design — do not implement yet)
 
 Order matters, and it is stated once here — section 7.2 walks the residual
-race, section 12.4 draws it:
+race, section 7.4 lists the open issues, section 12.4 draws it:
 
 1. The eviction request travels through the mailbox like an ordinary
    message. When the node processes it, it **atomically replaces its
@@ -318,7 +321,7 @@ The **node table** here is the per-graph registry ETS owned by
 addressing step reads it — one ETS lookup, then a direct send to the
 resolved pid. There is no GenServer hop.
 
-### 7.2 The documented race: who sends, who receives, what gets lost
+### 7.2 The documented race (deferred path): who sends, who receives, what gets lost
 
 Actors, concretely:
 
@@ -331,20 +334,35 @@ Actors, concretely:
 - **Evictor:** whoever calls `StreamingGraph.evict_node/2` (the host, later
   a memory governor).
 
-The race, step by step (consistent with the tombstone protocol in 7.1):
+The race, step by step (consistent with the tombstone protocol in 7.1) —
+including the case where the sender reads the pid *just* before the
+tombstone lands, which is the canonical stale-pid window:
 
-1. Node A resolves B's pid from the node table and casts to it.
+1. Node A resolves B's pid from the node table and casts to it. The read
+   and the tombstone swap race: whichever way it goes, A holds a pid that
+   is valid *now* and stale *soon*.
 2. The evictor's `:evict` message lands in B's mailbox (it is an ordinary
    message, so it is processed in order with everything already queued).
 3. B swaps its node-table entry for the `:draining` tombstone, drains its
    mailbox — still the sole writer — clears the tombstone, and exits. Its
    state is already durable; every batch the drain applied persisted
    itself.
-4. A's cast was *resolved* before the tombstone but *delivered* during or
-   after the exit — a message to a dead local pid is silently discarded.
-   B never sees it, nothing errors, and A has no idea. Senders that
-   resolved *after* the tombstone never reached B at all (retry or cold
-   read), and no second writer ever started.
+4. A's in-flight cast is addressed to the old pid, and **its outcome
+   depends only on when it arrives**:
+   - *before the drain finishes* → processed normally: sole writer, batch
+     applies and persists, replies go out. No harm.
+   - *between the drain's last queue-empty check and the exit* → silently
+     discarded. This is **the** documented race; note the tombstone does
+     not shrink this window — what it guarantees is only that no second
+     writer exists.
+   - *after the exit* → silently discarded.
+   - A *call* in the same window recovers in every case (dead-pid exit →
+     re-resolve). A cast cannot detect anything.
+5. The stale cast can never alias the *next* incarnation: a respawned node
+   has a fresh pid and BEAM pids are not reused in practice, so the worst
+   outcome is a lost message — never a message delivered to the wrong
+   writer. Senders that resolved *after* the tombstone never reached B at
+   all (retry or cold read), and no second writer ever started.
 
 The same loss class exists for a crash (the MVP accepts it and lets tests
 fail loudly), but eviction would make it routine rather than exceptional.
@@ -380,18 +398,33 @@ Known principled fixes, both deferred (not smuggled into v1):
    redeliverable, or
 2. cascade redelivery via journal replay.
 
-### 7.3 Required eviction tests
+Known principled fixes, both deferred (not smuggled into v1):
 
-Ticket 7 (`sg-595.8`) carries two, both hammering one node while
-`evict_node/2` runs in a loop:
+1. durable per-sender sequence counters so casts become at-least-once
+   redeliverable, or
+2. cascade redelivery via journal replay.
 
-1. **Eviction hammer with write calls (v1 gate).** Drive executor write
-   *calls* at the node while evicting it in a loop. Assert: every call's
-   write landed (the final materialized state contains the union of all
-   acked writes — no regression to a lower `last_seq`), and the graph's
+### 7.3 Eviction tests
+
+**v1 (hibernate only, ticket `sg-595.8`):**
+
+- After the idle timeout, an idle node's process is hibernating; a write or
+  read that arrives hibernates-it-back transparently, with state identical
+  to before (roundtrip through the persist path).
+- Hibernation resets on writes and standing_query transitions and *not* on
+  reads-only traffic, per section 7's policy.
+
+**Deferred kill path (carry over with the deferral):**
+
+Two hammer tests, both running one node while `evict_node/2` loops:
+
+1. **Eviction hammer with write calls (kill-path gate).** Drive executor
+   write *calls* at the node while evicting it in a loop. Assert: every
+   call's write landed (the final materialized state contains the union of
+   all acked writes — no regression to a lower `last_seq`), and the graph's
    in-flight counter returns to zero. Calls detect death and re-resolve, so
-   this must pass in v1; it is the regression test for the two-writer
-   hazard (section 7.1).
+   this must pass once the kill path exists; it is the regression test for
+   the two-writer hazard (section 7.1).
 2. **Eviction hammer with casts (acceptance gate for the deferred fix).**
    The same loop with standing_query casts. Until fix 1 or 2 above lands,
    the documented race makes a pre-tombstone-resolved cast droppable, so
@@ -400,10 +433,47 @@ Ticket 7 (`sg-595.8`) carries two, both hammering one node while
    at-least-once cast fix lands, this test tightens to "every cast landed"
    and becomes its acceptance test.
 
-Because of this, **hibernate is the default policy and killing is the
-exception** (explicit pressure or long idle), and `StreamingGraph.evict_node/2`
-is the v1 surface. An automatic memory-governor process is a later ticket on
-top of the same primitives.
+### 7.4 Deferred kill-path issues (open, listed so they survive)
+
+The kill path is deferred; these are the issues anyone picking it up must
+resolve first. They are the reason for the deferral, in roughly descending
+order of severity:
+
+1. **Stale-pid drop window (unresolved by the tombstone).** A sender that
+   reads the pid just before the tombstone swap holds a pid whose in-flight
+   cast lands processed, dropped-mid-drain, or dropped-after-exit
+   depending on arrival timing (section 7.2, step 4). The tombstone
+   guarantees *no second writer*; it does **not** shrink this window.
+   Closing it requires the at-least-once cast fix (per-sender sequence
+   counters or cascade redelivery). Until then, kill is a mechanism that
+   can silently lose standing_query propagation.
+2. **Drain termination under sustained arrivals.** "Drain to empty" can
+   livelock if senders keep messaging during the drain; the tombstone is
+   what bounds it (post-tombstone sends never reach the old process). Any
+   implementation without the tombstone — or with a cleared-too-early
+   tombstone — reintroduces both livelock and the two-writer hazard.
+3. **Tombstone ownership and crash cleanup.** Who sets and clears the
+   tombstone? If the victim clears it on exit and the victim *crashes*
+   mid-drain instead, the tombstone leaks and the node becomes
+   unreachable (spawn blocked) until manual repair. Needs an owner with a
+   monitor (the evictor, or the registry process), or a boot-time sweep
+   that clears stale tombstones.
+4. **Tombstone retention policy after exit.** Clearing at exit keeps
+   spawns fast but leaves the pre-exit retry window tight; a lingering
+   grace tombstone widens safety at the cost of spawn latency. Needs a
+   policy and the hammer tests of 7.3 to tune it.
+5. **Quiescence before exit.** Whether the drain should also verify the
+   graph's in-flight counter is zero for this node before exiting, or exit
+   regardless, is unresolved.
+6. **Policy inputs missing.** When hibernation stops being enough (state
+   size vs. node count vs. RSS), and what the kill thresholds are, need
+   the sg-r9y benchmark data that does not exist yet.
+
+With the kill path deferred, **hibernate is the only v1 eviction policy**,
+and memory pressure in v1 is the host's problem — whose lever is a full
+`stop_graph` / `start_graph` cycle, safe today because every node restores
+from the store on demand (section 6). An automatic memory-governor process
+is a later ticket on top of the (resolved) kill-path primitives.
 
 ## 8. Tables
 
@@ -780,7 +850,7 @@ sequenceDiagram
     C->>K: commit offsets
 ```
 
-### 12.4 Eviction kill: tombstone, drain, and the documented race
+### 12.4 Eviction kill (deferred path): tombstone, drain, and the documented race
 
 ```mermaid
 sequenceDiagram
@@ -837,7 +907,7 @@ graph TD
     T4["4. Cold read path (snapshot fallback, no empty-node spawn)"]
     T5["5. RocksDB adapter"]
     T6["6. Ingest watermark coordinator + markers + Kafka commit ordering"]
-    T7["7. Eviction: hibernate policy + evict_node/2 + drain protocol"]
+    T7["7. Eviction: idle -> hibernate policy (v1); kill path deferred (section 7.4)"]
     T8["8. standing_query plan persistence (reload instead of recompile)"]
     T1 --> T2
     T1 --> T4
@@ -858,7 +928,7 @@ Implementation is grouped into three milestones, each with an explicit
 | --- | --- | --- |
 | **P1 — Durable store foundation** | 1 (`sg-595.1`), 5 (`sg-595.6`) | the shared contract suite passes against `Store.Memory` and `Store.RocksDB` in a temp dir; envelope + JSON codec survive roundtrip and malformed-input fuzz (decode never raises); store lifecycle works under the graph supervisor and standalone (section 10.1.1) |
 | **P2 — Durable writes and restore** | 2 (`sg-595.3`), 3 (`sg-595.4`), 4 (`sg-595.5`), 8 (`sg-595.9`) | the ordering invariant (section 3.1) is property-tested; killing a node mid-stream and respawning it yields the same state as from-scratch replay (oracle test, at-least-once re-emit included); cold reads never spawn and never-written nodes spawn nothing; plans reload instead of recompile |
-| **P3 — Streams and eviction** | 6 (`sg-595.7`), 7 (`sg-595.8`) | Kafka offsets commit only after the marker, only after all constituent calls returned (ordering test); crash windows 12.2/12.3 replay idempotently; eviction hibernates first, kills via the drain protocol, and the cast race is documented in module docs |
+| **P3 — Streams and eviction** | 6 (`sg-595.7`), 7 (`sg-595.8`) | Kafka offsets commit only after the marker, only after all constituent calls returned (ordering test); crash windows 12.2/12.3 replay idempotently; idle nodes hibernate and revive transparently with identical state. The kill path stays deferred (section 7.4) |
 
 Each milestone lands as its own stack of small PRs; a milestone is not
 "done" until its done-when suite is green on `mix ci`.
@@ -888,8 +958,8 @@ Ticket notes:
   tests and worktrees point their graphs at a temp directory scoped to the
   test or worktree (same worktree-safety approach as `scripts/observability`),
   and no store path is ever fixed or shared.
-- **Hibernate/kill timeout defaults**: 5 s / 60 s proposed; tune with
-  benchmarks.
+- **Hibernate timeout default**: 5 s proposed; tune with benchmarks. Kill
+  thresholds are deferred with the kill path (section 7.4).
 - **Journal cap**: 100 MB default (section 8.2); revisit with historical
   queries.
 - **Scan contract shape**: paging vs. lazy enumerable across adapters.
