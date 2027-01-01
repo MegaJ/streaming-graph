@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:10:30Z",
+  "description": "Section 7: idle -\u003e hibernate (resets on writes/standing_query transitions, not reads), kill under pressure/long idle via drain protocol (evict request through mailbox, unregister, drain, exit); documented resolve-before-unregister cast race; explicit evict_node/2 API. Parent epic sg-595.",
+  "id": "sg-595.8",
+  "labels": [],
+  "parent": "sg-595",
+  "priority": 2,
+  "status": "open",
+  "title": "Persistence P3.2: Eviction: hibernate policy + evict_node/2 + drain protocol",
+  "type": "task",
+  "updated_at": "2027-01-01T10:10:30Z"
+}
