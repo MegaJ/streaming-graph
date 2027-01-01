@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:38:08Z",
+  "description": "Durable delivery queue (docs/domains/egress.md E7): persist pending events and attempt state so at-least-once delivery survives restarts; dedupe remains the consumer's job via `event_id`.\n\nBlocked by the persistence store work (sg-595.1); follow the journal/restore pattern from sg-595.3/sg-595.4.",
+  "id": "sg-cxq.7",
+  "labels": [],
+  "parent": "sg-cxq",
+  "priority": 2,
+  "status": "open",
+  "title": "Egress E7: durable delivery queue",
+  "type": "task",
+  "updated_at": "2027-01-01T10:38:08Z"
+}
