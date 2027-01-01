@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:10:13Z",
+  "description": "Implementation epic for docs/domains/persistence.md (sg-k4j). Durable writes (WAL before ack), journal + materialized state, restore protocol (at-least-once standing_query delivery), cold reads, RocksDB + Memory adapters, ingest watermarks, eviction. Milestone groups P1-P3 in the doc's section 14.1.",
+  "id": "sg-595",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Persistence: durable node state, metadata, and standing_query plans",
+  "type": "epic",
+  "updated_at": "2027-01-01T10:10:13Z"
+}
