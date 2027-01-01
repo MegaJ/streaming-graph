@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:38:08Z",
+  "description": "Webhook destination (docs/domains/egress.md E2): `HTTPClient` behaviour with an `:httpc` default, per-destination `parallelism` (default 1), status classification (2xx ack, 408/425/429/5xx retryable, other 4xx permanent), configurable timeout/backoff/attempts, dead-letter file, and tests against a local HTTP test server.",
+  "id": "sg-cxq.2",
+  "labels": [],
+  "parent": "sg-cxq",
+  "priority": 2,
+  "status": "open",
+  "title": "Egress E2: webhook destination",
+  "type": "task",
+  "updated_at": "2027-01-01T10:38:08Z"
+}
