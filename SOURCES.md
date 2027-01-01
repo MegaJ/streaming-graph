@@ -72,3 +72,21 @@ Golden JSON: `test/fixtures/cypher_ast_port/*.json` (generated via the port; tes
 ### Fallback decision (historical note)
 
 Earlier M5a exploration showed unquoted dotted calls failing; the adopted spike path uses backticks as above. If a future parser requires different forms, revisit normalization in M5b with an explicit decision recorded here.
+
+## Persistence design (sg-k4j, `docs/domains/persistence.md`)
+
+Public sources behind the serialization-security decision (never
+`binary_to_term/2` on persisted data; JSON codec v1 behind a versioned,
+checksummed envelope):
+
+| Source | Used for |
+| --- | --- |
+| https://www.erlang.org/doc/system/secure_coding.html — Secure Coding Guidelines DSG-003 (atom exhaustion), DSG-011 (avoid `binary_to_term` on untrusted data even with `[:safe]`) | The rule that persisted payloads never go through the ETF decoder |
+| https://www.erlang.org/doc/man/erlang.html (`binary_to_term/2`) | `[:safe]` semantics: prevents new atom/fun creation only; no decoded-size cap; "consider cryptographically signing it" for stored values |
+| https://security.erlef.org/ — EEF Security Working Group, *Preventing atom exhaustion* and *Serialisation and deserialisation* | Best-practice framing for the persistence/envelope design |
+| OTP ETF decoder advisory cluster published 2026 (EEF CNA): CVE-2026-116293 (`NEW(ER)_REFERENCE_EXT` heap overrun), CVE-2026-117642 (nested-fun stack exhaustion), CVE-2026-120961 (`FLOAT_EXT` OOB), CVE-2026-55737 (`LARGE_TUPLE_EXT` heap-pointer corruption), GHSA-54pw-5645-jh86 (`BIT_BINARY_EXT` crash) | VM-abort class that supervision/`try`/`[:safe]` cannot intercept; basis for excluding ETF decode of stored values |
+| GHSA-grp7-v8xh-rj7h (elixir-grpc), GHSA-xxp9-7hp4-rqwp (elixir-grpc), GHSA-7c4r-cgf9-9jmq (hex_core) | Documented atom exhaustion, fun-materialization RCE, and compressed-ETF amplification (260 KB → 256 MiB) against code already using `[:safe]` |
+| https://github.com/rabbitmq/rabbitmq-server — `rabbit_term_decoding` | Production precedent for bounded, whitelisted decoding of ETF-shaped payloads |
+| https://hexdocs.pm/jason — `:keys` option warning | Atom-key decode as a runtime atom-creation DoS vector (JSON codec rules) |
+| RocksDB documentation (https://rocksdb.org/) — WAL semantics, group commit, MultiGet, column families | Write-path durability model and adapter feature mapping (persistence.md sections 3.3, 10.2) |
+| Quine documentation (quine.io) — supported store providers (RocksDB, Cassandra/Scylla) | Candidate store list (persistence.md section 10.4); behaviour only, no source read |
