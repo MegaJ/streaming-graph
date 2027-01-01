@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2027-01-01T10:10:30Z",
-  "description": "Section 7: idle -\u003e hibernate (resets on writes/standing_query transitions, not reads), kill under pressure/long idle via drain protocol (evict request through mailbox, unregister, drain, exit); documented resolve-before-unregister cast race; explicit evict_node/2 API. Parent epic sg-595.",
+  "description": "Section 7: idle -\u003e hibernate (resets on writes/standing_query transitions, not reads), kill under pressure/long idle via the tombstone drain protocol: swap node-table entry for a :draining tombstone (blocks spawn-on-write -\u003e never two writers), drain only pre-tombstone messages as sole writer, clear tombstone, exit; documented resolve-before-tombstone cast drop race; explicit evict_node/2 API. Tests (section 7.3): eviction hammer with write calls while evicting in a loop (v1 gate: every acked write lands, in-flight counter returns to zero, no two-writer regression) and eviction hammer with casts (bounded until the at-least-once cast fix, then acceptance test for it).",
   "id": "sg-595.8",
   "labels": [],
   "parent": "sg-595",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "Persistence P3.2: Eviction: hibernate policy + evict_node/2 + drain protocol",
   "type": "task",
-  "updated_at": "2027-01-01T10:10:36Z"
+  "updated_at": "2027-01-01T10:15:07Z"
 }
