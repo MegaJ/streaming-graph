@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-595.2"
+  ],
   "blocks": [],
   "created": "2027-01-01T10:10:30Z",
   "description": "Store.RocksDB per section 10.2: one store per graph instance, column families per section 8, sync writes, MultiGet, iterators; Erlang rocksdb NIF (CMake build cost accepted); per-worktree temp-dir strategy. Same contract test suite as Store.Memory. Parent epic sg-595.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Persistence P1.2: RocksDB adapter",
   "type": "task",
-  "updated_at": "2027-01-01T10:10:30Z"
+  "updated_at": "2027-01-01T10:10:36Z"
 }

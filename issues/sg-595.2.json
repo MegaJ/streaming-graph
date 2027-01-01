@@ -3,7 +3,8 @@
   "blocked_by": [],
   "blocks": [
     "sg-595.3",
-    "sg-595.5"
+    "sg-595.5",
+    "sg-595.6"
   ],
   "created": "2027-01-01T10:10:30Z",
   "description": "Foundation per docs/domains/persistence.md sections 10.1/10.2/9: Persistence.Store behaviour with child_spec lifecycle + data callbacks; Store.Memory (ETS) storing encoded bytes through the same envelope+codec, ETS owner outside the graph tree; envelope (magic, version, flags, CRC32C); JSON codec v1 with declarative schema, NaN/Inf rejected at the write boundary, node ids as canonical hex. Property tests: roundtrip identity + malformed-input fuzz (decode never raises). Contract test suite shared with RocksDB (P1.2). Parent epic sg-595.",
