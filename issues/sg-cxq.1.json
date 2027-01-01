@@ -3,7 +3,8 @@
   "blocked_by": [],
   "blocks": [
     "sg-cxq.2",
-    "sg-cxq.3"
+    "sg-cxq.3",
+    "sg-cxq.4"
   ],
   "created": "2027-01-01T10:38:08Z",
   "description": "Destination core (docs/domains/egress.md sections 4-5, milestone E1): `Destination` behaviour, `Event` envelope + JSON encoding, `DeliveryWorker` with bounded FIFO queue, ack-based completion, retry timer with exponential backoff + jitter, `max_attempts` (default 8), dead-letter hook (default NDJSON file), telemetry. First adapters: callback, stdout, file.\n\nAcceptance: an injected failing destination retries then dead-letters; one failing destination does not affect another; quiescence covers delivery; file output is valid NDJSON. Builds on the M6.10 outputs work (sg-zhn.10, PR #183).",

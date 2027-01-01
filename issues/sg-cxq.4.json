@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-cxq.1"
+  ],
   "blocks": [],
   "created": "2027-01-01T10:38:08Z",
   "description": "Kafka egress adapter (docs/domains/egress.md E4): optional `brod` dependency, `Destination.Kafka` producer with JSON encoding and broker acks, a client behaviour so tests need no broker, and conditional compilation so the package still compiles without the dependency.",
