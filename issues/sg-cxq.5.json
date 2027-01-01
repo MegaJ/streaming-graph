@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-cxq.1"
+  ],
   "blocks": [],
   "created": "2027-01-01T10:38:08Z",
   "description": "Pub/sub and SSE web layer (docs/domains/egress.md E5): internal pub/sub destination (Registry/pg), optional Plug endpoint streaming standing-query results as SSE under Bandit or mounted in Phoenix, slow subscribers isolated with at-most-once delivery, WebSocket follows. Exact path/payload pending sg-jm8.",
