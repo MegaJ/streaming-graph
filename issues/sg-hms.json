@@ -7,8 +7,8 @@
   "id": "sg-hms",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Fix test pollution in setup_worktree_test.exs (leaves /tmp/setup-worktree-N dirs)",
   "type": "bug",
-  "updated_at": "2026-12-25T13:03:01Z"
+  "updated_at": "2027-01-01T11:08:38Z"
 }
