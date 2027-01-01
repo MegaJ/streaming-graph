@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "sg-cxq.1"
+    "sg-cxq.1",
+    "sg-cxq.2"
   ],
   "blocks": [],
   "created": "2027-01-01T10:38:08Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Egress E6: additional adapters",
   "type": "task",
-  "updated_at": "2027-01-01T10:38:08Z"
+  "updated_at": "2027-01-01T10:38:09Z"
 }
