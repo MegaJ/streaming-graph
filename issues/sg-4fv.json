@@ -2,6 +2,7 @@
   "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2027-01-01T10:59:36Z",
   "created": "2026-12-26T08:18:17Z",
   "description": "",
   "id": "sg-4fv",
@@ -13,8 +14,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Fix DecypherPort :epipe race: map a port death signal to the friendly error",
   "type": "task",
-  "updated_at": "2027-01-01T10:44:12Z"
+  "updated_at": "2027-01-01T10:59:36Z"
 }
