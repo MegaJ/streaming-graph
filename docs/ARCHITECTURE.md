@@ -996,7 +996,7 @@ graph LR
   a --> f["M6.12 sample data (deferrable)"]
 ```
 
-**M7 (post-MVP).** Tiers 1-3 of the parser, persistence, historical queries, an HTTP API compatible with a graph exploration UI, `MULTIPLE_VALUES` mode.
+**M7 (post-MVP).** Tiers 1-3 of the parser, persistence, historical queries, an HTTP API compatible with a graph exploration UI, `MULTIPLE_VALUES` mode. The persistence design lives in [`docs/domains/persistence.md`](domains/persistence.md) (ticket sg-k4j).
 
 ---
 

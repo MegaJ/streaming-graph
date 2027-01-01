@@ -147,3 +147,93 @@ child requirement ──(direction + edge type)──▶ candidate neighbors
 A child requirement holds when at least one of its candidate neighbors has
 answered true for the child subpattern. A candidate that is not subscribed to
 yet, or subscribed but silent, counts as false.
+
+---
+
+# Persistence terms
+
+Definitions for terms from the persistence design
+([`domains/persistence.md`](domains/persistence.md), ticket sg-k4j). Alphabetical.
+
+## Codec
+
+How a payload itself is encoded — the JSON structure of a node state or a
+compiled standing_query plan, in v1. Distinct from the envelope (below) that
+wraps it; a codec swap is a new envelope version plus a migration path, not a
+rewrite. See persistence.md section 9.
+
+## Envelope
+
+The transport wrapper around every persisted payload, independent of the
+codec: magic bytes, format version, flags, checksum, then the payload. Read
+time, an unknown version or failed checksum is `{:error, :corrupt}` — never a
+legacy decode attempt. See persistence.md section 9.
+
+## graph_seq
+
+A per-graph monotonically increasing sequence stamped on each write batch
+when the executor creates it. Initialized on boot from `max(seq in journal) +
+1`, so continuity across restarts comes from the journal, never from memory.
+Orders journal records and scopes tail replay. See persistence.md section 3.4.
+
+## Hibernate
+
+The first stage of eviction: after a short idle (default 5 s, reset on
+writes and standing_query transitions — not reads), the node process calls
+`Process.hibernate`, compacting its heap. Safe and reversible: the process
+never dies, so no in-flight message can be dropped. See persistence.md
+section 7.
+
+## Ingest watermark marker
+
+The journal record `{:ingest_watermark, stream_id, offset}` written by an
+ingest stream's coordinator once every write batch derived from that batch's
+ingest records has been journaled. The engine's durable statement of "this
+much of stream S is processed"; Kafka offsets are committed only after it.
+See persistence.md section 4.3.
+
+## Journal
+
+The ordered log of applied write batches, keyed by `graph_seq`, plus ingest
+watermark markers. One of the four persistence tables. The authority for
+sequence continuity and watermarks; enables per-node tail replay on restore
+and, later, historical queries. Capped at 100 MB by default, pruned only
+behind the committed watermark floor. See persistence.md section 8.2.
+
+## last_seq
+
+The highest `graph_seq` a node has persisted, stored in its `node_state`
+record. The per-node watermark that scopes tail replay exactly: restore
+replays only journal records with `seq > last_seq` for that node. See
+persistence.md sections 3.4 and 6.
+
+## Materialized state
+
+The current node state persisted in the `node_state` table (properties,
+labels, half-edges, standing_query states, `last_seq`). The live process is
+a cache of this; with WAL-before-ack it is never behind the process for
+acked writes, which is what makes cold reads and eviction sound. See
+persistence.md section 3.2.
+
+## Node table
+
+The per-graph registry ETS owned by `NodeRegistry`, mapping `node_id` to the
+live node pid. Every `NodeRouter` addressing step reads it directly (one
+lookup, then a send); a miss means the node is cold, so callers read the
+store or spawn-and-load. See persistence.md sections 2 and 7.2.
+
+## Tail replay
+
+Restoring a node by loading its materialized state and then applying journal
+records with `seq > last_seq` for that node, in seq order, re-emitting
+standing_query matches the snapshot did not reflect. Gaps are tolerated (a
+missing record was never acked). Duplicates possible, drops not. See
+persistence.md section 6.
+
+## WAL (write-ahead log)
+
+RocksDB's durability mechanism: a synchronous write returns only after the
+record is in the WAL and fsynced, so per-record durability is guaranteed
+before the write call returns. The foundation of the WAL-before-ack
+contract: a write batch is durable before its caller learns it applied. See
+persistence.md sections 3 and 3.3.
