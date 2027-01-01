@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:10:30Z",
+  "description": "Inline persist per docs/domains/persistence.md section 3: apply -\u003e journal record + materialized node state (with last_seq) -\u003e standing_query eval -\u003e notify -\u003e persist standing_query deltas. graph_seq atomics counter initialized from journal max+1. Ordering invariant + idempotence property tests. Parent epic sg-595.",
+  "id": "sg-595.3",
+  "labels": [],
+  "parent": "sg-595",
+  "priority": 2,
+  "status": "open",
+  "title": "Persistence P2.1: Journal + node_state on the Node write path",
+  "type": "task",
+  "updated_at": "2027-01-01T10:10:30Z"
+}
