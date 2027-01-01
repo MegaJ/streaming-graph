@@ -66,6 +66,16 @@ connection pool). Nodes call it directly from their own handling. There is
 **no persistence GenServer on the write path** — the only call is the
 existing `NodeRouter.apply_write_operations/3` round trip.
 
+**Not in v1 (revisit only if benchmarks demand it):** a per-batch worker
+process could let the node keep answering reads while the disk write runs,
+merging the result when the write lands. The idea is technically sound — it
+shares the seam that section 4.5's async mode moves through — but it buys
+read concurrency only when persist latency actually starves readers
+(µs–sub-ms in v1), at the cost of a memory-ahead-of-disk window, an ack path
+that must still wait for durability, and the ordering control moving to the
+writer anyway. If the sg-r9y benchmarks show read waits behind fsync p99,
+this revisits; until then, the node writes on its own.
+
 One store instance serves one graph instance, matching the per-graph
 component model (`Graphs.fetch_component/2`).
 
@@ -84,9 +94,12 @@ Per handled batch, in order:
 | 5. Persist standing_query state deltas | yes, inline | see section 5 |
 
 Steps 2 and 5 are two store writes of one process's own state; they may be
-issued as one write when no notification intervenes. What may **not** be
-reordered: the standing_query deltas that a notification depends on are
-persisted *after* the notification is sent (section 5).
+issued as one write when no notification intervenes. Steps 4 and 5 must not
+swap: if the standing_query deltas were durable *before* the notification
+was sent, a crash between the two would restore a state that already claims
+the match was handled — while the match was never delivered. The worst case
+under the chosen order is a duplicate on replay (section 5), never a silent
+drop.
 
 ### 3.2 Why this ordering
 
@@ -135,12 +148,22 @@ retention (section 8.2).
 
 ### 4.3 The ingest watermark (per stream)
 
-"Every write batch derived from ingest records up to offset O of stream S is
-durably journaled." This is a distributed fact spanning many nodes; no single
-node knows it, so it has an owner: **the ingest stream's coordinator
-process.** In v1 the tracking mechanism is already there — the executor's
-write path is synchronous calls that return after the node journaled the
-batch:
+**"Journaling" a batch means appending its record to the `journal` table and
+waiting for the store write to return.** It is save/persist — for RocksDB,
+durable on disk (WAL fsync) by the time the call returns — with an ordering
+guarantee attached: per node, journal order matches processing order.
+
+The **ingest watermark marker** is a specific kind of journal record,
+`{:ingest_watermark, stream_id, offset}` — the engine's own durable
+statement that everything derived from ingest records up to that offset is
+durable.
+
+The watermark definition itself: "every write batch derived from ingest
+records up to offset O of stream S is durably journaled." This is a
+distributed fact spanning many nodes; no single node knows it, so it has an
+owner: **the ingest stream's coordinator process.** In v1 the tracking
+mechanism is already there — the executor's write path is synchronous calls
+that return after the node journaled the batch:
 
 ```
 Kafka batch K consumed
@@ -150,20 +173,30 @@ Kafka batch K consumed
   → only now commit offsets to Kafka
 ```
 
+Spelled out with one Kafka batch: batch `B_0` contains records whose writes
+touch nodes `N_0 … N_n`. Node `N_i` receives its writes as one subset batch
+`N_i_0`, applies them, journals that batch, and the executor's call returns.
+When the coordinator has seen every such call for `B_0` return, it journals
+the marker for `B_0`'s offset range and commits Kafka offsets. There is no
+bigger cross-node write anywhere in this: each node batch is independently
+durable, and the marker is bookkeeping *about* them, written afterwards.
+
 Journal records carry `source: [{stream_id, offset_range}]` — for debugging
 today, and the time axis for historical queries later.
 
 ### 4.4 Crash windows around the marker
 
-- **Crash after node batches journaled, before the marker:** the node batches
-  are durable but no marker covers them. Resume point is the last marker (or
-  Kafka's committed offsets); Kafka redelivers; write batches regenerate and
-  reapply. Safe because node-state operations are idempotent by construction
-  — properties, labels, and half-edges are maps and sets, so replaying a
-  write operation never changes the resulting state. Standing_query
-  transitions may re-fire: duplicates, covered by section 5.
-- **Crash after marker, before Kafka offset commit:** Kafka resumes from its
-  own committed offsets and redelivers; same idempotent reapply.
+- **Crash after node batches journaled, before the marker** (diagram:
+  section 12.2): the node batches are durable but no marker covers them.
+  Resume point is the last marker (or Kafka's committed offsets); Kafka
+  redelivers; write batches regenerate and reapply. Safe because node-state
+  operations are idempotent by construction — properties, labels, and
+  half-edges are maps and sets, so replaying a write operation never changes
+  the resulting state. Standing_query transitions may re-fire: duplicates,
+  covered by section 5.
+- **Crash after marker, before Kafka offset commit** (diagram: section
+  12.3): Kafka resumes from its own committed offsets and redelivers; same
+  idempotent reapply.
 
 The boundary is always Kafka's committed offsets. The marker's job is to
 guarantee that everything before that boundary is engine-durable, to give
@@ -180,6 +213,21 @@ keeps an outstanding-set per in-flight batch and writes the marker only when
 the set drains. The marker record and its ordering invariants are identical
 in both modes — designing the marker now does not paint us into the async
 corner.
+
+```mermaid
+sequenceDiagram
+    participant K as Kafka
+    participant C as Stream coordinator
+    participant N as Node processes
+    participant S as Store
+    K->>C: batch B1 (records w, x, y)
+    C->>N: write batches, tagged with B1 (async, no call return)
+    N->>S: journal each batch, then ack progress
+    N-->>C: ack (node, batch id)
+    Note over C: outstanding-set drains when every node that B1 touched has acked
+    C->>S: journal marker (ingest_watermark, stream_id, offset)
+    C->>K: commit offsets
+```
 
 ## 5. Standing_query delivery: at-least-once (decided)
 
@@ -239,14 +287,63 @@ The eviction request travels through the mailbox like any message; the node
 then unregisters from the node table, drains its queue to empty, and exits.
 State needs no checkpoint (section 3.2).
 
-### 7.2 The documented race
+The **node table** here is the per-graph registry ETS owned by
+`NodeRegistry`: a `:public` table mapping `node_id` to the live node pid
+(architecture section 5, phase-1 ref resolution). Every `NodeRouter`
+addressing step reads it — one ETS lookup, then a direct send to the
+resolved pid. There is no GenServer hop.
 
-A cast resolved from the node table *just before* unregister can arrive
-during exit and be silently discarded — the same class of race as a crash,
-which the MVP already accepts ("let tests fail loudly"), but eviction makes
-it routine rather than exceptional. Executor writes and reads are calls, so
-they detect a dead pid and recover (re-resolve: cold read or spawn). The
-exposed class is propagated casts from node to node.
+### 7.2 The documented race: who sends, who receives, what gets lost
+
+Actors, concretely:
+
+- **Sender:** any process that has already resolved node B's pid from the
+  node table. For executor writes and snapshot reads, that sender is the
+  executor, using a `GenServer.call`. For standing_query propagation, the
+  sender is *another node process* (node A, whose evaluator just matched)
+  sending a propagated/cascade **cast** to node B.
+- **Receiver:** node B — the process being evicted.
+- **Evictor:** whoever calls `StreamingGraph.evict_node/2` (the host, later
+  a memory governor).
+
+The race, step by step:
+
+1. Node A resolves B's pid from the node table and casts to it.
+2. The evictor's `:evict` message lands in B's mailbox (it is an ordinary
+   message, so it is processed in order with everything already queued).
+3. B drains its mailbox to empty, unregisters from the node table, and
+   exits. Its state is already durable.
+4. A's cast was *resolved* before the unregister but *delivered* during or
+   after the exit — a message to a dead local pid is silently discarded.
+   B never sees it, nothing errors, and A has no idea.
+
+The same loss class exists for a crash (the MVP accepts it and lets tests
+fail loudly), but eviction would make it routine rather than exceptional.
+The two sender classes differ in what they can do about it:
+
+- **Calls** (executor writes, snapshot reads) detect the dead pid — the
+  caller gets an exit — and recover by re-resolving: cold read from the
+  store, or spawn-and-load on write. Safe.
+- **Casts** (node-to-node standing_query propagation) cannot detect a dead
+  destination. This is the exposed class: a dropped cascade can silently
+  miss a standing_query update.
+
+```mermaid
+sequenceDiagram
+    participant A as Node A (sender)
+    participant B as Node B (victim)
+    participant G as Node table (ETS, node_registry)
+    participant R as Evictor (evict_node/2)
+    A->>G: resolve node B id to pid
+    A-->>B: cast (standing_query propagation, in flight)
+    R->>B: evict (ordinary mailbox message, processed in order)
+    B->>B: drain mailbox to empty
+    B->>G: unregister node B id
+    Note over B: state already durable, no checkpoint step
+    B->>B: exit
+    Note over A,B: the in-flight cast lands on a dead pid<br/>and is silently dropped
+    Note over A: a call would error here (dead pid) and re-resolve<br/>a cast cannot, which is the exposed class
+```
 
 Known principled fixes, both deferred (not smuggled into v1):
 
@@ -303,6 +400,17 @@ separate. Only the journal is prunable, and only behind watermarks.
 | Read by | boot re-registration (reload instead of recompile) |
 | Retention | deleted when the query is unregistered |
 
+Placement: the plan lives in the `Store` behaviour rather than a
+`StandingQuery`-owned module — for now. Every adapter needs a persistent
+home for exactly this shape of data, and one contract keeps them all honest;
+if the standing_query registry grows store needs of its own, this revisits.
+
+Deletion semantics: `delete_standing_query/2` returns `:ok`, and a later
+`get` returns `:not_found`. On RocksDB the delete is an LSM tombstone — the
+LSM tree never reclaims the space until compaction. That is an
+implementation detail the adapter absorbs; callers only ever see the
+behaviour contract above.
+
 ### 8.4 `meta` — graph-level bookkeeping
 
 | | |
@@ -322,12 +430,27 @@ instead of rewrites:
 
 ```mermaid
 flowchart LR
-    subgraph envelope["Envelope — codec-agnostic, never changes shape"]
-        M["magic bytes 'SGPV'"] --> V["format version u8"] --> F["flags u16"] --> K["CRC32C u32"] --> P["payload"]
+    subgraph envelope["Envelope: codec-agnostic, never changes shape"]
+        M["magic bytes: a few fixed header bytes"] --> V["format version u8"] --> F["flags u16"] --> K["checksum u32"] --> P["payload"]
     end
-    P -- v1 --> J["JSON payload (Codec.Json)"]
-    P -- future --> B["whitelisted binary payload"]
+    P -- "v1" --> J["JSON payload (Codec.Json)"]
+    P -- "future" --> B["whitelisted binary payload"]
 ```
+
+Two terms in that diagram worth unpacking:
+
+- **Magic bytes** — a file-format convention: a few fixed bytes at the front
+  of every payload so a reader can tell "ours" from garbage before parsing
+  anything. The exact bytes are arbitrary; a recognizable placeholder such
+  as `SGPV` (Streaming Graph Persistence Value) is fine — the constant gets
+  pinned when the codec ticket lands, and its only job is to be *ours* and
+  stable.
+- **CRC32C** — the 32-bit cyclic redundancy check using the Castagnoli
+  polynomial: a checksum with hardware acceleration (SSE4.2/ARM CRC
+  instructions) that storage systems (RocksDB included) use for exactly
+  this job. It detects bit rot and torn writes; RocksDB's own block
+  checksums are the floor, the envelope checksum is the belt-and-suspenders
+  layer at our payload boundary.
 
 - **Codec** = how the payload itself is encoded: the JSON structure of a
   node state or plan. This evolves across versions and is governed by the
@@ -346,8 +469,12 @@ flowchart LR
    mutated/truncated/malformed inputs asserting decode never raises or
    hangs.
 3. For a future network-facing store (Scylla/Cassandra), the envelope
-   checksum upgrades to HMAC-SHA256 — the OTP documentation's own
-   recommendation for values crossing untrusted boundaries.
+   checksum upgrades to a **keyed MAC over the payload** — the OTP
+   documentation's own recommendation for values crossing untrusted
+   boundaries. HMAC-SHA256 is the draft default; the requirement is "a MAC
+   chosen at upgrade time", and the choice stays open — SHA-2 cryptanalysis
+   is a live topic and the envelope's version field is what lets the MAC
+   change without a payload migration.
 
 ### 9.2 Security: why not `binary_to_term` on persisted data (decided)
 
@@ -369,12 +496,9 @@ codec without that property is ever proposed, the rule above stands.
 
 ### 9.3 Codec v1: JSON
 
-Declared in one module as data — per-version field/type specs — so version
-upgrades are a table entry plus a converter, not scattered code. The
-migration chain is `v(n) → v(n+1)` converters driven by the same
-declarative definitions.
-
-Payload rules:
+Declared in one module as data — per-version field/type specs — with the
+versioning and migration strategy of section 9.4 applying to it from day
+one. Payload rules:
 
 - Map keys decode as strings only — never atoms (Jason's `keys: :atoms` is
   a runtime atom-creation DoS vector).
@@ -386,9 +510,31 @@ Payload rules:
   produce them; a value that somehow carries one is corrupt input, not data
   to represent.
 - Known cost, accepted for v1: JSON is roughly 2–5× slower to encode/decode
-  and 2–3× larger than a purpose-built binary codec. Benchmarks (sg-r9y
-  epic) decide when the whitelisted binary codec earns its ticket; the
-  envelope makes that a version bump and a migration, not an architectural
+  and 2–3× larger than a purpose-built binary codec. Measuring that cost for
+  real is GitHub issue #188 (bw `sg-r9y.7`); when a binary candidate — a
+  whitelisted hand-rolled codec mirroring the `NodeId` encoder, or protobuf
+  via `protox` — earns its ticket, the envelope makes that a version bump
+  and a migration, not an architectural change.
+
+### 9.4 Codec versioning and migration (first-class, for every codec)
+
+The codec layer is built for encoding churn, because it is certain to
+happen: JSON v1 today, a binary/protobuf/thrift candidate later, schema
+changes along the way. Strategy, applying to **any** codec:
+
+- Every codec version declares its schema **as data** in one module:
+  per-version field/type specs. The active version is recorded in the
+  envelope (and mirrored in `meta.format_version`).
+- Migration is a chain of declared converters `v(n) → v(n+1)`, driven by the
+  same declarative definitions — a reader decoding an older version walks
+  the chain to the active version. Adding a version = adding one spec and
+  one converter, not scattered code.
+- Writing always encodes the **active** version; old versions are readable
+  until their data is rewritten (lazily on node rewrite, or by a background
+  compaction pass for `node_state` records).
+- A codec swap (JSON → binary) is a *new codec at a new envelope version*
+  with a bridge converter from the last JSON version — the same machinery,
+  exercised once for a schema change before it is exercised for a codec
   change.
 
 ## 10. Store behaviour and adapters
@@ -421,11 +567,26 @@ node calls the store from its own handling (section 2).
 - **`Store.RocksDB`** — one store per graph instance (directory named by
   graph id); column families per section 8; synchronous writes (`sync:
   true`); `MultiGet` for `get_node_states`; iterators for scans and the
-  journal tail. Implementation ticket picks the binding (Erlang `rocksdb`
-  NIF vs. Rust bindings) — an open question, section 15.
+  journal tail. Binding: the Erlang `rocksdb` NIF (hex package `rocksdb`) —
+  the only actively maintained RocksDB binding on the BEAM (open question in
+  section 15).
 - **`Store.Memory`** — ETS-backed, implements the identical contract
   *including the journal and retention*, so property tests exercise the
-  restore path in every suite at memory-only speed.
+  restore path in every suite at memory-only speed. Three requirements keep
+  it an honest stand-in rather than a shortcut:
+
+  1. **It stores encoded bytes** through the same envelope and codec as
+     RocksDB — never raw Elixir terms. A table of live terms would let
+     tests pass on data that would not survive a JSON round trip, which is
+     exactly the bug class the codec exists to catch.
+  2. **The ETS tables are owned outside the graph's supervision tree**
+     (per-test or per-graph-suite owner process), so stopping a graph does
+     not destroy its store, and the test can kill the graph and restore
+     from the surviving table.
+  3. **The same contract test suite runs against `Store.RocksDB` in a temp
+     directory.** One suite, two adapters, so no RocksDB-specific assumption
+     can leak into the `Store` before Cassandra/Scylla — or, say, DynamoDB —
+     shows up behind the same behaviour.
 
 ### 10.3 Constraints inherited from the multi-node roadmap
 
@@ -450,10 +611,16 @@ node id, MVCC-ish sequence support.
 
 | Store | Status |
 | --- | --- |
-| RocksDB (embedded) | v1 |
+| RocksDB (embedded, Erlang NIF) | v1 |
 | Scylla/Cassandra | roadmap (matches Quine's supported stores) |
 | PostgreSQL | candidate (strong ops story) |
-| LMDB / SQLite / FoundationDB | parked unless the RocksDB NIF story bites |
+
+Ruled out or not evaluated: **SQLite** — single-writer at its core, while
+this design has many concurrent per-node writers; not supported. **LMDB**
+and **FoundationDB** — not evaluated (no team experience with either); both
+would need to clear the criteria list above before earning a ticket.
+RocksDB's LSM shape is the fit for v1: concurrent writers, WAL, range
+iterators, no server process to run.
 
 ## 11. Expected costs (estimates — replaced by benchmarks)
 
@@ -481,11 +648,11 @@ sequenceDiagram
     E->>N: write batch (call)
     N->>S: persist data write (WAL, returns durable)
     N->>M: deliver match / cascade
-    Note over N: crash — before standing_query deltas persist
-    Note over S: journal tail has the data write; node_state has stale standing_query state
+    Note over N: crash here: before standing_query deltas persist
+    Note over S: journal tail has the data write<br/>node_state has stale standing_query state
     E->>N: next write (node respawns)
-    N->>S: load node_state; replay journal tail (seq > last_seq)
-    N->>M: re-emit match (DUPLICATE — acceptable per section 5)
+    N->>S: load node_state, replay journal tail (seq > last_seq)
+    N->>M: re-emit match (DUPLICATE, acceptable per section 5)
 ```
 
 ### 12.2 Crash before the ingest watermark marker
@@ -499,11 +666,11 @@ sequenceDiagram
     K->>C: batch K1 (records x, y)
     C->>N: write batches via executor (calls return after journal write)
     N->>S: journal records durable
-    Note over C: crash — marker never written
-    Note over S: x, y durable; no {:ingest_watermark, S, o}
+    Note over C: crash here: marker never written
+    Note over S: x and y are durable, no marker record covers them
     K->>C: redelivery from last committed offset (x, y again)
-    C->>N: reapply — idempotent (maps and sets)
-    C->>S: journal {:ingest_watermark, S, offset}
+    C->>N: reapply (idempotent: maps and sets)
+    C->>S: journal ingest watermark marker for K1's offsets
     C->>K: commit offsets
 ```
 
@@ -515,10 +682,10 @@ sequenceDiagram
     participant C as Stream coordinator
     participant S as Store
     K->>C: batch K2
-    C->>S: node batches journaled; marker written
-    Note over C: crash — offsets not committed
+    C->>S: node batches journaled, marker written
+    Note over C: crash here: offsets not committed
     K->>C: resume from Kafka's committed offsets (redelivers K2)
-    C->>S: reapply K2 (idempotent); marker rewritten
+    C->>S: reapply K2 (idempotent), marker rewritten
     C->>K: commit offsets
 ```
 
@@ -526,18 +693,26 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
+    participant A as Node A (sender)
+    participant B as Node B (victim)
+    participant G as Node table (ETS, node_registry)
     participant R as Evictor (evict_node/2)
-    participant N as Node B
-    participant G as Node table (ETS)
-    participant S as Store
-    R->>N: :evict (via mailbox, serialized like any message)
-    N->>N: drain mailbox to empty
-    N->>G: unregister node_id
-    Note over N,S: state already durable — no checkpoint step
-    N->>N: exit
-    Note over R,G: RACE: a cast resolved before unregister arrives during exit — dropped<br/>(same class as a crash; documented, section 7.2)
-    R->>G: resolve → miss → cold read from store (or spawn on write)
+    A->>G: resolve node B id to pid
+    A-->>B: cast (standing_query propagation, in flight)
+    R->>B: evict (ordinary mailbox message, processed in order)
+    B->>B: drain mailbox to empty
+    B->>G: unregister node B id
+    Note over B: state already durable, no checkpoint step
+    B->>B: exit
+    Note over A,B: the in-flight cast lands on a dead pid<br/>and is silently dropped (same class of loss as a crash)
+    Note over A: a call would error here (dead pid) and re-resolve<br/>a cast cannot, which is the exposed class (section 7.2)
 ```
+
+The sender that loses the race then re-resolves: the node table has no
+entry, so the read goes to the store (cold) and the next write spawns and
+loads. What is *not* recoverable is the dropped cast itself — that is the
+section 7.2 hazard, and why kill stays the exception while hibernate is the
+default.
 
 ## 13. Invariants summary
 
@@ -591,7 +766,15 @@ graph TD
 
 ## 15. Open questions
 
-- **RocksDB binding**: Erlang `rocksdb` NIF vs. Rust bindings (ticket 5).
+- **RocksDB binding** (ticket 5): the Erlang `rocksdb` NIF (hex package
+  `rocksdb`) is the only actively maintained RocksDB binding on the BEAM
+  (`ex_rock` exists but looks unmaintained) — accepted, with the cost that
+  it compiles RocksDB from source and needs CMake at build time. That is a
+  build-time cost only; runtime needs no CMake. Per-worktree strategy:
+  stores are just directories under a root the adapter takes as config, so
+  tests and worktrees point their graphs at a temp directory scoped to the
+  test or worktree (same worktree-safety approach as `scripts/observability`),
+  and no store path is ever fixed or shared.
 - **Hibernate/kill timeout defaults**: 5 s / 60 s proposed; tune with
   benchmarks.
 - **Journal cap**: 100 MB default (section 8.2); revisit with historical
