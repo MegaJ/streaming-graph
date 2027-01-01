@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-595.3"
+  ],
   "blocks": [],
   "created": "2027-01-01T10:10:30Z",
   "description": "Section 8.3: compiled plans persisted keyed by standing_query id, envelope-wrapped; boot re-registration reloads plans; delete returns :ok with :not_found after (LSM tombstone absorbed by adapter). Parent epic sg-595.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Persistence P2.4: standing_query plan persistence (reload instead of recompile)",
   "type": "task",
-  "updated_at": "2027-01-01T10:10:30Z"
+  "updated_at": "2027-01-01T10:10:36Z"
 }
