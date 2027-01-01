@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T11:26:37Z",
+  "description": "mix ci runs 'mix coveralls' via ex_check, which POSTs the coverage report to coveralls.io. Nobody reads coveralls.io, and the upload adds a variable ~16s to the CI gate (0s on Dec 26, 16-18s from Jan 1 ~11:00). Swap the coveralls tool command to 'mix test --cover': same coverage gate (coveralls.json: minimum 96%, test/support skipped) with no network call.",
+  "id": "sg-k7o",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Replace coveralls upload with local coverage in CI (mix test --cover)",
+  "type": "task",
+  "updated_at": "2027-01-01T11:26:37Z"
+}
