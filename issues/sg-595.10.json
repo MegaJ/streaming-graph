@@ -7,7 +7,7 @@
   "id": "sg-595.10",
   "labels": [],
   "parent": "sg-595",
-  "priority": 2,
+  "priority": 4,
   "status": "open",
   "title": "Kill path (DEFERRED): evict_node/2, tombstone drain, eviction hammer tests",
   "type": "task",
