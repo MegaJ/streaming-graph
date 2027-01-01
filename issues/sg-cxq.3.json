@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sg-cxq.1"
+  ],
   "blocks": [],
   "created": "2027-01-01T10:38:08Z",
   "description": "Multi-destination fan-out (docs/domains/egress.md E3): add `destinations:` per output so one enrichment run feeds every destination, each with its own queue, retries, and metrics; `destination:` singular stays valid.\n\nAcceptance: enrichment runs once for two destinations; a failing destination does not stop the other.",
