@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:38:08Z",
+  "description": "Additional adapters (docs/domains/egress.md E6): Redis Streams (Redix), RabbitMQ (amqp_client), SQS/SNS, Slack webhook preset; each optional and tested.",
+  "id": "sg-cxq.6",
+  "labels": [],
+  "parent": "sg-cxq",
+  "priority": 2,
+  "status": "open",
+  "title": "Egress E6: additional adapters",
+  "type": "task",
+  "updated_at": "2027-01-01T10:38:08Z"
+}
