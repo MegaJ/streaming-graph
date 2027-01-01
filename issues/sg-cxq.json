@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:38:07Z",
+  "description": "Egress domain: standing-query matches and enrichment rows delivered to one or more destinations (stdout, file, webhook, brokers, pub/sub) with at-least-once, ack-based delivery.\n\nDesign and milestones: docs/domains/egress.md (PR #189).\n\n```mermaid\ngraph LR\n  E1 --\u003e E2\n  E1 --\u003e E3\n  E1 --\u003e E4\n  E1 --\u003e E5\n  E3 --\u003e E5\n  E1 --\u003e E6\n  E2 --\u003e E6\n  E1 --\u003e E7\n  E2 --\u003e E8\n  E3 --\u003e E8\n```\n\nE7 is sequenced after the persistence layer (sg-595).",
+  "id": "sg-cxq",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Egress: standing-query outputs and destinations",
+  "type": "epic",
+  "updated_at": "2027-01-01T10:38:07Z"
+}
