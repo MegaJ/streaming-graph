@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T07:42:48Z",
+  "description": "Someday-priority benchmark from PR #187 review; tracked on GitHub as #188. Measure encode/decode time, payload size, and write-path p99 per codec at representative node-state sizes. Child of the benchmarking foundation epic. The codec sits behind a versioned envelope, so swapping is a version bump plus migration path.",
+  "id": "sg-r9y.7",
+  "labels": [],
+  "parent": "sg-r9y",
+  "priority": 2,
+  "status": "open",
+  "title": "Benchmark JSON codec vs binary/protobuf codec for persistence payloads",
+  "type": "task",
+  "updated_at": "2027-01-01T07:42:48Z"
+}
