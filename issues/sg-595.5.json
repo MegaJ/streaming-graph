@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:10:30Z",
+  "description": "get_node_snapshot store fallback per section 2: cold reads never spawn, never-written nodes stop spawning empty processes (GitHub #69 behavior change), reads during persist wait in mailbox. Parent epic sg-595.",
+  "id": "sg-595.5",
+  "labels": [],
+  "parent": "sg-595",
+  "priority": 2,
+  "status": "open",
+  "title": "Persistence P2.3: Cold read path",
+  "type": "task",
+  "updated_at": "2027-01-01T10:10:30Z"
+}
