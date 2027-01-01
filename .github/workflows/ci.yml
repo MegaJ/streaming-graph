@@ -20,6 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Git's tree object is already a Merkle hash of the crate's tracked files
+      # (src, Cargo.toml, Cargo.lock, rust-toolchain.toml), so no directory walk
+      # or file hashing is needed in CI.
+      - name: Compute cypher_ast_port tree hash
+        id: rust-tree
+        run: echo "hash=$(git rev-parse HEAD:tools/cypher_ast_port)" >> "$GITHUB_OUTPUT"
+
       - name: Set up Elixir and Erlang/OTP
         id: setup-beam
         uses: erlef/setup-beam@v1.24.1
@@ -62,14 +69,22 @@ jobs:
             ~/.cargo/git
             tools/cypher_ast_port/target
           key: >-
-            ${{ runner.os }}-${{ runner.arch }}-cargo-${{ steps.setup-rust.outputs.cachekey }}-${{ hashFiles('tools/cypher_ast_port/Cargo.lock') }}
+            ${{ runner.os }}-${{ runner.arch }}-cargo-${{ steps.setup-rust.outputs.cachekey }}-${{ steps.rust-tree.outputs.hash }}
 
       - name: Install dependencies
         run: mix deps.get
 
       - name: Build cypher_ast_port
         working-directory: tools/cypher_ast_port
-        run: cargo build
+        run: |
+          # A cache hit is keyed by the exact crate tree hash and rustc version,
+          # so the cached binary matches the source even though checkout gives
+          # src/main.rs a fresh mtime that would make Cargo relink it.
+          if [ -x target/debug/cypher_ast_port ]; then
+            echo "using cached cypher_ast_port"
+          else
+            cargo build
+          fi
 
       - name: Check cypher_ast_port formatting
         working-directory: tools/cypher_ast_port
