@@ -136,11 +136,94 @@ Configuration forms:
 {:callback, fun}                    # tests and embedding
 {:stdout, options}
 {:file, path}                       # NDJSON, one event per line
-{:webhook, url, options}
+{:webhook, options}
 {:pubsub, name}
 {:kafka, options}
 {MyDestination, options}            # user module implementing the behaviour
 ```
+
+### 4.1 Configuration spec
+
+The public definition keeps the map shape from architecture section 11.2. A
+destination may be written as a shorthand tuple; registration normalizes it into
+the structs below and validates everything once.
+
+```elixir
+%{
+  name: "exfiltration-detection",       # required, unique per graph
+  query: "...",
+  mode: :distinct_id,
+  outputs: [
+    %{
+      name: "stolen-data",              # required, unique within the query
+      enrichment_query: "...",         # optional
+      parameter_name: "that",          # optional, default "that"
+      destinations: [
+        {:webhook, url: "https://example.test/alert", retry: [max_attempts: 5]},
+        {:file, path: "/var/log/egress.ndjson"}
+      ]
+    }
+  ]
+}
+```
+
+`destination:` (singular) and `destinations:` (plural) are mutually exclusive;
+exactly one is required, and the list must be non-empty.
+
+Normalized structs:
+
+```elixir
+%StreamingGraph.Egress.DestinationConfig{
+  name: String.t(),        # default "<adapter>-<index>", unique per output
+  adapter: module(),       # implements StreamingGraph.Egress.Destination
+  options: keyword(),      # adapter-specific, see the table below
+  parallelism: 1,          # 1 preserves order
+  retry: %StreamingGraph.Egress.Retry{},
+  queue: %StreamingGraph.Egress.Queue{},
+  dead_letter:
+    {:file, Path.t()} | {:callback, (map() -> term())} | :none
+}
+
+%StreamingGraph.Egress.Retry{
+  max_attempts: 8,         # positive integer; :infinity not allowed until E7
+  backoff_base: 100,       # ms
+  backoff_factor: 2.0,
+  backoff_max: 30_000,     # ms
+  jitter: :full           # :full | :none | float in 0..1
+}
+
+%StreamingGraph.Egress.Queue{
+  max_events: 1_000,
+  enqueue_timeout: 5_000   # ms
+}
+```
+
+Dead-letter default: `{:file, "egress-dead-letter-#{graph_id}.ndjson"}`, relative
+to the host's working directory and created lazily. `:none` opts out (log and
+telemetry only).
+
+Adapter options:
+
+| Adapter | Options |
+| --- | --- |
+| `:callback` | `fun` (1-arity) |
+| `:stdout` | `device: :stdio \| :stderr` (default `:stdio`) |
+| `:file` | `path` (required), `sync: boolean` (default `false`) |
+| `:webhook` | `url` (required), `headers`, `timeout`, `http_client` |
+| `:pubsub` | `name` (required) |
+| `:kafka` | `brokers`, `topic`, client and producer options |
+
+Validation rules:
+
+- A missing or empty `name`/`outputs`, an unknown `mode`, a destination without
+  an adapter, both or neither of `destination`/`destinations`, duplicate
+  destination names within an output, an unknown adapter, a missing required
+  adapter option, and non-positive retry or queue values all return
+  `{:error, {:invalid_definition, description}}`.
+- `max_attempts: :infinity` is rejected until E7; without a durable queue,
+  infinite retries only grow the queue.
+- Unknown options are rejected rather than ignored, so a typo fails at
+  registration.
 
 ## 5. Delivery
 
@@ -191,7 +274,7 @@ settled or exhausted.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `max_attempts` | 8 | Attempts before dead-lettering. `:infinity` is allowed. |
+| `max_attempts` | 8 | Attempts before dead-lettering. Must be finite until E7 (durable queue). |
 | `backoff_base` | 100 ms | First retry delay. |
 | `backoff_factor` | 2 | Exponential growth. |
 | `backoff_max` | 30 s | Delay cap. |
@@ -206,10 +289,11 @@ the event and its last error go to the configured dead-letter sink. The first
 strategy is a file:
 
 - `{:file, path}`: NDJSON, one record per line with the envelope plus
-  `destination`, `error`, and `attempts`;
+  `destination`, `error`, and `attempts`; this is the default,
+  `"egress-dead-letter-#{graph_id}.ndjson"` in the working directory;
 - later strategies: `{:callback, fun}`, a broker's native dead-letter topic,
   and others;
-- with no sink configured: log and telemetry only.
+- `:none` opts out (log and telemetry only).
 
 A dead-lettered event is removed from the queue; poison events never block a
 destination forever.
@@ -302,7 +386,7 @@ ships only the built-in adapters.
 | ID | Milestone | Depends on | Done when |
 | --- | --- | --- | --- |
 | **E1** | Destination core and simple sinks | - | `Destination` behaviour, `Event` envelope and JSON encoding, `DeliveryWorker` with a bounded queue, ack, retry timer, `max_attempts`, dead-letter hook, and telemetry; callback/stdout/file adapters; an injected failing destination retries then dead-letters; one failing destination does not affect another; quiescence covers delivery; file output is valid NDJSON. |
-| **E2** | Webhook destination | E1 | `HTTPClient` behaviour with `:httpc`; status classification (2xx ack, 408/425/429/5xx retryable, other 4xx permanent); configurable timeout, backoff, attempts, dead-letter file; tests against a local HTTP test server. |
+| **E2** | Webhook destination | E1 | `HTTPClient` behaviour with `:httpc`; per-destination `parallelism` (default 1, mirroring Quine's webhook option); status classification (2xx ack, 408/425/429/5xx retryable, other 4xx permanent); configurable timeout, backoff, attempts, dead-letter file; tests against a local HTTP test server. |
 | **E3** | Multi-destination fan-out | E1 | `destinations:` list per output; enrichment runs once per output even with several destinations; each destination keeps its own queue, retries, and metrics; `destination:` singular still works. |
 | **E4** | Kafka egress adapter | E1 | Optional `brod` dependency; producer adapter with JSON encoding and broker acks; a client behaviour makes tests broker-free; the adapter is absent (and the package still compiles) when the dependency is missing. |
 | **E5** | Pub/sub and SSE web layer | E1, E3 | Internal pub/sub destination; optional Plug endpoint streaming standing-query results as SSE under Bandit (or mounted in Phoenix); slow subscribers are isolated; WebSocket follows. |
@@ -330,11 +414,7 @@ persistence milestone, not on E2/E3.
 
 ## 11. Open questions
 
-1. Dead-letter default: should the host always configure `{:file, path}`, or is
-   there a default location?
-2. Per-destination `parallelism` default and ordering scope: confirm Quine's
-   default from the public docs when E2 is implemented.
-3. Exact SSE path and payload shape, pending the API shape study (sg-jm8).
+1. Exact SSE path and payload shape, pending the API shape study (sg-jm8).
 
 ## 12. Decisions recorded
 
@@ -346,9 +426,11 @@ persistence milestone, not on E2/E3.
   in-memory and durability is a later milestone. Unreachable external services
   exhaust their attempts and are dead-lettered, never silently lost.
 - `max_attempts` is configurable (default 8) and retries use exponential
-  backoff with jitter; the backoff parameters are configurable too.
-- Exhausted retries and queue overflow both dead-letter. The first dead-letter
-  strategy is an NDJSON file; other strategies follow.
+  backoff with jitter; the backoff parameters are configurable too. Infinite
+  attempts are rejected until the durable queue exists (E7).
+- Exhausted retries and queue overflow both dead-letter. The default strategy
+  is an NDJSON file (`egress-dead-letter-<graph_id>.ndjson` in the working
+  directory); `{:callback, fun}` and broker-native dead-letter topics follow.
 - Per-destination `parallelism` mirrors Quine's output setting: ordered at 1,
   relaxed above it.
 - The event envelope omits the destination name; dead-letter records include
