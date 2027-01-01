@@ -542,7 +542,11 @@ changes along the way. Strategy, applying to **any** codec:
 ### 10.1 `StreamingGraph.Persistence.Store` (behaviour)
 
 ```elixir
-@callback init(graph_id, opts) :: {:ok, store}
+# Lifecycle — the store is a supervised, per-graph component
+@callback child_spec(graph_id, opts) :: :supervisor.child_spec()
+@callback stop(store) :: :ok
+
+# Data operations — direct calls on the resolved handle, no process hop
 @callback put_node_state(store, node_id, record) :: :ok
 @callback get_node_state(store, node_id) :: {:ok, record} | :not_found
 @callback get_node_states(store, node_ids) :: [record_or_missing]   # multi-get
@@ -559,8 +563,46 @@ changes along the way. Strategy, applying to **any** codec:
 @callback prune_journal(store, before_seq) :: :ok
 ```
 
-Concurrency model: no callback serializes callers through a process — the
-node calls the store from its own handling (section 2).
+### 10.1.1 Store lifecycle
+
+The store needs a start strategy — Cassandra/Scylla will need connection-pool
+startup, RocksDB needs to open and close DB handles — so the abstraction
+exists from day one, shaped exactly like the other per-graph components:
+
+- **The store is a supervised child of the graph's ownership tree.** A host
+  starting a graph (`Graph.Supervisor`, declaratively or via
+  `StreamingGraph.start_graph/1`) includes `Store.child_spec(graph_id, opts)`
+  among its children; the store registers itself in `Graphs` under
+  `{graph_id, :persistence_store}` like `NodeRegistry`'s ETS table ref does.
+  Stopping the graph stops the store: RocksDB closes its DB handle (flush
+  then close), Memory releases its ETS tables.
+- **The store process owns the handle; callers never message it.** Its
+  GenServer exists for lifecycle only — opening the DB (or the connection
+  pool) in `init`, closing it in `terminate`. Data operations are direct
+  function calls on the handle, resolved by the caller with
+  `Graphs.fetch_component(graph_id, :persistence_store)` on each use, the
+  same pattern as every other component ref. So the "no persistence
+  GenServer on the write path" invariant (section 2) holds: the store
+  process is not on the write path; it is the owner of the resource the
+  write path uses.
+- **Restart semantics:** the store child is `permanent` under the graph
+  supervisor — a crashed store takes its graph down with it and both come
+  back together, rather than a store re-opening against node processes that
+  still hold the old handle.
+- **Tests own their topology.** `Store.Memory` in a suite is started under
+  the *test* supervisor (or standalone), not the graph's — that is how the
+  kill-the-graph-and-restore-from-the-surviving-table test works (section
+  10.2, requirement 2): the store outlives the graph it served because the
+  test, not the graph, owns its lifecycle.
+- **Boot order:** the store child starts before any node process or the
+  `StandingQuery.Manager` in that graph (they resolve the handle lazily on
+  first use, so ordering is not enforced by supervision — but `Graph.Supervisor`
+  lists the store first anyway, and boot-time steps in section 6 read it
+  directly).
+
+Concurrency model: no data callback serializes callers through a process —
+the node calls the store with the resolved handle from its own handling
+(section 2).
 
 ### 10.2 v1 adapters
 
@@ -730,12 +772,14 @@ default.
 
 ## 14. Implementation breakdown
 
-One concern per ticket, one PR each, stacked per `docs/process.md`. Child
-tickets of a persistence epic; created when implementation starts.
+One concern per ticket, one PR each, stacked per `docs/process.md`. Tracked
+in `bw` as epic **`sg-595`** with child tickets `sg-595.1`, `sg-595.3` …
+`sg-595.9` (ids are sequential per epic, not per milestone) and the
+dependency edges below.
 
 ```mermaid
 graph TD
-    T1["1. Store behaviour + Memory adapter + Envelope + JSON codec (property tests)"]
+    T1["1. Store behaviour + lifecycle + Memory adapter + Envelope + JSON codec (property tests)"]
     T2["2. Journal + node_state on the Node write path (inline persist, last_seq)"]
     T3["3. Restore protocol (load + tail replay, at-least-once re-emit)"]
     T4["4. Cold read path (snapshot fallback, no empty-node spawn)"]
@@ -751,6 +795,23 @@ graph TD
     T2 --> T7
     T2 --> T8
 ```
+
+### 14.1 Milestones
+
+Implementation is grouped into three milestones, each with an explicit
+"done when". These are the persistence slice of the architecture's M7
+(`docs/ARCHITECTURE.md` section 15); nothing blocks the M6 in-flight work.
+
+| Milestone | Tickets | Done when |
+| --- | --- | --- |
+| **P1 — Durable store foundation** | 1 (`sg-595.1`), 5 (`sg-595.6`) | the shared contract suite passes against `Store.Memory` and `Store.RocksDB` in a temp dir; envelope + JSON codec survive roundtrip and malformed-input fuzz (decode never raises); store lifecycle works under the graph supervisor and standalone (section 10.1.1) |
+| **P2 — Durable writes and restore** | 2 (`sg-595.3`), 3 (`sg-595.4`), 4 (`sg-595.5`), 8 (`sg-595.9`) | the ordering invariant (section 3.1) is property-tested; killing a node mid-stream and respawning it yields the same state as from-scratch replay (oracle test, at-least-once re-emit included); cold reads never spawn and never-written nodes spawn nothing; plans reload instead of recompile |
+| **P3 — Streams and eviction** | 6 (`sg-595.7`), 7 (`sg-595.8`) | Kafka offsets commit only after the marker, only after all constituent calls returned (ordering test); crash windows 12.2/12.3 replay idempotently; eviction hibernates first, kills via the drain protocol, and the cast race is documented in module docs |
+
+Each milestone lands as its own stack of small PRs; a milestone is not
+"done" until its done-when suite is green on `mix ci`.
+
+Ticket notes:
 
 - **1** is the foundation and lands with the fuzz/roundtrip property tests.
 - **2** carries the ordering invariant (section 3.1) and the idempotence
