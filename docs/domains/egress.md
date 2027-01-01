@@ -86,7 +86,6 @@ transform hook may sit between enrichment and each destination (section 9).
   graph_id: String.t(),
   standing_query: String.t(),
   output: String.t(),
-  destination: String.t(),
   result_name: String.t(),
   root_node_id: StreamingGraph.NodeId.t(),
   rows: [map()],
@@ -101,8 +100,10 @@ transform hook may sit between enrichment and each destination (section 9).
   node ids through `NodeId.StringForm` and rows through the shared value
   encoder, with `Jason`.
 - `schema` versions the envelope; consumers should tolerate added fields.
-- `destination` is the destination's configured name (or its index in
-  `destinations` when unnamed), so a dead-letter record says which sink failed.
+- The envelope carries no destination name: one event fans out to every
+  destination of its output. Dead-letter records add `destination` (the
+  configured name, or the index in `destinations` when unnamed), `error`, and
+  `attempts`.
 
 ## 4. Destination behaviour
 
@@ -153,17 +154,21 @@ supervised `DeliveryWorker` GenServer. The worker owns:
 
 Retries are scheduled with a timer, never a `sleep`: while an event waits for
 its next attempt it stays at the head, and later events wait behind it. This
-keeps per-destination ordering. A `parallelism` option may later relax ordering
-for throughput, as Quine's webhook output does.
+keeps per-destination ordering. A per-destination `parallelism` option mirrors
+Quine's webhook output: the default is 1 (ordered delivery), and values above 1
+allow concurrent attempts at the cost of ordering.
 
 ### At-least-once
 
-An event leaves the queue only after an ack or a dead-letter decision. A crash
-between a successful delivery and the queue update, an ambiguous timeout, or a
-retry after a partial write can all duplicate an event; consumers deduplicate
-on `event_id`. Delivery is at-least-once for the lifetime of the process: with
-an in-memory queue it does not survive a BEAM restart. Durable at-least-once is
-milestone E7, tied to the persistence milestone.
+An event leaves the queue only after an ack or a dead-letter decision. This is a
+promise against silent loss, not a promise of eventual reachability: when an
+external service cannot be delivered to, attempts exhaust and the event is
+dead-lettered with its error. A crash between a successful delivery and the
+queue update, an ambiguous timeout, or a retry after a partial write can all
+duplicate an event; consumers deduplicate on `event_id`. Delivery is
+at-least-once for the lifetime of the process: with an in-memory queue it does
+not survive a BEAM restart. Durable at-least-once is milestone E7, tied to the
+persistence milestone.
 
 ### Backpressure and overflow
 
@@ -192,16 +197,19 @@ settled or exhausted.
 | `backoff_max` | 30 s | Delay cap. |
 | `jitter` | `:full` | Randomization to avoid synchronized retries. |
 
-The defaults are open questions (section 10).
+All options are configurable per destination; the table shows the defaults.
 
 ### Dead-lettering
 
-When attempts are exhausted, or the error is permanent, or the queue overflows,
-the event and its last error are written to the configured dead-letter sink:
+When attempts are exhausted, the error is permanent, or the queue overflows,
+the event and its last error go to the configured dead-letter sink. The first
+strategy is a file:
 
-- `{:file, path}`: NDJSON with the envelope plus `error` and `attempts`;
-- `{:callback, fun}`: user hook;
-- default: log and telemetry only (a library writes no files by default).
+- `{:file, path}`: NDJSON, one record per line with the envelope plus
+  `destination`, `error`, and `attempts`;
+- later strategies: `{:callback, fun}`, a broker's native dead-letter topic,
+  and others;
+- with no sink configured: log and telemetry only.
 
 A dead-lettered event is removed from the queue; poison events never block a
 destination forever.
@@ -255,7 +263,9 @@ reactive streams, Cypher, and file.
 The web layer is optional and Plug-based, so a host mounts it under Bandit or
 Phoenix. It is backed by the pub/sub destination: each connected subscriber has
 its own bounded queue and delivery worker, and slow clients cannot stall the
-graph.
+graph. Delivery to a subscriber is at-most-once unless the subscriber
+acknowledges; an SSE connection that dies mid-send may miss an event, which is
+acceptable for a UI stream and not for a sink.
 
 - SSE: `GET /api/v1/query/standing/:name/results` (provisional; the exact path
   and payload follow the API shape study, sg-jm8).
@@ -320,18 +330,11 @@ persistence milestone, not on E2/E3.
 
 ## 11. Open questions
 
-1. Default `max_attempts`: 8 is a placeholder; infinite retries match Quine's
-   SNS behaviour but need a dead-letter escape hatch.
-2. Overflow policy after `enqueue_timeout`: dead-letter (proposed) or drop with
-   a metric.
-3. Per-destination `parallelism`: keep ordered delivery only, or offer
-   unordered parallel attempts like Quine's webhook output.
-4. Envelope contents: is `destination` needed inside the event, or only in
-   dead-letter records?
-5. Pub/sub delivery semantics: at-most-once per subscriber unless subscribers
-   acknowledge.
-6. Whether `destinations:` lands with E1 or E3.
-7. Exact SSE path and payload shape, pending the API shape study (sg-jm8).
+1. Dead-letter default: should the host always configure `{:file, path}`, or is
+   there a default location?
+2. Per-destination `parallelism` default and ordering scope: confirm Quine's
+   default from the public docs when E2 is implemented.
+3. Exact SSE path and payload shape, pending the API shape study (sg-jm8).
 
 ## 12. Decisions recorded
 
@@ -340,9 +343,20 @@ persistence milestone, not on E2/E3.
 - One enrichment per output; its rows fan out to every destination of that
   output. Multiple outputs remain supported for different enrichments.
 - Delivery is at-least-once with ack-based completion; the first queue is
-  in-memory and durability is a later milestone.
-- Retries use exponential backoff and are bounded by `max_attempts`, then
-  dead-lettered.
+  in-memory and durability is a later milestone. Unreachable external services
+  exhaust their attempts and are dead-lettered, never silently lost.
+- `max_attempts` is configurable (default 8) and retries use exponential
+  backoff with jitter; the backoff parameters are configurable too.
+- Exhausted retries and queue overflow both dead-letter. The first dead-letter
+  strategy is an NDJSON file; other strategies follow.
+- Per-destination `parallelism` mirrors Quine's output setting: ordered at 1,
+  relaxed above it.
+- The event envelope omits the destination name; dead-letter records include
+  it.
+- Pub/sub delivery is at-most-once per subscriber; ack-based at-least-once
+  applies to sinks that can acknowledge.
+- `destinations:` lands with E3 (multi-destination fan-out).
+- The SSE path and payload stay open until the API shape study.
 - Queue overflow is handled by bounded backpressure with an explicit
   dead-letter outcome, never a silent drop. End-to-end backpressure needs
   subscription flow control and is tracked separately.
