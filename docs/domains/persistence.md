@@ -283,9 +283,34 @@ Two layers, because killing has one real hazard and hibernation has none:
 
 ### 7.1 Kill: the drain protocol
 
-The eviction request travels through the mailbox like any message; the node
-then unregisters from the node table, drains its queue to empty, and exits.
-State needs no checkpoint (section 3.2).
+Order matters, and it is stated once here — section 7.2 walks the residual
+race, section 12.4 draws it:
+
+1. The eviction request travels through the mailbox like an ordinary
+   message. When the node processes it, it **atomically replaces its
+   node-table entry with a `:draining` tombstone** — one ETS operation.
+   From that instant, fresh resolutions never return the old pid, and
+   **spawn-on-write is blocked while the tombstone stands**.
+2. **Drain:** process every message already in the mailbox — exactly the
+   ones senders resolved before the tombstone went up. The node is still
+   the *sole writer* for its node through the whole drain, so every batch
+   applies and persists normally, call replies go out, and per-batch
+   durability (section 3.1) is undisturbed.
+3. Clear the tombstone and exit. No final checkpoint is needed (section
+   3.2): every drained batch already persisted itself.
+
+**Why the tombstone is load-bearing.** Deleting the table entry and *then*
+draining — the ordering an earlier draft of this section literally
+described — is strictly worse than the documented race: a plain delete
+lets a sender resolve a miss and spawn a *new* process while the old one is
+still applying and persisting queued writes. That is two writers for one
+node, and the old process's late persist can overwrite acked state with a
+lower `last_seq` (data regression, not just a lost message). The tombstone
+closes that: a spawn can only start once the tombstone clears, which is
+after the old writer is gone. The cost: a caller resolving onto a tombstone
+retries with short bounded backoff (the drain is bounded by the
+pre-tombstone queue) and then falls back to a cold read from the store,
+which never blocks on the draining node.
 
 The **node table** here is the per-graph registry ETS owned by
 `NodeRegistry`: a `:public` table mapping `node_id` to the live node pid
@@ -306,16 +331,20 @@ Actors, concretely:
 - **Evictor:** whoever calls `StreamingGraph.evict_node/2` (the host, later
   a memory governor).
 
-The race, step by step:
+The race, step by step (consistent with the tombstone protocol in 7.1):
 
 1. Node A resolves B's pid from the node table and casts to it.
 2. The evictor's `:evict` message lands in B's mailbox (it is an ordinary
    message, so it is processed in order with everything already queued).
-3. B drains its mailbox to empty, unregisters from the node table, and
-   exits. Its state is already durable.
-4. A's cast was *resolved* before the unregister but *delivered* during or
+3. B swaps its node-table entry for the `:draining` tombstone, drains its
+   mailbox — still the sole writer — clears the tombstone, and exits. Its
+   state is already durable; every batch the drain applied persisted
+   itself.
+4. A's cast was *resolved* before the tombstone but *delivered* during or
    after the exit — a message to a dead local pid is silently discarded.
-   B never sees it, nothing errors, and A has no idea.
+   B never sees it, nothing errors, and A has no idea. Senders that
+   resolved *after* the tombstone never reached B at all (retry or cold
+   read), and no second writer ever started.
 
 The same loss class exists for a crash (the MVP accepts it and lets tests
 fail loudly), but eviction would make it routine rather than exceptional.
@@ -337,12 +366,12 @@ sequenceDiagram
     A->>G: resolve node B id to pid
     A-->>B: cast (standing_query propagation, in flight)
     R->>B: evict (ordinary mailbox message, processed in order)
-    B->>B: drain mailbox to empty
-    B->>G: unregister node B id
-    Note over B: state already durable, no checkpoint step
+    B->>G: replace entry with :draining tombstone
+    Note over A: later resolutions see the tombstone and retry or cold-read<br/>spawn-on-write is blocked, so there is never a second writer
+    B->>B: drain mailbox (only messages queued before the tombstone,<br/>still the sole writer, each batch persists)
+    B->>G: clear tombstone
     B->>B: exit
-    Note over A,B: the in-flight cast lands on a dead pid<br/>and is silently dropped
-    Note over A: a call would error here (dead pid) and re-resolve<br/>a cast cannot, which is the exposed class
+    Note over A,B: the in-flight cast that resolved before the tombstone can<br/>still land after exit and is silently dropped<br/>(same class of loss as a crash, documented above)
 ```
 
 Known principled fixes, both deferred (not smuggled into v1):
@@ -350,6 +379,26 @@ Known principled fixes, both deferred (not smuggled into v1):
 1. durable per-sender sequence counters so casts become at-least-once
    redeliverable, or
 2. cascade redelivery via journal replay.
+
+### 7.3 Required eviction tests
+
+Ticket 7 (`sg-595.8`) carries two, both hammering one node while
+`evict_node/2` runs in a loop:
+
+1. **Eviction hammer with write calls (v1 gate).** Drive executor write
+   *calls* at the node while evicting it in a loop. Assert: every call's
+   write landed (the final materialized state contains the union of all
+   acked writes — no regression to a lower `last_seq`), and the graph's
+   in-flight counter returns to zero. Calls detect death and re-resolve, so
+   this must pass in v1; it is the regression test for the two-writer
+   hazard (section 7.1).
+2. **Eviction hammer with casts (acceptance gate for the deferred fix).**
+   The same loop with standing_query casts. Until fix 1 or 2 above lands,
+   the documented race makes a pre-tombstone-resolved cast droppable, so
+   the assertion is bounded behavior: in-flight counter returns to zero,
+   state equals the union of acked writes, nothing crashes. When the
+   at-least-once cast fix lands, this test tightens to "every cast landed"
+   and becomes its acceptance test.
 
 Because of this, **hibernate is the default policy and killing is the
 exception** (explicit pressure or long idle), and `StreamingGraph.evict_node/2`
@@ -731,7 +780,7 @@ sequenceDiagram
     C->>K: commit offsets
 ```
 
-### 12.4 Eviction kill: drain protocol and the documented race
+### 12.4 Eviction kill: tombstone, drain, and the documented race
 
 ```mermaid
 sequenceDiagram
@@ -742,19 +791,22 @@ sequenceDiagram
     A->>G: resolve node B id to pid
     A-->>B: cast (standing_query propagation, in flight)
     R->>B: evict (ordinary mailbox message, processed in order)
-    B->>B: drain mailbox to empty
-    B->>G: unregister node B id
-    Note over B: state already durable, no checkpoint step
+    B->>G: replace entry with :draining tombstone
+    Note over A: later resolutions see the tombstone and retry or cold-read<br/>spawn-on-write is blocked, so there is never a second writer
+    B->>B: drain mailbox (only messages queued before the tombstone,<br/>still the sole writer, each batch persists)
+    B->>G: clear tombstone
     B->>B: exit
-    Note over A,B: the in-flight cast lands on a dead pid<br/>and is silently dropped (same class of loss as a crash)
-    Note over A: a call would error here (dead pid) and re-resolve<br/>a cast cannot, which is the exposed class (section 7.2)
+    Note over A,B: the in-flight cast that resolved before the tombstone can<br/>still land after exit and is silently dropped<br/>(same class of loss as a crash, section 7.2)
 ```
 
 The sender that loses the race then re-resolves: the node table has no
 entry, so the read goes to the store (cold) and the next write spawns and
 loads. What is *not* recoverable is the dropped cast itself — that is the
 section 7.2 hazard, and why kill stays the exception while hibernate is the
-default.
+default. The tests that pin this protocol are in section 7.3: the
+calls-hammer must pass in v1 (no two writers, no lost acked writes), the
+casts-hammer tightens to "every cast landed" once the at-least-once cast fix
+lands.
 
 ## 13. Invariants summary
 
