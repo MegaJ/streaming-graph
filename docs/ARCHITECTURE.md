@@ -872,7 +872,8 @@ lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, build_n
 lib/streaming_graph/standing_query/manager.ex
 lib/streaming_graph/standing_query/registry.ex
 lib/streaming_graph/standing_query/patterns.ex hand-built patterns for tests
-lib/streaming_graph/standing_query/output.ex   per-match enrichment and delivery (M6, section 11.2)
+lib/streaming_graph/standing_query/enrichment.ex  run one enrichment plan per match (M6, section 11.2)
+lib/streaming_graph/standing_query/output.ex   per-match delivery to destinations (M6, section 11.2)
 lib/streaming_graph/task_supervisor.ex         per-graph delivery-task supervisor (M6, section 5)
 lib/streaming_graph/cypher.ex                  parse, validate, parse_and_lower_standing_query/2, parse_and_lower_one_shot_query/2 (M6), default catalog
 lib/streaming_graph/cypher/parser.ex           Cypher.Parser behaviour

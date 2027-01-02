@@ -10,8 +10,9 @@ defmodule StreamingGraph.StandingQuery.Output do
 
   `deliver_match/4` starts one task per output under the graph's task
   supervisor (`StreamingGraph.Graphs` component `{graph_id, :task_supervisor}`).
-  The task increments the graph's `InFlightCounter`, runs the enrichment plan
-  with the match bound to `parameter_name` (default `"that"`), invokes the
+  The task increments the graph's `InFlightCounter`, runs the output's
+  enrichment plan through `StreamingGraph.StandingQuery.Enrichment` with the
+  match bound to `parameter_name` (default `"that"`), invokes the
   `{:callback, fun}` destination with every resulting row, and decrements the
   counter in an `after` block. Without an enrichment plan the match row itself
   is delivered. Evaluation errors in the enrichment plan and failures in the
@@ -21,12 +22,12 @@ defmodule StreamingGraph.StandingQuery.Output do
   the counter.
   """
 
-  alias StreamingGraph.Cypher.Error
   alias StreamingGraph.Graphs
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.OneShot.Executor
   alias StreamingGraph.OneShot.Plan
   alias StreamingGraph.StandingQuery
+  alias StreamingGraph.StandingQuery.Enrichment
 
   require Logger
 
@@ -123,23 +124,8 @@ defmodule StreamingGraph.StandingQuery.Output do
   end
 
   @spec run_enrichment(delivery()) :: {:ok, [Executor.row()]} | {:error, String.t()}
-  defp run_enrichment(%{output: %__MODULE__{enrichment_plan: nil}, match: match}),
-    do: {:ok, [match]}
-
-  defp run_enrichment(%{
-         graph_id: graph_id,
-         output: %__MODULE__{enrichment_plan: plan, parameter_name: parameter_name},
-         match: match
-       }) do
-    # Executor.run returns evaluation errors as values, so every enrichment
-    # failure reaches the log below. An unexpected raise (for example a graph
-    # shutting down mid-lookup) ends this delivery task; TaskSupervisor
-    # contains the crash and the `after` block in start_delivery_task still
-    # drains the counter.
-    case Executor.run(graph_id, plan, %{parameter_name => match}) do
-      {:ok, rows} -> {:ok, rows}
-      {:error, error} -> {:error, describe_error(error)}
-    end
+  defp run_enrichment(%{graph_id: graph_id, output: output, match: match}) do
+    Enrichment.run(graph_id, output.enrichment_plan, output.parameter_name, match)
   end
 
   @spec invoke_destination(delivery(), Executor.row()) :: :ok
@@ -166,7 +152,4 @@ defmodule StreamingGraph.StandingQuery.Output do
 
     :ok
   end
-
-  @spec describe_error(Error.t()) :: String.t()
-  defp describe_error(%Error{message: message}), do: message
 end
