@@ -40,9 +40,9 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
     AND read_event.time < delete_event.time
     AND read_event.time < send_event.time
   CREATE (write_event)-[:NEXT]->(read_event)-[:NEXT]->(send_event)-[:NEXT]->(delete_event)
-  WITH file, process, destination,
+  WITH file, process, destination, writer,
        "http://localhost/#" + `text.urlencode`("id(file)='" + strId(file) + "'") AS url
-  RETURN url
+  RETURN url, id(writer) AS writerId, id(destination) AS destinationId
   """
 
   setup do
@@ -73,7 +73,15 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
 
     # wait_for_quiescence/1 is the barrier for delivery: by the time it
     # returns, the destination callback has already run.
-    assert_received {:delivered, %{"url" => url}}
+    #
+    # The writer and the destination node never appear in the standing
+    # query's own match (`fileId` only) — asserting their ids here proves the
+    # enrichment expands the match to nodes the standing query cannot see.
+    assert_received {:delivered,
+                     %{"url" => url, "writerId" => writer_id, "destinationId" => destination_id}}
+
+    assert writer_id == node_ids.writer
+    assert destination_id == node_ids.destination
     assert String.starts_with?(url, "http://localhost/#")
     refute_received {:delivered, _other_row}
 
@@ -118,7 +126,11 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
         assert Process.alive?(manager_pid)
       end)
 
-    assert_received {:healthy, %{"url" => url}}
+    assert_received {:healthy,
+                     %{"url" => url, "writerId" => writer_id, "destinationId" => destination_id}}
+
+    assert writer_id == node_ids.writer
+    assert destination_id == node_ids.destination
     assert String.starts_with?(url, "http://localhost/#")
     assert log =~ "raising-output"
     assert log =~ "destination boom"
@@ -209,7 +221,9 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
       write_event: NodeId.from_values(["endpoint_event", records.write]),
       read_event: NodeId.from_values(["endpoint_event", records.read]),
       delete_event: NodeId.from_values(["endpoint_event", records.delete]),
-      send_event: NodeId.from_values(["endpoint_event", records.send])
+      send_event: NodeId.from_values(["endpoint_event", records.send]),
+      writer: NodeId.from_values(["process", records.write["pid"]]),
+      destination: NodeId.from_values(["object", records.send["object"]])
     }
   end
 
