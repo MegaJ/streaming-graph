@@ -49,10 +49,10 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
       name: @standing_query_name,
       query: @standing_query,
       mode: :distinct_id,
+      enrichment_query: @enrichment_query,
       outputs: [
         %{
           name: "stolen-data",
-          enrichment_query: @enrichment_query,
           destination: {:callback, fn row -> send(test_pid, {:delivered, row}) end}
         }
       ]
@@ -86,6 +86,7 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
       name: @standing_query_name,
       query: @standing_query,
       mode: :distinct_id,
+      enrichment_query: @enrichment_query,
       outputs: [
         %{
           name: "raising-output",
@@ -93,7 +94,6 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
         },
         %{
           name: "healthy-output",
-          enrichment_query: @enrichment_query,
           destination: {:callback, fn row -> send(test_pid, {:healthy, row}) end}
         }
       ]
@@ -130,10 +130,10 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
       name: @standing_query_name,
       query: @standing_query,
       mode: :distinct_id,
+      enrichment_query: @enrichment_query,
       outputs: [
         %{
           name: "stolen-data",
-          enrichment_query: @enrichment_query,
           destination: {:callback, fn row -> send(test_pid, {:delivered, row}) end}
         }
       ]

@@ -28,6 +28,8 @@ defmodule StreamingGraph do
   alias StreamingGraph.StandingQuery.Manager
   alias StreamingGraph.StandingQuery.Output
 
+  @default_parameter_name "that"
+
   @typedoc "One result row: output column name to Cypher value."
   @type row :: Executor.row()
 
@@ -120,9 +122,19 @@ defmodule StreamingGraph do
   def register_standing_query(graph_id, definition) when is_binary(graph_id) do
     with {:ok, validated} <- validate_standing_query_definition(definition),
          {:ok, standing_query} <- lower_standing_query(validated),
+         {:ok, enrichment_plan} <- lower_enrichment_plan(validated.enrichment_query),
          {:ok, outputs} <- lower_outputs(validated.outputs) do
       on_match = fn match ->
-        Output.deliver_match(graph_id, standing_query.standing_query_id, outputs, match)
+        Output.deliver_match(
+          graph_id,
+          standing_query.standing_query_id,
+          %{
+            enrichment_plan: enrichment_plan,
+            parameter_name: validated.parameter_name,
+            outputs: outputs
+          },
+          match
+        )
       end
 
       Manager.register(graph_id, standing_query, on_match: on_match)
@@ -186,14 +198,30 @@ defmodule StreamingGraph do
   # Validates the standing-query definition shape before anything is lowered or
   # registered. Returns the normalized fields the lowering needs.
   @spec validate_standing_query_definition(term()) ::
-          {:ok, %{name: String.t(), query: String.t(), outputs: [map()]}}
+          {:ok,
+           %{
+             name: String.t(),
+             query: String.t(),
+             enrichment_query: String.t() | nil,
+             parameter_name: String.t(),
+             outputs: [map()]
+           }}
           | {:error, {:invalid_definition, String.t()}}
   defp validate_standing_query_definition(definition) when is_map(definition) do
     with {:ok, :distinct_id} <- validate_standing_query_mode(definition),
          {:ok, name} <- validate_required_string(definition, :name),
          {:ok, query} <- validate_required_string(definition, :query),
+         {:ok, enrichment_query} <- validate_optional_string(definition, :enrichment_query),
+         {:ok, parameter_name} <- validate_optional_string(definition, :parameter_name),
          {:ok, outputs} <- validate_outputs(definition) do
-      {:ok, %{name: name, query: query, outputs: outputs}}
+      {:ok,
+       %{
+         name: name,
+         query: query,
+         enrichment_query: enrichment_query,
+         parameter_name: parameter_name || @default_parameter_name,
+         outputs: outputs
+       }}
     end
   end
 
@@ -247,16 +275,8 @@ defmodule StreamingGraph do
           {:ok, map()} | {:error, {:invalid_definition, String.t()}}
   defp validate_output(output, _index) when is_map(output) do
     with {:ok, name} <- validate_required_string(output, :name),
-         {:ok, destination} <- validate_destination(output, name),
-         {:ok, parameter_name} <- validate_parameter_name(output, name),
-         {:ok, enrichment_query} <- validate_enrichment_query(output, name) do
-      {:ok,
-       %{
-         name: name,
-         destination: destination,
-         parameter_name: parameter_name,
-         enrichment_query: enrichment_query
-       }}
+         {:ok, destination} <- validate_destination(output, name) do
+      {:ok, %{name: name, destination: destination}}
     end
   end
 
@@ -277,46 +297,24 @@ defmodule StreamingGraph do
       "output #{inspect(name)} must have a destination of the form {:callback, fun}"}}
   end
 
-  @spec validate_parameter_name(map(), String.t()) ::
-          {:ok, String.t()} | {:error, {:invalid_definition, String.t()}}
-  defp validate_parameter_name(output, name) do
-    case Map.get(output, :parameter_name, "that") do
-      parameter_name when is_binary(parameter_name) ->
-        if String.trim(parameter_name) == "" do
-          {:error,
-           {:invalid_definition,
-            "output #{inspect(name)} parameter_name must be a non-empty string"}}
-        else
-          {:ok, parameter_name}
-        end
-
-      _value ->
-        {:error,
-         {:invalid_definition,
-          "output #{inspect(name)} parameter_name must be a non-empty string"}}
-    end
-  end
-
-  @spec validate_enrichment_query(map(), String.t()) ::
+  @spec validate_optional_string(map(), atom()) ::
           {:ok, String.t() | nil} | {:error, {:invalid_definition, String.t()}}
-  defp validate_enrichment_query(output, name) do
-    case Map.get(output, :enrichment_query) do
+  # Enrichment is per standing query: one compiled enrichment plan delivers
+  # its rows to every output destination (docs/domains/egress.md, PR #189).
+  defp validate_optional_string(definition, key) do
+    case Map.get(definition, key) do
       nil ->
         {:ok, nil}
 
-      enrichment_query when is_binary(enrichment_query) ->
-        if String.trim(enrichment_query) == "" do
-          {:error,
-           {:invalid_definition,
-            "output #{inspect(name)} enrichment_query must be a non-empty string"}}
+      value when is_binary(value) ->
+        if String.trim(value) == "" do
+          {:error, {:invalid_definition, "#{key} must be a non-empty string"}}
         else
-          {:ok, enrichment_query}
+          {:ok, value}
         end
 
       _value ->
-        {:error,
-         {:invalid_definition,
-          "output #{inspect(name)} enrichment_query must be a non-empty string"}}
+        {:error, {:invalid_definition, "#{key} must be a non-empty string"}}
     end
   end
 
@@ -331,34 +329,17 @@ defmodule StreamingGraph do
     )
   end
 
-  # Lowers every output's enrichment query once, in definition order, keeping
-  # the first lowering error and registering nothing if any fails.
-  @spec lower_outputs([map()]) ::
-          {:ok, [Output.t()]} | {:error, Error.t()}
+  # Outputs are pure data now: they carry only an egress point, so there is
+  # nothing left to lower per output (the enrichment plan is lowered once per
+  # standing query).
+  @spec lower_outputs([map()]) :: {:ok, [Output.t()]}
   defp lower_outputs(outputs) do
-    outputs
-    |> Enum.reduce_while({:ok, []}, fn output, {:ok, lowered} ->
-      case lower_output(output) do
-        {:ok, lowered_output} -> {:cont, {:ok, [lowered_output | lowered]}}
-        {:error, _reason} = error -> {:halt, error}
-      end
-    end)
-    |> reverse_ok()
+    {:ok, Enum.map(outputs, &lower_output/1)}
   end
 
-  @spec lower_output(map()) :: {:ok, Output.t()} | {:error, Error.t()}
-  defp lower_output(
-         %{name: name, destination: destination, parameter_name: parameter_name} = output
-       ) do
-    with {:ok, enrichment_plan} <- lower_enrichment_plan(output.enrichment_query) do
-      {:ok,
-       %Output{
-         name: name,
-         parameter_name: parameter_name,
-         destination: destination,
-         enrichment_plan: enrichment_plan
-       }}
-    end
+  @spec lower_output(map()) :: Output.t()
+  defp lower_output(%{name: name, destination: destination}) do
+    %Output{name: name, destination: destination}
   end
 
   @spec lower_enrichment_plan(String.t() | nil) ::

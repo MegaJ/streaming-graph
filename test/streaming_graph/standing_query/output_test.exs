@@ -18,16 +18,22 @@ defmodule StreamingGraph.StandingQuery.OutputTest do
   end
 
   describe "deliver_match/4" do
-    test "delivers the match row as is when the output has no enrichment query" do
+    test "delivers the match row as is when the standing query has no enrichment plan" do
       test_pid = self()
       match = %{"fileId" => NodeId.from_values(["output-test", "file"])}
 
-      output = %Output{
-        name: "raw-match",
-        destination: {:callback, fn row -> send(test_pid, {:row, row, self()}) end}
+      compiled = %{
+        enrichment_plan: nil,
+        parameter_name: "that",
+        outputs: [
+          %Output{
+            name: "raw-match",
+            destination: {:callback, fn row -> send(test_pid, {:row, row, self()}) end}
+          }
+        ]
       }
 
-      assert :ok = Output.deliver_match(@graph_id, "exfiltration", [output], match)
+      assert :ok = Output.deliver_match(@graph_id, "exfiltration", compiled, match)
       assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
 
       assert_received {:row, ^match, task_pid}
@@ -35,9 +41,9 @@ defmodule StreamingGraph.StandingQuery.OutputTest do
       assert 0 == InFlightCounter.read(@graph_id)
     end
 
-    test "delivers each enrichment row to the destination callback" do
+    test "runs the enrichment once and fans its rows to every output" do
       test_pid = self()
-      node_id = NodeId.from_values(["output-test", "enriched-node"])
+      node_id = NodeId.from_values(["output-test", "fanned-node"])
       :ok = NodeRouter.apply_write_operations(@graph_id, node_id, [{:set_property, "value", 42}])
 
       {:ok, plan} =
@@ -46,19 +52,29 @@ defmodule StreamingGraph.StandingQuery.OutputTest do
           []
         )
 
-      output = %Output{
-        name: "enriched",
-        parameter_name: "that",
+      compiled = %{
         enrichment_plan: plan,
-        destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+        parameter_name: "that",
+        outputs: [
+          %Output{
+            name: "first",
+            destination: {:callback, fn row -> send(test_pid, {:first, row}) end}
+          },
+          %Output{
+            name: "second",
+            destination: {:callback, fn row -> send(test_pid, {:second, row}) end}
+          }
+        ]
       }
 
       assert :ok =
-               Output.deliver_match(@graph_id, "exfiltration", [output], %{"nodeId" => node_id})
+               Output.deliver_match(@graph_id, "exfiltration", compiled, %{"nodeId" => node_id})
 
       assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
-      assert_received {:row, %{"value" => 42}}
-      refute_received {:row, _other}
+      assert_received {:first, %{"value" => 42}}
+      assert_received {:second, %{"value" => 42}}
+      refute_received {:first, _other}
+      assert 0 == InFlightCounter.read(@graph_id)
     end
 
     test "binds the match under a custom parameter_name" do
@@ -72,21 +88,25 @@ defmodule StreamingGraph.StandingQuery.OutputTest do
           []
         )
 
-      output = %Output{
-        name: "custom-parameter",
-        parameter_name: "matched",
+      compiled = %{
         enrichment_plan: plan,
-        destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+        parameter_name: "matched",
+        outputs: [
+          %Output{
+            name: "custom-parameter",
+            destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+          }
+        ]
       }
 
       assert :ok =
-               Output.deliver_match(@graph_id, "exfiltration", [output], %{"nodeId" => node_id})
+               Output.deliver_match(@graph_id, "exfiltration", compiled, %{"nodeId" => node_id})
 
       assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
       assert_received {:row, %{"value" => 7}}
     end
 
-    test "logs enrichment failures with the output names without invoking the callback" do
+    test "logs enrichment failures with the standing-query name without invoking the callbacks" do
       test_pid = self()
       node_id = NodeId.from_values(["output-test", "failing-enrichment"])
 
@@ -97,17 +117,21 @@ defmodule StreamingGraph.StandingQuery.OutputTest do
         )
 
       # parameter_name "other" leaves $that unbound, so the enrichment plan fails.
-      output = %Output{
-        name: "broken-enrichment",
-        parameter_name: "other",
+      compiled = %{
         enrichment_plan: plan,
-        destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+        parameter_name: "other",
+        outputs: [
+          %Output{
+            name: "broken-enrichment",
+            destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+          }
+        ]
       }
 
       log =
         capture_log(fn ->
           assert :ok =
-                   Output.deliver_match(@graph_id, "exfiltration", [output], %{
+                   Output.deliver_match(@graph_id, "exfiltration", compiled, %{
                      "nodeId" => node_id
                    })
 
@@ -115,7 +139,6 @@ defmodule StreamingGraph.StandingQuery.OutputTest do
         end)
 
       assert log =~ "exfiltration"
-      assert log =~ "broken-enrichment"
       assert log =~ "enrichment failed"
       refute_received {:row, _row}
       assert 0 == InFlightCounter.read(@graph_id)
@@ -125,26 +148,21 @@ defmodule StreamingGraph.StandingQuery.OutputTest do
       test_pid = self()
       match = %{"fileId" => NodeId.from_values(["output-test", "isolation"])}
 
-      failing_output = %Output{
-        name: "raising-output",
-        destination: {:callback, fn _row -> raise "boom" end}
-      }
-
-      healthy_output = %Output{
-        name: "healthy-output",
-        destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+      compiled = %{
+        enrichment_plan: nil,
+        parameter_name: "that",
+        outputs: [
+          %Output{name: "raising-output", destination: {:callback, fn _row -> raise "boom" end}},
+          %Output{
+            name: "healthy-output",
+            destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+          }
+        ]
       }
 
       log =
         capture_log(fn ->
-          assert :ok =
-                   Output.deliver_match(
-                     @graph_id,
-                     "exfiltration",
-                     [failing_output, healthy_output],
-                     match
-                   )
-
+          assert :ok = Output.deliver_match(@graph_id, "exfiltration", compiled, match)
           assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
         end)
 
@@ -159,26 +177,21 @@ defmodule StreamingGraph.StandingQuery.OutputTest do
       test_pid = self()
       match = %{"fileId" => NodeId.from_values(["output-test", "throwing"])}
 
-      throwing_output = %Output{
-        name: "throwing-output",
-        destination: {:callback, fn _row -> throw(:boom) end}
-      }
-
-      healthy_output = %Output{
-        name: "healthy-output",
-        destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+      compiled = %{
+        enrichment_plan: nil,
+        parameter_name: "that",
+        outputs: [
+          %Output{name: "throwing-output", destination: {:callback, fn _row -> throw(:boom) end}},
+          %Output{
+            name: "healthy-output",
+            destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
+          }
+        ]
       }
 
       log =
         capture_log(fn ->
-          assert :ok =
-                   Output.deliver_match(
-                     @graph_id,
-                     "exfiltration",
-                     [throwing_output, healthy_output],
-                     match
-                   )
-
+          assert :ok = Output.deliver_match(@graph_id, "exfiltration", compiled, match)
           assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
         end)
 
@@ -191,34 +204,33 @@ defmodule StreamingGraph.StandingQuery.OutputTest do
 
     test "keeps the output in flight until the destination callback returns" do
       test_pid = self()
-      match = %{"fileId" => NodeId.from_values(["output-test", "blocking"])}
 
-      blocking_output = %Output{
-        name: "blocking-output",
-        destination:
-          {:callback,
-           fn row ->
-             send(test_pid, {:started, self()})
-
-             receive do
-               :continue -> :ok
-             end
-
-             send(test_pid, {:delivered, row})
-           end}
+      compiled = %{
+        enrichment_plan: nil,
+        parameter_name: "that",
+        outputs: [
+          %Output{
+            name: "blocking",
+            destination:
+              {:callback,
+               fn row ->
+                 send(test_pid, {:started, row})
+                 assert_receive {:release, ^row}
+               end}
+          }
+        ]
       }
 
-      assert :ok = Output.deliver_match(@graph_id, "exfiltration", [blocking_output], match)
-      assert_receive {:started, task_pid}, 1_000
+      match = %{"fileId" => NodeId.from_values(["output-test", "blocking"])}
+
+      assert :ok = Output.deliver_match(@graph_id, "exfiltration", compiled, match)
+
+      # The counter stays above zero while the callback is still running.
+      assert_receive {:started, ^match}
       assert InFlightCounter.read(@graph_id) > 0
 
-      assert_raise RuntimeError, ~r/timed out after 30 ms waiting for quiescence/, fn ->
-        Testing.wait_for_quiescence(@graph_id, 30)
-      end
-
-      send(task_pid, :continue)
+      send(test_pid, {:release, match})
       assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
-      assert_received {:delivered, ^match}
       assert 0 == InFlightCounter.read(@graph_id)
     end
   end

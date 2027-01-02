@@ -75,21 +75,48 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
     end
 
     test "rejects a non-string enrichment query" do
+      for enrichment_query <- [42, ""] do
+        definition = valid_definition(enrichment_query: enrichment_query)
+
+        assert {:error, {:invalid_definition, description}} =
+                 StreamingGraph.register_standing_query(@graph_id, definition)
+
+        assert description =~ "enrichment_query"
+      end
+    end
+
+    test "rejects a non-string parameter name" do
+      for parameter_name <- [42, ""] do
+        definition = valid_definition(parameter_name: parameter_name)
+
+        assert {:error, {:invalid_definition, description}} =
+                 StreamingGraph.register_standing_query(@graph_id, definition)
+
+        assert description =~ "parameter_name"
+      end
+    end
+
+    test "defaults the parameter name to that" do
+      test_pid = self()
+      node_id = NodeId.from_values(["register-standing-query-test", "default-parameter"])
+      :ok = NodeRouter.apply_write_operations(@graph_id, node_id, [{:set_property, "value", 5}])
+
       definition =
         valid_definition(
+          enrichment_query: @enrichment_query,
           outputs: [
             %{
               name: "stolen-data",
-              enrichment_query: 42,
-              destination: {:callback, fn _row -> :ok end}
+              destination: {:callback, fn row -> send(test_pid, {:row, row}) end}
             }
           ]
         )
 
-      assert {:error, {:invalid_definition, description}} =
-               StreamingGraph.register_standing_query(@graph_id, definition)
+      assert {:ok, _id} = StreamingGraph.register_standing_query(@graph_id, definition)
 
-      assert description =~ "enrichment_query"
+      :ok = NodeRouter.apply_write_operations(@graph_id, node_id, [{:set_property, "type", "X"}])
+      assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
+      assert_received {:row, %{"value" => 5}}
     end
 
     test "rejects an unknown mode" do
@@ -149,51 +176,16 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
         assert description =~ "destination"
       end
     end
-
-    test "rejects an output with an invalid enrichment query or parameter name" do
-      invalid_enrichment =
-        valid_definition(
-          outputs: [
-            %{
-              name: "stolen-data",
-              enrichment_query: "",
-              destination: {:callback, fn _row -> :ok end}
-            }
-          ]
-        )
-
-      assert {:error, {:invalid_definition, description}} =
-               StreamingGraph.register_standing_query(@graph_id, invalid_enrichment)
-
-      assert description =~ "enrichment_query"
-
-      invalid_parameter =
-        valid_definition(
-          outputs: [
-            %{
-              name: "stolen-data",
-              parameter_name: nil,
-              destination: {:callback, fn _row -> :ok end}
-            }
-          ]
-        )
-
-      assert {:error, {:invalid_definition, description}} =
-               StreamingGraph.register_standing_query(@graph_id, invalid_parameter)
-
-      assert description =~ "parameter_name"
-    end
   end
 
   describe "registration and lowering" do
     test "registers the standing query under its name and lowers its enrichment query once" do
       definition =
         valid_definition(
+          enrichment_query: @enrichment_query,
           outputs: [
             %{
               name: "stolen-data",
-              enrichment_query: @enrichment_query,
-              parameter_name: "that",
               destination: {:callback, fn _row -> :ok end}
             }
           ]
@@ -218,16 +210,7 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
     end
 
     test "returns the enrichment-query lowering error and registers nothing" do
-      definition =
-        valid_definition(
-          outputs: [
-            %{
-              name: "stolen-data",
-              enrichment_query: "MATCH (",
-              destination: {:callback, fn _row -> :ok end}
-            }
-          ]
-        )
+      definition = valid_definition(enrichment_query: "MATCH (")
 
       assert {:error, %Error{kind: :syntax}} =
                StreamingGraph.register_standing_query(@graph_id, definition)
@@ -252,10 +235,10 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
 
       definition =
         valid_definition(
+          enrichment_query: @enrichment_query,
           outputs: [
             %{
               name: "stolen-data",
-              enrichment_query: @enrichment_query,
               destination: {:callback, fn row -> send(test_pid, {:row, row, self()}) end}
             }
           ]

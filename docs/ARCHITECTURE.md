@@ -809,21 +809,21 @@ StreamingGraph.ingest_records(graph_id, source, ingest_query_text, options \\ []
     name: "exfiltration-detection",
     query: standing_query_text,
     mode: :distinct_id,
+    enrichment_query: enrichment_query_text,     # optional, one per standing query
+    parameter_name: "that",                      # optional, default "that"
     outputs: [
       %{
         name: "stolen-data",
-        enrichment_query: enrichment_query_text,   # optional
-        parameter_name: "that",                    # optional, default "that"
         destination: {:callback, fn row -> ... end}
       }
     ]
   })
 ```
 
-- `query` is lowered once with `Cypher.parse_and_lower_standing_query/2` at registration. An optional `enrichment_query` is also lowered once at registration, into the shared `Expression` IR (section 10.6) plus the pattern, filters, and projections it needs. `mode` must be `:distinct_id`. The `standing_query_id` is the query's `name` (a stable id provider is tracked separately as sg-jj9).
+- `query` is lowered once with `Cypher.parse_and_lower_standing_query/2` at registration. The optional `enrichment_query` is also lowered once at registration, into the shared `Expression` IR (section 10.6) plus the pattern, filters, and projections it needs. **Enrichment is compute, and there is one enrichment per standing query**: it derives rows from a match (and writes any `CREATE`-produced edges) once, and the rows fan out to every output's destination. A standing query that needs several enrichments bundles them in the same Cypher query today; a composable enrichment/destination pipeline is future work, designed in `docs/domains/egress.md` (issue #189). `mode` must be `:distinct_id`. The `standing_query_id` is the query's `name` (a stable id provider is tracked separately as sg-jj9).
 - The graph id is the first argument (`StreamingGraph.register_standing_query(graph_id, definition)`), matching every graph-scoped entry point (section 5.2); the single-argument form `register_standing_query(definition)` reads a `:graph_id` key from the definition.
-- On a match the manager records it and invokes its `on_match` callback; `register_standing_query/2` (and the single-argument form) builds that callback from the outputs. **Enrichment and delivery never run in the manager process.** For each output the callback starts a task under the graph's `TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/2` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task calls the destination callback with every row and decrements the counter in an `after` block.
-- An error in an enrichment query or in a destination callback is logged with the standing-query and output names. It never crashes the manager and never stops the other outputs.
+- On a match the manager records it and invokes its `on_match` callback; `register_standing_query/2` builds that callback from the compiled enrichment plan and the outputs. **Enrichment and delivery never run in the manager process.** The callback starts one task per match under the graph's `TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/2` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task fans every row to every output destination and decrements the counter in an `after` block.
+- An error in the enrichment query or in a destination callback is logged with the standing-query and output names. It never crashes the manager and never stops the other outputs.
 - `{:callback, fun}` is the only destination in the MVP; the shape leaves room for others.
 
 ---
