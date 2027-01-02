@@ -821,7 +821,7 @@ StreamingGraph.ingest_records(graph_id, source, ingest_query_text, options \\ []
 ```
 
 - `query` is lowered once with `Cypher.parse_and_lower_standing_query/2` at registration. The optional `enrichment_query` is also lowered once at registration, into the shared `Expression` IR (section 10.6) plus the pattern, filters, and projections it needs. **Enrichment is compute, and there is one enrichment per standing query**: it derives rows from a match (and writes any `CREATE`-produced edges) once, and the rows fan out to every output's destination. A standing query that needs several enrichments bundles them in the same Cypher query today; a composable enrichment/destination pipeline is future work, designed in `docs/domains/egress.md` (issue #189). `mode` must be `:distinct_id`. The `standing_query_id` is the query's `name` (a stable id provider is tracked separately as sg-jj9).
-- The graph id is the first argument (`StreamingGraph.register_standing_query(graph_id, definition)`), matching every graph-scoped entry point (section 5.2); the single-argument form `register_standing_query(definition)` reads a `:graph_id` key from the definition.
+- The graph id is the first argument (`StreamingGraph.register_standing_query(graph_id, definition)`), matching every graph-scoped entry point (section 5.2).
 - On a match the manager records it and invokes its `on_match` callback; `register_standing_query/2` builds that callback from the compiled enrichment plan and the outputs. **Enrichment and delivery never run in the manager process.** The callback starts one task per match under the graph's `TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/2` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task fans every row to every output destination and decrements the counter in an `after` block.
 - An error in the enrichment query or in a destination callback is logged with the standing-query and output names. It never crashes the manager and never stops the other outputs.
 - `{:callback, fun}` is the only destination in the MVP; the shape leaves room for others.
@@ -834,9 +834,6 @@ StreamingGraph.ingest_records(graph_id, source, ingest_query_text, options \\ []
 StreamingGraph.run_query(graph_id, query_text, parameters \\ %{}, options \\ []) ::
   {:ok, [row]} | {:error, StreamingGraph.Cypher.Error.t()}
 StreamingGraph.register_standing_query(graph_id, definition) ::
-  {:ok, StandingQuery.standing_query_id()}
-  | {:error, StreamingGraph.Cypher.Error.t() | {:invalid_definition, description}}
-StreamingGraph.register_standing_query(definition) ::
   {:ok, StandingQuery.standing_query_id()}
   | {:error, StreamingGraph.Cypher.Error.t() | {:invalid_definition, description}}
 StreamingGraph.ingest_records(graph_id, source, ingest_query_text, options \\ []) ::
@@ -980,7 +977,7 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 - **M6.7. Executor read path.** Anchor, expand, filter, and project steps, and `run_query/4`. *Done when:* queries against a hand-written graph return the expected rows and scans warn.
 - **M6.8. Executor write path.** `anchor`, `filter`, the write steps, and `NodeRouter.apply_edge/2`. *Done when:* one record of each ingest query builds the expected graph and a second run changes nothing.
 - **M6.9. Ingest.** `ingest_records/4` with the `NDJSONFile` strategy. *Done when:* shuffled and duplicated lines produce the same graph, malformed lines are counted, and the query is lowered once per call.
-- **M6.10. Outputs with enrichment.** `register_standing_query/1`, `StandingQuery.Output`, and `TaskSupervisor`. *Done when:* a match runs the enrichment query and delivers its rows outside the manager process, and callback errors are isolated.
+- **M6.10. Outputs with enrichment.** `register_standing_query(graph_id, definition)`, `StandingQuery.Output`, and the graph's `TaskSupervisor`. *Done when:* a match runs the enrichment query and delivers its rows outside the manager process, and callback errors are isolated.
 - **M6.11. Acceptance from Cypher text.** Synthetic NDJSON records and the section 2.3 test in the default suite.
 - **M6.12. Published sample data (deferred).** Optional local/manual validation against the published APT sample data; no default-suite download and no committed sample data.
 

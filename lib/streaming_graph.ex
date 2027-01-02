@@ -36,9 +36,7 @@ defmodule StreamingGraph do
   @typedoc "One output definition inside a standing-query definition map."
   @type standing_query_output_definition :: %{
           required(:name) => String.t(),
-          required(:destination) => Output.destination(),
-          optional(:enrichment_query) => String.t() | nil,
-          optional(:parameter_name) => String.t()
+          required(:destination) => Output.destination()
         }
 
   @typedoc "A standing-query definition map (docs/ARCHITECTURE.md section 11.2)."
@@ -46,7 +44,9 @@ defmodule StreamingGraph do
           required(:name) => String.t(),
           required(:query) => String.t(),
           required(:mode) => :distinct_id,
-          required(:outputs) => [standing_query_output_definition()]
+          required(:outputs) => [standing_query_output_definition()],
+          optional(:enrichment_query) => String.t() | nil,
+          optional(:parameter_name) => String.t()
         }
 
   @typedoc "The result of registering a standing query."
@@ -87,35 +87,14 @@ defmodule StreamingGraph do
   id (`definition.name`).
 
   The definition is a map with `:name`, `:query`, `:mode` (`:distinct_id`),
+  an optional `:enrichment_query` and `:parameter_name` (default `"that"`),
   and `:outputs`. Each output needs a `:name` and a `:destination` of the
-  form `{:callback, fun}`, and may set an `:enrichment_query` and a
-  `:parameter_name` (default `"that"`). The standing query and every
-  enrichment query are lowered once at registration.
+  form `{:callback, fun}`. The standing query and its enrichment query are
+  lowered once at registration.
 
   A malformed definition returns `{:error, {:invalid_definition, description}}`;
   a query that cannot be parsed or lowered returns its
   `%StreamingGraph.Cypher.Error{}`.
-
-  `register_standing_query/1` accepts the same definition with a
-  `:graph_id` key when the graph is not passed separately. The two-argument
-  form is preferred and matches the graph-scoped entry points.
-  """
-  @spec register_standing_query(standing_query_definition()) :: register_standing_query_result()
-  def register_standing_query(%{graph_id: graph_id} = definition) when is_binary(graph_id) do
-    register_standing_query(graph_id, definition)
-  end
-
-  def register_standing_query(%{} = _definition) do
-    {:error, {:invalid_definition, "definition must include a string :graph_id"}}
-  end
-
-  def register_standing_query(_definition) do
-    {:error, {:invalid_definition, "definition must be a map"}}
-  end
-
-  @doc """
-  Registers a standing query in `graph_id` with its outputs and returns its
-  id (`definition.name`).
   """
   @spec register_standing_query(Graphs.graph_id(), standing_query_definition()) ::
           register_standing_query_result()

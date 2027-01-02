@@ -30,16 +30,9 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
   describe "definition validation" do
     test "rejects a non-map definition" do
       assert {:error, {:invalid_definition, description}} =
-               StreamingGraph.register_standing_query("not a map")
+               StreamingGraph.register_standing_query(@graph_id, "not a map")
 
       assert description =~ "definition"
-    end
-
-    test "rejects the single-argument form without a string :graph_id" do
-      assert {:error, {:invalid_definition, description}} =
-               StreamingGraph.register_standing_query(valid_definition())
-
-      assert description =~ ":graph_id"
     end
 
     test "rejects a non-map definition in the two-argument form" do
@@ -216,14 +209,6 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
                StreamingGraph.register_standing_query(@graph_id, definition)
 
       assert :error == Registry.get(@graph_id, definition.name)
-    end
-
-    test "accepts a definition carrying graph_id as the single-argument form" do
-      definition = Map.put(valid_definition(), :graph_id, @graph_id)
-
-      assert {:ok, standing_query_id} = StreamingGraph.register_standing_query(definition)
-      assert standing_query_id == definition.name
-      assert {:ok, _standing_query} = Registry.get(@graph_id, standing_query_id)
     end
   end
 
