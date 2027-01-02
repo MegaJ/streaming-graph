@@ -65,7 +65,8 @@ defmodule StreamingGraph.Testing.PersistenceGenerators do
       ]
     }
 
-    query = StandingQueryPatternGenerators.build_standing_query(case_prefix, pattern)
+    query =
+      %StandingQuery{} = StandingQueryPatternGenerators.build_standing_query(case_prefix, pattern)
 
     StreamData.list_of(local_predicates(), min_length: 1, max_length: @max_items)
     |> StreamData.map(fn generated_predicates ->
@@ -264,22 +265,26 @@ defmodule StreamingGraph.Testing.PersistenceGenerators do
   end
 
   defp compiled_regex do
-    StreamData.bind(
+    sources =
       StreamData.one_of([
         StreamData.constant("a+b"),
         StreamData.constant("[a-z]+"),
         StreamData.constant("x{2}"),
         StreamData.constant("foo|bar")
-      ]),
-      fn source ->
-        StreamData.map(StreamData.member_of([[], "i", "u", "iu"]), fn options ->
-          case Regex.compile(source, options) do
-            {:ok, regex} -> regex
-            {:error, _reason} -> Regex.compile!("a+b")
-          end
-        end)
+      ])
+
+    options = StreamData.member_of([[], "i", "u", "iu"])
+
+    StreamData.bind(sources, &compile_regex_with(&1, options))
+  end
+
+  defp compile_regex_with(source, options) do
+    StreamData.map(options, fn option ->
+      case Regex.compile(source, option) do
+        {:ok, regex} -> regex
+        {:error, _reason} -> Regex.compile!("a+b")
       end
-    )
+    end)
   end
 
   defp tuple_of(generators) do

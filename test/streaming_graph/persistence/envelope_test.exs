@@ -37,7 +37,10 @@ defmodule StreamingGraph.Persistence.EnvelopeTest do
   describe "unwrap/1 rejects garbage" do
     test "truncated input" do
       assert {:ok, wrapped} = Envelope.wrap("payload")
-      assert Envelope.unwrap(binary_part(wrapped, 0, byte_size(wrapped) - 1)) == {:error, :corrupt}
+
+      assert Envelope.unwrap(binary_part(wrapped, 0, byte_size(wrapped) - 1)) ==
+               {:error, :corrupt}
+
       assert Envelope.unwrap("") == {:error, :corrupt}
     end
 
@@ -66,14 +69,13 @@ defmodule StreamingGraph.Persistence.EnvelopeTest do
       assert Envelope.unwrap(oversized) == {:error, :too_large}
     end
 
+    test "input that is not a binary is corrupt" do
+      assert Envelope.unwrap(:not_a_record) == {:error, :corrupt}
+    end
+
     property "unwrap never raises on arbitrary input" do
       check all(input <- StreamData.binary(min_length: 0, max_length: 64), max_runs: 200) do
-        assert match?({:ok, _}, Envelope.unwrap(input)) or
-                 Envelope.unwrap(input) in [
-                   {:error, :corrupt},
-                   {:error, :too_large},
-                   {:error, :unsupported_version}
-                 ]
+        assert unwrap_is_total?(Envelope.unwrap(input))
       end
     end
 
@@ -85,20 +87,25 @@ defmodule StreamingGraph.Persistence.EnvelopeTest do
         assert {:ok, wrapped} = Envelope.wrap(payload)
         tampered = flip_bit(wrapped, bit_index)
 
-        assert match?({:ok, {1, _, _}}, Envelope.unwrap(tampered)) or
-                 Envelope.unwrap(tampered) in [
-                   {:error, :corrupt},
-                   {:error, :unsupported_version}
-                 ]
+        assert flip_survives?(Envelope.unwrap(tampered))
       end
     end
   end
+
+  defp unwrap_is_total?({:ok, _decoded}), do: true
+
+  defp unwrap_is_total?({:error, reason}),
+    do: reason in [:corrupt, :too_large, :unsupported_version]
+
+  defp flip_survives?({:ok, {1, _flags, _payload}}), do: true
+  defp flip_survives?({:error, reason}), do: reason in [:corrupt, :unsupported_version]
+  defp flip_survives?(_other), do: false
 
   defp flip_bit(binary, bit_index) do
     byte_index = div(bit_index, 8)
     bit = rem(bit_index, 8)
 
-    <<prefix::binary-size(byte_index), byte::8, rest::binary>> = binary
+    <<prefix::binary-size(^byte_index), byte::8, rest::binary>> = binary
     flipped = Bitwise.bxor(byte, Bitwise.bsl(1, bit))
     <<prefix::binary, flipped::8, rest::binary>>
   end

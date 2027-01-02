@@ -62,9 +62,9 @@ defmodule StreamingGraph.Persistence.Envelope do
   @spec unwrap(binary()) :: {:ok, decoded()} | {:error, error_reason()}
   def unwrap(record) when is_binary(record) do
     with :ok <- reject_oversized(record),
-         {:ok, {version, flags, payload}} <- split_header(record),
+         {:ok, {version, flags, stored_checksum, payload}} <- split_header(record),
          :ok <- reject_unknown_version(version),
-         :ok <- verify_checksum(version, flags, record, payload) do
+         :ok <- verify_checksum(<<version::8, flags::16, payload::binary>>, stored_checksum) do
       {:ok, {version, flags, payload}}
     end
   end
@@ -78,11 +78,12 @@ defmodule StreamingGraph.Persistence.Envelope do
       else: :ok
   end
 
-  @spec split_header(binary()) :: {:ok, {version(), flags(), binary()}} | {:error, :corrupt}
+  @spec split_header(binary()) ::
+          {:ok, {version(), flags(), 0..0xFFFFFFFF, binary()}} | {:error, :corrupt}
   defp split_header(record) do
     case record do
-      <<@magic::binary, version::8, flags::16, _checksum::32, payload::binary>> ->
-        {:ok, {version, flags, payload}}
+      <<@magic::binary, version::8, flags::16, checksum::32, payload::binary>> ->
+        {:ok, {version, flags, checksum, payload}}
 
       _other ->
         {:error, :corrupt}
@@ -98,12 +99,9 @@ defmodule StreamingGraph.Persistence.Envelope do
     end
   end
 
-  @spec verify_checksum(version(), flags(), binary(), binary()) :: :ok | {:error, :corrupt}
-  defp verify_checksum(version, flags, record, payload) do
-    <<_magic::binary-size(4), _version::8, _flags::16, stored_checksum::32, _payload::binary>> =
-      record
-
-    if Crc32c.compute(<<version::8, flags::16, payload::binary>>) == stored_checksum do
+  @spec verify_checksum(binary(), 0..0xFFFFFFFF) :: :ok | {:error, :corrupt}
+  defp verify_checksum(content, stored_checksum) do
+    if Crc32c.compute(content) == stored_checksum do
       :ok
     else
       {:error, :corrupt}

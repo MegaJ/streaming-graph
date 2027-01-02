@@ -4,6 +4,7 @@ defmodule StreamingGraph.Graph.Supervisor do
 
   Children, in start order:
 
+      StreamingGraph.Persistence.Store        (durable store for the graph)
       StreamingGraph.NodeRegistry             (:via-named GenServer owning one ETS node table)
       StreamingGraph.NodeSupervisor           (dynamic supervisor for the graph's nodes)
       StreamingGraph.StandingQuery.Registry   (unnamed public ETS table per graph)
@@ -30,6 +31,7 @@ defmodule StreamingGraph.Graph.Supervisor do
   alias StreamingGraph.InFlightCounter
   alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeSupervisor
+  alias StreamingGraph.Persistence.Store
   alias StreamingGraph.StandingQuery.Manager, as: StandingQueryManager
   alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
 
@@ -61,11 +63,21 @@ defmodule StreamingGraph.Graph.Supervisor do
 
   defp children(graph_id) do
     [
+      store_child(graph_id),
       {NodeRegistry, graph_id},
       {NodeSupervisor, graph_id},
       {StandingQueryRegistry, graph_id},
       {StandingQueryManager, graph_id},
       {InFlightCounter, graph_id}
     ]
+  end
+
+  # The store child starts before any node process or the standing-query
+  # manager (persistence.md section 10.1.1 boot order). When a live store is
+  # already registered for the graph id — a host-owned or test-owned store —
+  # the child start returns `:ignore` and the graph reuses it instead of
+  # opening its own.
+  defp store_child(graph_id) do
+    {Store, graph_id}
   end
 end

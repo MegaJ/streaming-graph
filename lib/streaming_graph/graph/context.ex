@@ -23,7 +23,8 @@ defmodule StreamingGraph.Graph.Context do
     :node_supervisor,
     :standing_query_table,
     :in_flight_counter,
-    :standing_query_manager
+    :standing_query_manager,
+    :persistence_store
   ]
 
   defstruct [
@@ -33,7 +34,8 @@ defmodule StreamingGraph.Graph.Context do
     :node_supervisor,
     :standing_query_table,
     :in_flight_counter,
-    :standing_query_manager
+    :standing_query_manager,
+    :persistence_store
   ]
 
   @typedoc "The resolved context of one running graph instance."
@@ -44,6 +46,7 @@ defmodule StreamingGraph.Graph.Context do
           node_supervisor: pid(),
           standing_query_table: :ets.tid(),
           in_flight_counter: InFlightCounter.atomics_ref(),
-          standing_query_manager: pid()
+          standing_query_manager: pid(),
+          persistence_store: StreamingGraph.Persistence.Store.Handle.t()
         }
 end

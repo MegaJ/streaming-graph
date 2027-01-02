@@ -51,8 +51,6 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
 
   @active_version 1
 
-  @max_float 1.7976931348623157e308
-
   # ---------------------------------------------------------------------------
   # Schema declarations (as data, one per payload kind per version)
   # ---------------------------------------------------------------------------
@@ -84,15 +82,15 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
                            {:map, @subpattern_reference_key,
                             {:struct, SubpatternState,
                              [
-                               subscribers: {:map, @subscriber_key, {:one_of, [@half_edge, :null]}},
+                               subscribers:
+                                 {:map, @subscriber_key, {:one_of, [@half_edge, :null]}},
                                subscribed_to: {:set, @node_subpattern},
-                               answers_received: {:map, {:struct_key, NodeSubpattern,
-                                                         [node_id: :node_id,
-                                                          subpattern_id: :string]},
-                                                  :boolean},
+                               answers_received:
+                                 {:map,
+                                  {:struct_key, NodeSubpattern,
+                                   [node_id: :node_id, subpattern_id: :string]}, :boolean},
                                last_answers_sent: {:map, @subscriber_key, :boolean}
-                             ]}
-                           }
+                             ]}}
                        ]}
                   ]}
 
@@ -262,23 +260,21 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
 
   @spec migrate_json(pos_integer(), term()) :: {:ok, term()} | {:error, :corrupt}
   defp migrate_json(version, json) when version < @active_version do
-    converters = Map.fetch!(@converters, version)
-
-    case apply_converters(converters, json) do
-      {:ok, migrated} -> migrate_json(version + 1, migrated)
-      {:error, reason} -> {:error, reason}
+    with {:ok, migrated} <- apply_converters(Map.fetch!(@converters, version), json) do
+      migrate_json(version + 1, migrated)
     end
   end
 
   defp migrate_json(_version, json), do: {:ok, json}
 
   @spec apply_converters([function()], term()) :: {:ok, term()} | {:error, :corrupt}
-  defp apply_converters([], json), do: {:ok, json}
-
-  defp apply_converters([converter | rest], json) do
-    with {:ok, converted} <- apply_converter(converter, json) do
-      apply_converters(rest, converted)
-    end
+  defp apply_converters(converters, json) do
+    Enum.reduce_while(converters, {:ok, json}, fn converter, {:ok, current} ->
+      case apply_converter(converter, current) do
+        {:ok, converted} -> {:cont, {:ok, converted}}
+        {:error, :corrupt} -> {:halt, {:error, :corrupt}}
+      end
+    end)
   end
 
   @spec apply_converter(function(), term()) :: {:ok, term()} | {:error, :corrupt}
@@ -315,8 +311,9 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
   defp encode_type(:direction, value) when value in [:outgoing, :incoming],
     do: {:ok, Atom.to_string(value)}
 
-  defp encode_type(:atom, value) when is_atom(value) and not is_boolean(value) and not is_nil(value),
-    do: {:ok, Atom.to_string(value)}
+  defp encode_type(:atom, value)
+       when is_atom(value) and not is_boolean(value) and not is_nil(value),
+       do: {:ok, Atom.to_string(value)}
 
   defp encode_type(:regex, %Regex{} = value) do
     options = value |> Regex.opts() |> Enum.map(&Atom.to_string/1)
@@ -350,11 +347,14 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
   end
 
   defp encode_type({:set, type}, %MapSet{} = value) do
-    encode_positional(Enum.zip(List.duplicate(type, MapSet.size(value)), MapSet.to_list(value)), [])
+    encode_positional(
+      Enum.zip(List.duplicate(type, MapSet.size(value)), MapSet.to_list(value)),
+      []
+    )
   end
 
   defp encode_type({:map, key_type, value_type}, value) when is_map(value) do
-    encode_entries(Map.to_list(value), key_type, value_type, %{})
+    encode_entries(Map.to_list(value), key_type, value_type)
   end
 
   defp encode_type({:object, fields}, value)
@@ -414,10 +414,10 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
   end
 
   defp encode_type(:value, value),
-    do: {:error, {:unencodable, "unsupported value type #{describe(value)}: cannot encode as JSON"}}
+    do:
+      {:error, {:unencodable, "unsupported value type #{describe(value)}: cannot encode as JSON"}}
 
-  defp encode_type(_type, value),
-    do: {:error, {:unencodable, "no schema for #{describe(value)}"}}
+  defp encode_type(_type, value), do: {:error, {:unencodable, "no schema for #{describe(value)}"}}
 
   @spec encode_nullable(schema_type(), term()) :: {:ok, term()} | {:error, encode_error()}
   defp encode_nullable(_type, nil), do: {:ok, nil}
@@ -445,15 +445,19 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
     end
   end
 
-  @spec encode_entries([{term(), term()}], schema_type(), schema_type(), %{String.t() => term()}) ::
+  # Encodes a (key, value) entry pair, threading encoded entries into a
+  # JSON object keyed by each entry's JSON key.
+  @spec encode_entries([{term(), term()}], schema_type(), schema_type()) ::
           {:ok, %{String.t() => term()}} | {:error, encode_error()}
-  defp encode_entries([], _key_type, _value_type, encoded), do: {:ok, encoded}
-
-  defp encode_entries([{key, value} | rest], key_type, value_type, encoded) do
-    with {:ok, json_key} <- encode_key(key_type, key),
-         {:ok, json_value} <- encode_type(value_type, value) do
-      encode_entries(rest, key_type, value_type, Map.put(encoded, json_key, json_value))
-    end
+  defp encode_entries(entries, key_type, value_type) do
+    Enum.reduce_while(entries, {:ok, %{}}, fn {key, value}, {:ok, encoded} ->
+      with {:ok, json_key} <- encode_key(key_type, key),
+           {:ok, json_value} <- encode_type(value_type, value) do
+        {:cont, {:ok, Map.put(encoded, json_key, json_value)}}
+      else
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
   end
 
   @spec encode_key(schema_type(), term()) :: {:ok, String.t()} | {:error, encode_error()}
@@ -523,9 +527,8 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
 
   defp decode_type(:regex, %{"__t" => "regex", "source" => source, "opts" => options})
        when is_binary(source) and is_list(options) do
-    with {:ok, option_atoms} <- decode_regex_options(options),
-         {:ok, regex} <- compile_regex(source, option_atoms) do
-      {:ok, regex}
+    with {:ok, option_atoms} <- decode_regex_options(options) do
+      compile_regex(source, option_atoms)
     end
   end
 
@@ -560,7 +563,7 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
   end
 
   defp decode_type({:map, key_type, value_type}, value) when is_map(value) do
-    decode_entries(Map.to_list(value), key_type, value_type, %{})
+    decode_entries(Map.to_list(value), key_type, value_type)
   end
 
   defp decode_type({:object, fields}, value) when is_map(value) do
@@ -595,7 +598,8 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
     decode_positional(Enum.zip(List.duplicate(:value, length(value)), value), [])
   end
 
-  defp decode_type(:value, %{"__t" => "node_id", "id" => hex} = value) when map_size(value) == 2 do
+  defp decode_type(:value, %{"__t" => "node_id", "id" => hex} = value)
+       when map_size(value) == 2 do
     decode_node_id(hex)
   end
 
@@ -634,15 +638,19 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
     end
   end
 
-  @spec decode_entries([{String.t(), term()}], schema_type(), schema_type(), %{term() => term()}) ::
+  # Decodes a (JSON key, JSON value) entry pair into a map keyed by the
+  # schema's decoded key.
+  @spec decode_entries([{String.t(), term()}], schema_type(), schema_type()) ::
           {:ok, %{term() => term()}} | {:error, :corrupt}
-  defp decode_entries([], _key_type, _value_type, decoded), do: {:ok, decoded}
-
-  defp decode_entries([{json_key, json_value} | rest], key_type, value_type, decoded) do
-    with {:ok, key} <- decode_key(key_type, json_key),
-         {:ok, value} <- decode_type(value_type, json_value) do
-      decode_entries(rest, key_type, value_type, Map.put(decoded, key, value))
-    end
+  defp decode_entries(entries, key_type, value_type) do
+    Enum.reduce_while(entries, {:ok, %{}}, fn {json_key, json_value}, {:ok, decoded} ->
+      with {:ok, key} <- decode_key(key_type, json_key),
+           {:ok, value} <- decode_type(value_type, json_value) do
+        {:cont, {:ok, Map.put(decoded, key, value)}}
+      else
+        {:error, :corrupt} -> {:halt, {:error, :corrupt}}
+      end
+    end)
   end
 
   @spec decode_key(schema_type(), term()) :: {:ok, term()} | {:error, :corrupt}
@@ -716,6 +724,11 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
   end
 
   @spec compile_regex(String.t(), [atom()]) :: {:ok, Regex.t()} | {:error, :corrupt}
+  # sobelow_skip ["DOS.Regex"]
+  # The recompiled regex comes from a persisted plan that was already compiled
+  # at standing-query registration, so its resource risk is the one the
+  # registration path accepted; reload must not reject what registration
+  # accepted (docs/domains/persistence.md section 8.3).
   defp compile_regex(source, options) do
     case Regex.compile(source, options) do
       {:ok, regex} -> {:ok, regex}
@@ -728,8 +741,12 @@ defmodule StreamingGraph.Persistence.Codec.JSON do
   defp map_result({:ok, value}, fun), do: {:ok, fun.(value)}
   defp map_result({:error, reason}, _fun), do: {:error, reason}
 
+  # The BEAM cannot construct an infinite float (arithmetic raises, the float
+  # bit-syntax match rejects IEEE patterns), so every float is in range by
+  # construction; NaN — which a future NIF- or port-sourced value could carry —
+  # is the only detectable non-finite state (persistence.md section 9.3).
   @spec finite?(float()) :: boolean()
-  defp finite?(value), do: value == value and value >= -@max_float and value <= @max_float
+  defp finite?(value), do: value == value
 
   @spec describe(term()) :: String.t()
   defp describe(value) do

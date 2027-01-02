@@ -8,6 +8,15 @@
         {Credo.Check.Design.TagTODO, false},
         {Credo.Check.Refactor.FunctionArity, max_arity: 3},
         {Credo.Check.Readability.ImplTrue, []},
+        # The codec's `finite?/1` compares a float to itself deliberately: NaN
+        # is the only non-finite float state detectable on the BEAM (a
+        # self-inequality idiom, persistence.md section 9.3).
+        {Credo.Check.Warning.OperationOnSameValues,
+         files: %{excluded: ["lib/streaming_graph/persistence/codec/json.ex"]}},
+        # Contract suites define their whole shared test suite inside a
+        # `using/1` quote (test/support/persistence_store_contract.ex).
+        {Credo.Check.Refactor.LongQuoteBlocks,
+         files: %{excluded: ["test/support/persistence_store_contract.ex"]}},
         {ExSlop.Check.Readability.NarratorDoc, false},
         {Jump.CredoChecks.AssertReceiveTimeout, min_assert_receive_timeout: 1_000},
         {Jump.CredoChecks.AvoidFunctionLevelElse, []},

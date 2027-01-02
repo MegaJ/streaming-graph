@@ -7,6 +7,7 @@ defmodule StreamingGraph.GraphsTest do
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRegistry
   alias StreamingGraph.NodeRouter
+  alias StreamingGraph.Persistence.Store.Handle
   alias StreamingGraph.StandingQuery.Manager
   alias StreamingGraph.StandingQuery.Patterns
   alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
@@ -103,6 +104,12 @@ defmodule StreamingGraph.GraphsTest do
       :ok = Graphs.register_component(graph_id, :standing_query_registry, :fake_table)
       :ok = Graphs.register_component(graph_id, :in_flight_counter, :atomics.new(1, []))
       :ok = Graphs.register_component(graph_id, :standing_query_manager, self())
+
+      :ok =
+        Graphs.register_component(graph_id, :persistence_store, %Handle{
+          adapter: StreamingGraph.Persistence.Store.Memory,
+          store: :fake_table
+        })
 
       assert %Context{} = context = Graphs.fetch_context(graph_id)
       assert context.graph_id == graph_id

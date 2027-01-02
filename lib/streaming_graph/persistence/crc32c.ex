@@ -9,7 +9,7 @@ defmodule StreamingGraph.Persistence.Crc32c do
   here are kilobytes, where the table-driven cost is negligible.
   """
 
-  use Bitwise
+  import Bitwise
 
   @poly 0x82F63B78
 

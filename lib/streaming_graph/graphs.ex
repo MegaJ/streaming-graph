@@ -46,9 +46,14 @@ defmodule StreamingGraph.Graphs do
           | :standing_query_registry
           | :standing_query_manager
           | :in_flight_counter
+          | :persistence_store
 
   @typedoc "The live resource of one per-graph component."
-  @type resource :: pid() | :ets.tid() | :atomics.atomics_ref()
+  @type resource ::
+          pid()
+          | :ets.tid()
+          | :atomics.atomics_ref()
+          | StreamingGraph.Persistence.Store.Handle.t()
 
   @typedoc "The `:via` name of one per-graph component process."
   @type via_tuple :: {:via, Registry, {__MODULE__, {graph_id(), component()}}}
@@ -120,15 +125,23 @@ defmodule StreamingGraph.Graphs do
       node_supervisor: fetch_component(graph_id, :node_supervisor),
       standing_query_table: fetch_component(graph_id, :standing_query_registry),
       in_flight_counter: fetch_component(graph_id, :in_flight_counter),
-      standing_query_manager: fetch_component(graph_id, :standing_query_manager)
+      standing_query_manager: fetch_component(graph_id, :standing_query_manager),
+      persistence_store: fetch_component(graph_id, :persistence_store)
     }
   end
 
   @doc "Returns the ids of every currently running graph."
   @spec list_graph_ids() :: [graph_id()]
   def list_graph_ids do
+    # A persistence store is graph-independent: a host-owned store may serve a
+    # graph id whose supervisor is stopped (persistence.md section 10.2), so a
+    # bare store registration does not make a graph "running".
+    match_spec = [
+      {{{:"$1", :"$2"}, :_, :_}, [{:"/=", :"$2", :persistence_store}], [:"$1"]}
+    ]
+
     __MODULE__
-    |> Registry.select([{{{:"$1", :_}, :_, :_}, [], [:"$1"]}])
+    |> Registry.select(match_spec)
     |> Enum.uniq()
   end
 
@@ -206,10 +219,11 @@ defmodule StreamingGraph.Graphs do
 
   Terminates the graph supervisor, which kills every per-graph component with
   it: the node registry and node processes, the standing-query ETS table, and
-  the in-flight counter. Returns once the graph is fully unregistered: its
-  components are gone from `StreamingGraph.Graphs` and no node processes of
-  the graph remain, so callers can immediately rely on `fetch_context/1`
-  raising. Returns `{:error, :not_running}` for an unknown graph id, and
+  the in-flight counter. Returns once the graph's process-tree components are
+  fully unregistered, so callers can immediately rely on `fetch_context/1`
+  raising for them. A persistence-store registration is excluded from that
+  check: a host-owned store may outlive the graph it served. Returns
+  `{:error, :not_running}` for an unknown graph id, and
   `{:error, :not_managed}` for a graph owned by a host supervision tree, which
   the owning supervisor must stop; such a graph is left running.
   """
@@ -238,12 +252,13 @@ defmodule StreamingGraph.Graphs do
     end
   end
 
-  # Polls the graphs registry until every registration of the graph is gone.
-  # The node registry owns the graph's node table, so once its registration is
-  # gone the table and every node process it held are gone too.
+  # Polls the graphs registry until the graph's process-tree components are
+  # all gone. The persistence-store registration is deliberately excluded: a
+  # host-owned or test-owned store may outlive the graph it served, and the
+  # store is not part of the graph's process tree.
   @spec await_graph_stopped(graph_id(), integer()) :: :ok
   defp await_graph_stopped(graph_id, deadline) do
-    if graph_supervisor_pid(graph_id) == nil and graph_id not in list_graph_ids() do
+    if graph_supervisor_pid(graph_id) == nil and not process_components_running?(graph_id) do
       :ok
     else
       if System.monotonic_time(:millisecond) >= deadline do
@@ -253,6 +268,15 @@ defmodule StreamingGraph.Graphs do
       Process.sleep(@stop_poll_interval_in_milliseconds)
       await_graph_stopped(graph_id, deadline)
     end
+  end
+
+  @spec process_components_running?(graph_id()) :: boolean()
+  defp process_components_running?(graph_id) do
+    match_spec = [
+      {{{graph_id, :"$2"}, :_, :_}, [{:"/=", :"$2", :persistence_store}], [:"$2"]}
+    ]
+
+    Registry.select(__MODULE__, match_spec) != []
   end
 
   @spec stop_deadline() :: integer()
