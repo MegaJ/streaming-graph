@@ -9,9 +9,15 @@
   "id": "sg-595.9",
   "labels": [],
   "parent": "sg-595",
+  "comments": [
+    {
+      "text": "Owner decision (2027-01-02): the M6.10 re-spec (sg-zhn.10) removes enrichment compilation from registration, but enrichment plans are still valid one-shot plans like any other and will be persisted in this ticket. We may need to key them differently (pipeline-rooted rather than one-plan-per-standing_query) but that is the only expected change. Gated on the pipeline/composition design in docs/domains/egress.md (PR #189) landing: scope was written against persistence.md section 8.3 pre-re-spec.",
+      "timestamp": "2027-01-02T12:26:06Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Persistence P2.4: standing_query plan persistence (reload instead of recompile)",
   "type": "task",
-  "updated_at": "2027-01-01T10:10:36Z"
+  "updated_at": "2027-01-02T12:26:06Z"
 }
