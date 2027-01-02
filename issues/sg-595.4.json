@@ -9,9 +9,15 @@
   "id": "sg-595.4",
   "labels": [],
   "parent": "sg-595",
+  "comments": [
+    {
+      "text": "Owner decision (2027-01-02): the re-emit step must be defined against the pipeline fan-out model (Pipeline.Runner/Pipeline.Enrichment step tree, sg-zhn.10 follow-ups), not the old StandingQuery.Output/Enrichment machinery. The at-least-once contract from persistence.md section 5 is unchanged; the mechanics chapter needs re-checking when docs/domains/egress.md (PR #189) lands.",
+      "timestamp": "2027-01-02T12:26:07Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Persistence P2.2: Restore protocol (load + journal tail replay, at-least-once re-emit)",
   "type": "task",
-  "updated_at": "2027-01-01T10:10:36Z"
+  "updated_at": "2027-01-02T12:26:07Z"
 }
