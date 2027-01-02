@@ -311,27 +311,53 @@ defmodule StreamingGraph.Cypher.Parser.DecypherPortTest do
       marker_dir = Path.join(tmp_dir, "markers")
       File.mkdir_p!(marker_dir)
       marker = Path.join(marker_dir, "stdin_closed")
+      child_pid_path = Path.join(marker_dir, "child_pid")
 
       script =
         write_script!(tmp_dir, "close_stdin.sh", """
         #!/usr/bin/env sh
         exec 0<&-
         touch #{marker}
-        exec sleep 30
+        printf '%s\\n' "$$" > #{child_pid_path}
+        exec sleep 30 2>/dev/null
         """)
+
+      # The orphaned child must never outlive the test VM: a surviving process
+      # keeps inherited file descriptors (ex_check's tool output pipe) open and
+      # delays anything waiting for this VM's output pipes to close (sg-ogc).
+      on_exit(fn ->
+        if File.exists?(child_pid_path), do: kill_fake_port_child!(child_pid_path)
+      end)
 
       server = start_fake_server!(script)
       server_pid = Process.whereis(server)
 
-      # The child closes its stdin before sleeping, so the next write fails with
-      # EPIPE: ERTS closes the port and delivers an exit signal instead of a
-      # response or {:exit_status, _} (erlang/otp#12233).
+      # The child closes its stdin while staying alive, so the next write fails
+      # with EPIPE: ERTS closes the port and delivers an exit signal instead of
+      # a response or {:exit_status, _} (erlang/otp#12233).
       wait_until(fn -> File.exists?(marker) end)
 
       assert {:error, %Error{kind: :port, message: "cypher port exited before responding"}} =
                DecypherPort.parse("MATCH (n) RETURN n", server: server, timeout: 1000)
 
       assert Process.alive?(server_pid)
+
+      kill_fake_port_child!(child_pid_path)
+    end
+
+    # Ends the close_stdin.sh child deterministically: the script records its
+    # own pid (the sh pid becomes the exec'd sleep's pid), so a TERM reaps it
+    # even though ERTS already closed the port and will not reap the child.
+    defp kill_fake_port_child!(child_pid_path) do
+      child_pid = String.trim(File.read!(child_pid_path))
+
+      System.cmd("kill", [child_pid])
+
+      wait_until(fn ->
+        match?({_, 1}, System.cmd("kill", ["-0", child_pid], stderr_to_stdout: true))
+      end)
+
+      :ok
     end
 
     test "clears a dead port on a death signal between requests", %{tmp_dir: tmp_dir} do
