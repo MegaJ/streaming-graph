@@ -70,6 +70,7 @@ defmodule StreamingGraph.StandingQuery.Output do
           compiled(),
           StreamingGraph.StandingQuery.Manager.match()
         ) :: :ok
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   def deliver_match(graph_id, standing_query_id, compiled, match)
       when is_binary(graph_id) and is_binary(standing_query_id) and is_map(compiled) and
              is_map(match) do
@@ -105,7 +106,13 @@ defmodule StreamingGraph.StandingQuery.Output do
 
       {:error, reason} ->
         :ok = InFlightCounter.decrement(graph_id)
-        log_failure(delivery.standing_query_id, nil, "task could not start", inspect(reason))
+
+        log_failure(
+          failure_prefix(delivery.standing_query_id, nil),
+          "task could not start",
+          inspect(reason)
+        )
+
         :ok
     end
   end
@@ -127,14 +134,14 @@ defmodule StreamingGraph.StandingQuery.Output do
          compiled: %{enrichment_plan: plan, parameter_name: parameter_name, outputs: outputs},
          match: match
        }) do
-    case Enrichment.run(graph_id, plan, parameter_name, match) do
+    case Enrichment.run(graph_id, plan, %{parameter_name => match}) do
       {:ok, rows} ->
         Enum.each(outputs, fn output ->
           Enum.each(rows, &invoke_destination(standing_query_id, output, &1))
         end)
 
       {:error, reason} ->
-        log_failure(standing_query_id, nil, "enrichment failed", reason)
+        log_failure(failure_prefix(standing_query_id, nil), "enrichment failed", reason)
         :ok
     end
   end
@@ -147,8 +154,7 @@ defmodule StreamingGraph.StandingQuery.Output do
   rescue
     exception ->
       log_failure(
-        standing_query_id,
-        output.name,
+        failure_prefix(standing_query_id, output.name),
         "destination callback failed",
         Exception.message(exception)
       )
@@ -157,8 +163,7 @@ defmodule StreamingGraph.StandingQuery.Output do
   catch
     kind, reason ->
       log_failure(
-        standing_query_id,
-        output.name,
+        failure_prefix(standing_query_id, output.name),
         "destination callback failed",
         "#{kind}: #{inspect(reason)}"
       )
@@ -168,16 +173,17 @@ defmodule StreamingGraph.StandingQuery.Output do
 
   # The output name is nil where there is no single output to name: the
   # enrichment runs once for the whole match, before any output is involved.
-  @spec log_failure(String.t(), String.t() | nil, String.t(), String.t()) :: :ok
-  defp log_failure(standing_query_id, output_name, action, description) do
-    Logger.warning(
-      "standing query #{inspect(standing_query_id)} " <>
-        output_part(output_name) <> "#{action}: #{description}"
-    )
-
-    :ok
+  @spec failure_prefix(String.t(), String.t() | nil) :: String.t()
+  defp failure_prefix(standing_query_id, output_name) do
+    "standing query #{inspect(standing_query_id)} " <> output_part(output_name)
   end
 
   defp output_part(nil), do: ""
   defp output_part(name), do: "output #{inspect(name)}: "
+
+  @spec log_failure(String.t(), String.t(), String.t()) :: :ok
+  defp log_failure(prefix, action, description) do
+    Logger.warning("#{prefix}#{action}: #{description}")
+    :ok
+  end
 end

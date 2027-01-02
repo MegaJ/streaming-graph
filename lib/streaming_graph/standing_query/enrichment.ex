@@ -15,27 +15,19 @@ defmodule StreamingGraph.StandingQuery.Enrichment do
   alias StreamingGraph.OneShot.Executor
   alias StreamingGraph.OneShot.Plan
 
-  @typedoc "One match recorded by the standing-query manager."
-  @type match :: StreamingGraph.StandingQuery.Manager.match()
-
   @doc """
-  Runs the enrichment plan with the match bound to `parameter_name`, returning
-  the resulting rows. Without a plan the match row itself is the only row.
+  Runs the enrichment plan with the given parameters (the match bound under
+  `parameter_name`), returning the resulting rows.
 
   Evaluation errors come back as `{:error, reason}` values. An unexpected
   raise (for example a graph shutting down mid-lookup) propagates to the
   caller, which is the delivery task; the graph's task supervisor contains it
   and the delivery's `after` block still drains the in-flight counter.
   """
-  @spec run(Graphs.graph_id(), Plan.t() | nil, String.t(), match()) ::
+  @spec run(Graphs.graph_id(), Plan.t(), Executor.parameters()) ::
           {:ok, [Executor.row()]} | {:error, String.t()}
-  def run(graph_id, plan, parameter_name, match)
-
-  def run(_graph_id, nil, _parameter_name, match), do: {:ok, [match]}
-
-  def run(graph_id, %Plan{} = plan, parameter_name, match)
-      when is_binary(graph_id) and is_binary(parameter_name) and is_map(match) do
-    case Executor.run(graph_id, plan, %{parameter_name => match}) do
+  def run(graph_id, %Plan{} = plan, parameters) when is_binary(graph_id) and is_map(parameters) do
+    case Executor.run(graph_id, plan, parameters) do
       {:ok, rows} -> {:ok, rows}
       {:error, error} -> {:error, describe_error(error)}
     end
