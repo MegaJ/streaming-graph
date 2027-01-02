@@ -9,8 +9,7 @@ defmodule StreamingGraph.Application do
   def start(_type, _args) do
     children =
       [
-        StreamingGraph.Graphs,
-        {Task.Supervisor, name: StreamingGraph.TaskSupervisor}
+        StreamingGraph.Graphs
       ] ++ decypher_parser_children()
 
     # See https://hexdocs.pm/elixir/Supervisor.html

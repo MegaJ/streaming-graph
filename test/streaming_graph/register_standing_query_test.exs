@@ -2,6 +2,7 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
   use ExUnit.Case, async: true
 
   alias StreamingGraph.Cypher.Error
+  alias StreamingGraph.Graphs
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.StandingQuery.Registry
@@ -268,7 +269,8 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
 
       assert_received {:row, %{"value" => 9}, task_pid}
       assert task_pid != test_pid
-      assert task_pid != Process.whereis(StreamingGraph.TaskSupervisor)
+      task_supervisor = Graphs.fetch_component(@graph_id, :task_supervisor)
+      assert Process.alive?(task_supervisor)
     end
   end
 

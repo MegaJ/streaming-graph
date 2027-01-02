@@ -124,12 +124,12 @@ Our ids will not equal Quine's. Never try to match them.
 ```
 StreamingGraph.Application
 ├── StreamingGraph.Graphs                         (Registry: {graph_id, component} -> live resource)
-├── StreamingGraph.TaskSupervisor                 (Task.Supervisor shared by all graphs)
 └── StreamingGraph.Cypher.Parser.DecypherPort     (optional, configured; Cypher parser Port)
 
 StreamingGraph.Graph.Supervisor (one per graph id; started by the host)
 ├── StreamingGraph.NodeRegistry                   (Registry, unique keys: node_id)
 ├── StreamingGraph.NodeSupervisor                 (DynamicSupervisor, restart: :temporary)
+├── StreamingGraph.TaskSupervisor                 (DynamicSupervisor for the graph's delivery tasks)
 ├── StreamingGraph.StandingQuery.Registry         (ETS table, read-only for nodes)
 ├── StreamingGraph.StandingQuery.Manager          (GenServer)
 └── StreamingGraph.InFlightCounter                (:atomics ref, for quiescence)
@@ -170,7 +170,7 @@ Stopping a managed graph kills its supervisor: the graph's ETS table, its `:atom
 
 #### Per graph vs shared
 
-- **Per graph:** `NodeRegistry` (a registry process owning an unnamed `:public` ETS table keyed by `node_id` only, implementing the `:via` callbacks for node processes), `NodeSupervisor`, `StandingQuery.Registry` (an unnamed `:public` ETS table owned by the per-graph registry process), `StandingQuery.Manager`, `InFlightCounter`, all supervised by that graph's `StreamingGraph.Graph.Supervisor`.
+- **Per graph:** `NodeRegistry` (a registry process owning an unnamed `:public` ETS table keyed by `node_id` only, implementing the `:via` callbacks for node processes), `NodeSupervisor`, `TaskSupervisor` (the graph's delivery tasks run under it, so stopping a graph takes its in-flight deliveries down with it and graphs never share one task pool), `StandingQuery.Registry` (an unnamed `:public` ETS table owned by the per-graph registry process), `StandingQuery.Manager`, `InFlightCounter`, all supervised by that graph's `StreamingGraph.Graph.Supervisor`.
 - **Shared across graphs:** `StreamingGraph.Graphs` (the atom-named directory registry) and the stateless decypher port (a single named server).
 
 Per-graph processes are **never** registered under dynamic atoms. `NodeRegistry` is named `{:via, Registry, {StreamingGraph.Graphs, {graph_id, :node_registry}}}`, and its ETS table ref is registered in `Graphs` under `{graph_id, :node_table}`. Each node process is then named `{:via, StreamingGraph.NodeRegistry, {node_table, node_id}}`, so node keys are just `node_id`.
@@ -472,7 +472,7 @@ A node "participates" in its root subpattern always, and in any other subpattern
 
 ### 8.7 Registration and existing data
 
-- `register_standing_query/1` stores the compiled query in `StandingQueryRegistry` (ETS) and sends `{:register_standing_query, standing_query}` to every live node (enumerate `NodeRegistry`).
+- `StandingQuery.Manager.register/2` (the public `register_standing_query/2` calls it) stores the compiled query in `StandingQueryRegistry` (ETS) and sends `{:register_standing_query, standing_query}` to every live node (enumerate `NodeRegistry`).
 - A node starting later reads all registered queries in `init/1` and evaluates the root subpattern.
 - The root subpattern may have no local predicates (the file node in the exfiltration pattern has none). Then **every** node tries the root, subscribing to all of its neighbors for each child requirement. This is correct but wasteful. See section 16.
 
@@ -822,7 +822,7 @@ StreamingGraph.ingest_records(graph_id, source, ingest_query_text, options \\ []
 
 - `query` is lowered once with `Cypher.parse_and_lower_standing_query/2` at registration. An optional `enrichment_query` is also lowered once at registration, into the shared `Expression` IR (section 10.6) plus the pattern, filters, and projections it needs. `mode` must be `:distinct_id`. The `standing_query_id` is the query's `name` (a stable id provider is tracked separately as sg-jj9).
 - The graph id is the first argument (`StreamingGraph.register_standing_query(graph_id, definition)`), matching every graph-scoped entry point (section 5.2); the single-argument form `register_standing_query(definition)` reads a `:graph_id` key from the definition.
-- On a match the manager records it and invokes its `on_match` callback; `register_standing_query/2` (and the single-argument form) builds that callback from the outputs. **Enrichment and delivery never run in the manager process.** For each output the callback starts a task under `StreamingGraph.TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/2` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task calls the destination callback with every row and decrements the counter in an `after` block.
+- On a match the manager records it and invokes its `on_match` callback; `register_standing_query/2` (and the single-argument form) builds that callback from the outputs. **Enrichment and delivery never run in the manager process.** For each output the callback starts a task under the graph's `TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/2` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task calls the destination callback with every row and decrements the counter in an `after` block.
 - An error in an enrichment query or in a destination callback is logged with the standing-query and output names. It never crashes the manager and never stops the other outputs.
 - `{:callback, fun}` is the only destination in the MVP; the shape leaves room for others.
 
@@ -848,7 +848,7 @@ StreamingGraph.Testing.wait_for_quiescence(graph_id, timeout_in_milliseconds \\ 
 - `parameters` is a map of `String.t() => term()`. `options` are the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
 - `definition` is the map shown in section 11.2. A malformed definition (an unknown mode, a missing name, or an output without a destination) returns `{:error, {:invalid_definition, description}}`.
 - `source` is an ingest strategy struct (section 11.1), e.g. `%StreamingGraph.Ingest.NDJSONFile{path: path}`.
-- The application supervision tree starts only the shared `StreamingGraph.Graphs` registry, the shared `StreamingGraph.TaskSupervisor`, and the optional parser port; hosts start graphs with `StreamingGraph.start_graph/1` or a `StreamingGraph.Graph.Supervisor` child (section 5.2).
+- The application supervision tree starts only the shared `StreamingGraph.Graphs` registry and the optional parser port; hosts start graphs with `StreamingGraph.start_graph/1` or a `StreamingGraph.Graph.Supervisor` child (section 5.2).
 - Every graph-scoped entry point takes the graph id as its first argument.
 
 ---
@@ -873,6 +873,7 @@ lib/streaming_graph/standing_query/manager.ex
 lib/streaming_graph/standing_query/registry.ex
 lib/streaming_graph/standing_query/patterns.ex hand-built patterns for tests
 lib/streaming_graph/standing_query/output.ex   per-match enrichment and delivery (M6, section 11.2)
+lib/streaming_graph/task_supervisor.ex         per-graph delivery-task supervisor (M6, section 5)
 lib/streaming_graph/cypher.ex                  parse, validate, parse_and_lower_standing_query/2, parse_and_lower_one_shot_query/2 (M6), default catalog
 lib/streaming_graph/cypher/parser.ex           Cypher.Parser behaviour
 lib/streaming_graph/cypher/parser/decypher_port.ex   Port adapter for tools/cypher_ast_port

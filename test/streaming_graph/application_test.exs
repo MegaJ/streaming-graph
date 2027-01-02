@@ -16,19 +16,28 @@ defmodule StreamingGraph.ApplicationTest do
     :ok = PrivateGraph.start!(@graph_id)
   end
 
-  test "the graphs registry, task supervisor, and parser are the only children started at boot" do
+  test "the graphs registry and parser are the only children started at boot" do
     children = Supervisor.which_children(StreamingGraph.Supervisor)
     child_names = Enum.map(children, &elem(&1, 0))
 
     # Supervisor.which_children/1 reports children in reverse start order.
     assert child_names == [
              DecypherPort,
-             StreamingGraph.TaskSupervisor,
              StreamingGraph.Graphs
            ]
 
     assert {:error, {:already_started, supervisor_pid}} = Application.start(:normal, [])
     assert supervisor_pid == Process.whereis(StreamingGraph.Supervisor)
+  end
+
+  test "the graph's task supervisor registers under {graph_id, :task_supervisor}" do
+    supervisor_pid = StreamingGraph.Graphs.fetch_component(@graph_id, :task_supervisor)
+
+    assert Process.alive?(supervisor_pid)
+    assert DynamicSupervisor.which_children(supervisor_pid) == []
+
+    # Delivery tasks are per graph: no shared, atom-named task supervisor exists.
+    refute Process.whereis(StreamingGraph.TaskSupervisor)
   end
 
   describe "decypher_parser_child_specs/1" do

@@ -1,6 +1,6 @@
 # Standing-query outputs (docs/ARCHITECTURE.md section 11.2): per-match
 # enrichment and delivery outside the manager process. Each output runs one
-# task under StreamingGraph.TaskSupervisor, covered by the graph's
+# task under the graph's task supervisor, covered by the graph's
 # InFlightCounter so Testing.wait_for_quiescence/2 waits for delivery.
 
 defmodule StreamingGraph.StandingQuery.Output do
@@ -8,17 +8,17 @@ defmodule StreamingGraph.StandingQuery.Output do
   One standing-query output: an optional enrichment plan plus the destination
   that receives its rows.
 
-  `deliver_match/4` starts one task per output under
-  `StreamingGraph.TaskSupervisor`. The task increments the graph's
-  `InFlightCounter`, runs the enrichment plan with the match bound to
-  `parameter_name` (default `"that"`), invokes the `{:callback, fun}`
-  destination with every resulting row, and decrements the counter in an
-  `after` block. Without an enrichment plan the match row itself is delivered.
-  Evaluation errors in the enrichment plan and failures in the destination
-  callback are logged with the standing-query and output names and never
-  escape the task; a task crash (for example a graph shutting down
-  mid-lookup) is contained by `StreamingGraph.TaskSupervisor` and still
-  drains the counter.
+  `deliver_match/4` starts one task per output under the graph's task
+  supervisor (`StreamingGraph.Graphs` component `{graph_id, :task_supervisor}`).
+  The task increments the graph's `InFlightCounter`, runs the enrichment plan
+  with the match bound to `parameter_name` (default `"that"`), invokes the
+  `{:callback, fun}` destination with every resulting row, and decrements the
+  counter in an `after` block. Without an enrichment plan the match row itself
+  is delivered. Evaluation errors in the enrichment plan and failures in the
+  destination callback are logged with the standing-query and output names and
+  never escape the task; a task crash (for example a graph shutting down
+  mid-lookup) is contained by the graph's task supervisor and still drains
+  the counter.
   """
 
   alias StreamingGraph.Cypher.Error
@@ -84,13 +84,15 @@ defmodule StreamingGraph.StandingQuery.Output do
   # Increments the counter before scheduling the task so the match's own
   # counter decrement in the manager can never race the task's increment and
   # let quiescence read zero before delivery starts. The task decrements it in
-  # its `after` block no matter how the delivery ends.
+  # its `after` block no matter how the delivery ends. The task runs under the
+  # graph's own task supervisor, resolved per use through `Graphs` (section 5).
   @spec start_delivery_task(delivery()) :: :ok
   defp start_delivery_task(delivery) do
     graph_id = delivery.graph_id
     :ok = InFlightCounter.increment(graph_id)
+    task_supervisor = Graphs.fetch_component(graph_id, :task_supervisor)
 
-    case Task.Supervisor.start_child(StreamingGraph.TaskSupervisor, fn ->
+    case Task.Supervisor.start_child(task_supervisor, fn ->
            try do
              deliver_output(delivery)
            after
