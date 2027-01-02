@@ -810,7 +810,7 @@ StreamingGraph.ingest_records(graph_id, source, ingest_query_text, options \\ []
   })
 ```
 
-- The standing query is a **standalone component**: it watches the graph and records matches, and it forces neither an enrichment nor a destination to exist. A standing query with no destination is not a half-built feature — detection with recorded, observable matches is the whole contract (section 8.7: the manager stores matches; `Manager.matches/2` reads them).
+- The standing query is a **standalone component**: it watches the graph and records matches, and it forces neither an enrichment nor a destination to exist. A standing query with no destination is not a half-built feature — detection with recorded, observable matches is the whole contract (section 8.7: the manager stores matches; `StreamingGraph.matches/2` reads them).
 - `query` is lowered once with `Cypher.parse_and_lower_standing_query/2` at registration. `mode` must be `:distinct_id`. The `standing_query_id` is the query's `name` (a stable id provider is tracked separately as sg-jj9).
 - The definition takes exactly `:name`, `:query`, and `:mode`; unknown keys (including `outputs` or `enrichment_query` from the pre-decoupling shape) are rejected with `{:error, {:invalid_definition, description}}` so a silently dropped destination can never look like a successful registration.
 - **Composition is future work, and its shape is already decided.** Enrichment (a one-shot query run per match) and destinations (terminal callbacks, later egress sinks) are separate components, composed by a *pipeline*: a tree of steps rooted at a standing query, executing a match by fanning out in parallel down the tree. That design lives in `docs/domains/egress.md` (issue #189); the MVP builds none of it. When it lands, `register_standing_query/2` keeps exactly this detection-only shape — the pipeline is a separate public API taking a whole-pipeline map, so the standing query never grows enrichment or output keys again.
@@ -825,6 +825,7 @@ StreamingGraph.run_query(graph_id, query_text, parameters \\ %{}, options \\ [])
 StreamingGraph.register_standing_query(graph_id, definition) ::
   {:ok, StandingQuery.standing_query_id()}
   | {:error, StreamingGraph.Cypher.Error.t() | {:invalid_definition, description}}
+StreamingGraph.matches(graph_id, standing_query_id) :: [match]
 StreamingGraph.ingest_records(graph_id, source, ingest_query_text, options \\ []) ::
   {:ok, StreamingGraph.Ingest.summary()} | {:error, StreamingGraph.Cypher.Error.t() | term()}
 StreamingGraph.Testing.wait_for_quiescence(graph_id, timeout_in_milliseconds \\ 5_000)
@@ -833,6 +834,7 @@ StreamingGraph.Testing.wait_for_quiescence(graph_id, timeout_in_milliseconds \\ 
 - A `row` is a map of column name to Cypher value (section 9.1); a node value is its 16-byte node id.
 - `parameters` is a map of `String.t() => term()`. `options` are the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
 - `definition` is the map shown in section 11.2: `:name`, `:query`, and `:mode` (`:distinct_id`). A malformed definition (an unknown mode, a missing name, or an unknown key) returns `{:error, {:invalid_definition, description}}`.
+- `matches/2` is the thin public read of a standing query's recorded matches, in emission order (section 11.2).
 - `source` is an ingest strategy struct (section 11.1), e.g. `%StreamingGraph.Ingest.NDJSONFile{path: path}`.
 - The application supervision tree starts only the shared `StreamingGraph.Graphs` registry and the optional parser port; hosts start graphs with `StreamingGraph.start_graph/1` or a `StreamingGraph.Graph.Supervisor` child (section 5.2).
 - Every graph-scoped entry point takes the graph id as its first argument.

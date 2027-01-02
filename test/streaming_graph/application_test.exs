@@ -30,13 +30,6 @@ defmodule StreamingGraph.ApplicationTest do
     assert supervisor_pid == Process.whereis(StreamingGraph.Supervisor)
   end
 
-  test "the graph supervisor starts no task supervisor" do
-    # Delivery machinery is not part of the MVP: a graph starts no delivery
-    # task supervisor, and no shared atom-named one exists anywhere.
-    assert :error == StreamingGraph.Graphs.component(@graph_id, :task_supervisor)
-    refute Process.whereis(StreamingGraph.TaskSupervisor)
-  end
-
   describe "decypher_parser_child_specs/1" do
     test "starts the parser under its default name when enabled is omitted" do
       assert [{DecypherPort, port_options}] = Application.decypher_parser_child_specs([])

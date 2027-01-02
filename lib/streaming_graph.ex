@@ -99,6 +99,17 @@ defmodule StreamingGraph do
   end
 
   @doc """
+  Returns the matches recorded for `standing_query_id` in `graph_id`, in
+  emission order — the observable result of a detection-only standing query
+  (section 11.2). A thin delegation to the manager's store; library users
+  never need to reach into `StandingQuery.Manager`.
+  """
+  @spec matches(Graphs.graph_id(), StandingQuery.standing_query_id()) :: [Manager.match()]
+  def matches(graph_id, standing_query_id) when is_binary(graph_id) do
+    Manager.matches(graph_id, standing_query_id)
+  end
+
+  @doc """
   Ingests records from `source` into `graph_id` using `ingest_query_text`,
   returning a summary.
 

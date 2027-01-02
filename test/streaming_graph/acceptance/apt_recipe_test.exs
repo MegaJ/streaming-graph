@@ -3,11 +3,15 @@ defmodule StreamingGraph.StandingQueryDetectionAcceptanceTest do
 
   alias StreamingGraph.Ingest.NDJSONFile
   alias StreamingGraph.NodeId
-  alias StreamingGraph.StandingQuery.Manager
   alias StreamingGraph.Testing
   alias StreamingGraph.Testing.PrivateGraph
   alias StreamingGraph.Testing.SyntheticAptRecords
   alias StreamingGraph.Testing.Tier0Queries
+
+  # TODO(sg-zhn.10, pipeline PRs): with pipeline support this test grows the
+  # enrichment and egress legs — the enrichment query creates the NEXT edges
+  # and returns url/writerId/destinationId rows delivered to a destination,
+  # completing the section 2.3 MVP acceptance. Detection-only until then.
 
   @graph_id PrivateGraph.unique_id("standing-query-detection-acceptance-test")
   @standing_query_name "exfiltration-detection"
@@ -47,7 +51,7 @@ defmodule StreamingGraph.StandingQueryDetectionAcceptanceTest do
     # Detection only: the standing query records the match, and nothing is
     # delivered anywhere. Enrichment and destinations arrive with pipelines
     # (docs/domains/egress.md, issue #189).
-    assert Manager.matches(@graph_id, @standing_query_name) == [
+    assert StreamingGraph.matches(@graph_id, @standing_query_name) == [
              %{"fileId" => node_ids.file}
            ]
   end
@@ -70,7 +74,7 @@ defmodule StreamingGraph.StandingQueryDetectionAcceptanceTest do
     # The standing query's pattern does not constrain event times, so the
     # inverted sequence still satisfies it. Filtering by time is the
     # enrichment's job — a pipeline concern, not a detection concern.
-    assert Manager.matches(@graph_id, @standing_query_name) == [
+    assert StreamingGraph.matches(@graph_id, @standing_query_name) == [
              %{"fileId" => node_ids.file}
            ]
   end

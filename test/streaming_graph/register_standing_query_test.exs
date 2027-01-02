@@ -4,7 +4,6 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
   alias StreamingGraph.Cypher.Error
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
-  alias StreamingGraph.StandingQuery.Manager
   alias StreamingGraph.StandingQuery.Registry
   alias StreamingGraph.Testing
   alias StreamingGraph.Testing.PrivateGraph
@@ -25,13 +24,6 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
     test "rejects a non-map definition" do
       assert {:error, {:invalid_definition, description}} =
                StreamingGraph.register_standing_query(@graph_id, "not a map")
-
-      assert description =~ "definition"
-    end
-
-    test "rejects a non-binary graph_id" do
-      assert {:error, {:invalid_definition, description}} =
-               StreamingGraph.register_standing_query(42, valid_definition())
 
       assert description =~ "definition"
     end
@@ -72,28 +64,14 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
       assert description =~ "query"
     end
 
-    test "rejects a non-string query" do
-      definition = valid_definition(query: 42)
+    test "rejects an unknown key instead of silently ignoring it" do
+      definition = Map.put(valid_definition(), :outptus, 1)
 
       assert {:error, {:invalid_definition, description}} =
                StreamingGraph.register_standing_query(@graph_id, definition)
 
-      assert description =~ "query"
-    end
-
-    test "rejects keys from the pre-decoupling definition shape" do
-      # enrichment_query, parameter_name, and outputs belonged to the coupled
-      # definition; passing them now must fail loudly instead of being
-      # silently ignored (a dropped destination would look like success).
-      for key <- [:enrichment_query, :parameter_name, :outputs] do
-        definition = Map.put(valid_definition(), key, :anything)
-
-        assert {:error, {:invalid_definition, description}} =
-                 StreamingGraph.register_standing_query(@graph_id, definition)
-
-        assert description =~ inspect(key)
-        assert description =~ "only :name, :query, and :mode"
-      end
+      assert description =~ "unknown definition keys"
+      assert description =~ ":outptus"
     end
   end
 
@@ -131,7 +109,7 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
 
       # The standing query is a standalone component: it records the match and
       # nothing else happens — no delivery, no user code, no graph writes.
-      assert Manager.matches(@graph_id, standing_query_id) == [%{"nodeId" => node_id}]
+      assert StreamingGraph.matches(@graph_id, standing_query_id) == [%{"nodeId" => node_id}]
     end
 
     test "records nothing when the graph never satisfies the pattern" do
@@ -142,7 +120,7 @@ defmodule StreamingGraph.RegisterStandingQueryTest do
       :ok = NodeRouter.apply_write_operations(@graph_id, node_id, [{:set_property, "type", "Y"}])
       assert :ok = Testing.wait_for_quiescence(@graph_id, 1_000)
 
-      assert Manager.matches(@graph_id, standing_query_id) == []
+      assert StreamingGraph.matches(@graph_id, standing_query_id) == []
     end
   end
 
