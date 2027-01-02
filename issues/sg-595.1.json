@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "MegaJ",
   "blocked_by": [],
   "blocks": [
     "sg-595.3",
@@ -13,8 +13,8 @@
   "labels": [],
   "parent": "sg-595",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Persistence P1.1: Store behaviour + lifecycle, Memory adapter, envelope, JSON codec",
   "type": "task",
-  "updated_at": "2027-01-01T10:38:09Z"
+  "updated_at": "2027-01-02T12:26:07Z"
 }
