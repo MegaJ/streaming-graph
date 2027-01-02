@@ -13,6 +13,12 @@
   "id": "sg-595.1",
   "labels": [],
   "parent": "sg-595",
+  "comments": [
+    {
+      "text": "Landed on branch sg-595.1/persistence-store-foundation. Key decisions recorded for review: (1) journal records carry their graph_seq inside the record (batch tagged per section 8.2, marker seq inserted), keyed by seq in the store; (2) node ids inside the Cypher value space are tagged {\"__t\":\"node_id\",\"id\":\"\u003chex\u003e\"} because a 16-byte node id and a 16-character string are both plain binaries to the BEAM, and value maps with a reserved __t key are rejected at the write boundary; (3) compiled regexes are persisted as source+opts and recompiled on decode — reload instead of recompile holds for plans, the regex is the one rebuilt leaf; (4) struct keys in maps encode as Jason text of the tagged struct form; (5) a graph reuses an already-running store via :ignore (host-owned/test-owned stores outlive graphs, section 10.2 requirement 2), and stop_graph/list_graph_ids treat :persistence_store as graph-independent; (6) Memory is the default adapter for graphs until RocksDB lands (sg-595.6).",
+      "timestamp": "2027-01-02T13:37:10Z"
+    }
+  ],
   "priority": 2,
   "status": "closed",
   "title": "Persistence P1.1: Store behaviour + lifecycle, Memory adapter, envelope, JSON codec",
