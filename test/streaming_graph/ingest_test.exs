@@ -25,6 +25,7 @@ defmodule StreamingGraph.IngestTest do
   alias StreamingGraph.Testing
   alias StreamingGraph.Testing.PrivateGraph
   alias StreamingGraph.Testing.SyntheticAptRecords
+  alias StreamingGraph.Testing.Tier0Queries
 
   @graph_id PrivateGraph.unique_id("ingest-test")
 
@@ -32,28 +33,10 @@ defmodule StreamingGraph.IngestTest do
 
   @moduletag :tmp_dir
 
-  @endpoint_ingest_query ~S"""
-  MATCH (process), (event), (object)
-  WHERE id(process) = idFrom("process", $that.pid)
-    AND id(event) = idFrom("endpoint_event", $that)
-    AND id(object) = idFrom("object", $that.object)
-  SET process:Process, process.pid = $that.pid,
-      event:EndpointEvent, event.type = $that.event_type, event.time = $that.time,
-      object.data = $that.object
-  CREATE (process)-[:EVENT]->(event)-[:EVENT]->(object)
-  """
-
-  @network_ingest_query ~S"""
-  MATCH (source), (destination), (event)
-  WHERE id(source) = idFrom("endpoint", $that.src_ip + ":" + $that.src_port)
-    AND id(destination) = idFrom("endpoint", $that.dst_ip + ":" + $that.dst_port)
-    AND id(event) = idFrom("network_event", $that)
-  SET source.address = $that.src_ip + ":" + $that.src_port, source:Endpoint,
-      destination.address = $that.dst_ip + ":" + $that.dst_port, destination:Endpoint,
-      event.proto = $that.proto, event.time = $that.time, event.detail = $that.detail,
-      event:NetworkTraffic
-  CREATE (source)-[:NET_TRAFFIC]->(event)-[:NET_TRAFFIC]->(destination)
-  """
+  # The tier-0 ingest queries verbatim from the spec, shared with the other
+  # tests that execute them.
+  @endpoint_ingest_query Tier0Queries.endpoint_ingest_query()
+  @network_ingest_query Tier0Queries.network_ingest_query()
 
   @custom_parameter_query ~S"""
   MATCH (node)
