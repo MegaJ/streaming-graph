@@ -4,15 +4,31 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
   import ExUnit.CaptureLog
 
   alias StreamingGraph.Graphs
+  alias StreamingGraph.Ingest.NDJSONFile
   alias StreamingGraph.NodeId
   alias StreamingGraph.NodeRouter
   alias StreamingGraph.StandingQuery.Manager
   alias StreamingGraph.Testing
   alias StreamingGraph.Testing.PrivateGraph
+  alias StreamingGraph.Testing.SyntheticAptRecords
 
   @graph_id PrivateGraph.unique_id("standing-query-output-acceptance-test")
-  @prefix "standing-query-output-acceptance-test"
   @standing_query_name "exfiltration-detection"
+  @planted_file "/tmp/miscellaneous.data"
+
+  # The section 10.2 endpoint ingest query. The fixture builds the graph the
+  # way users do — records through the ingest pipeline — so the acceptance
+  # test exercises ingest, the standing query, and enrichment end to end.
+  @ingest_query ~S"""
+  MATCH (process), (event), (object)
+  WHERE id(process) = idFrom("process", $that.pid)
+    AND id(event) = idFrom("endpoint_event", $that)
+    AND id(object) = idFrom("object", $that.object)
+  SET process:Process, process.pid = $that.pid,
+      event:EndpointEvent, event.type = $that.event_type, event.time = $that.time,
+      object.data = $that.object
+  CREATE (process)-[:EVENT]->(event)-[:EVENT]->(object)
+  """
 
   @standing_query ~S"""
   MATCH (write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event),
@@ -43,7 +59,7 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
 
   test "delivers one url row and creates the NEXT edges" do
     test_pid = self()
-    node_ids = build_exfiltration_graph(@graph_id)
+    node_ids = ingest_exfiltration_records()
 
     definition = %{
       name: @standing_query_name,
@@ -80,7 +96,7 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
 
   test "a raising destination callback neither crashes the manager nor stops other outputs" do
     test_pid = self()
-    node_ids = build_exfiltration_graph(@graph_id)
+    node_ids = ingest_exfiltration_records()
 
     definition = %{
       name: @standing_query_name,
@@ -124,7 +140,7 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
     test_pid = self()
 
     node_ids =
-      build_exfiltration_graph(@graph_id, %{write: 30, read: 20, delete: 40, send: 50})
+      ingest_exfiltration_records(%{write: 30, read: 20, delete: 40, send: 50})
 
     definition = %{
       name: @standing_query_name,
@@ -151,59 +167,58 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
     refute_received {:delivered, _row}
   end
 
-  # Builds the exfiltration fixture through the public one-shot write path so
-  # the test exercises the same graph shape ingest produces.
-  defp build_exfiltration_graph(graph_id, times \\ %{write: 10, read: 20, delete: 30, send: 40}) do
-    node_ids = %{
-      writer: NodeId.from_values([@prefix, "writer"]),
-      write_event: NodeId.from_values([@prefix, "write_event"]),
-      file: NodeId.from_values([@prefix, "file"]),
-      read_event: NodeId.from_values([@prefix, "read_event"]),
-      process: NodeId.from_values([@prefix, "process"]),
-      delete_event: NodeId.from_values([@prefix, "delete_event"]),
-      send_event: NodeId.from_values([@prefix, "send_event"]),
-      destination: NodeId.from_values([@prefix, "destination"])
+  # Ingests the planted exfiltration sequence through the section 10.2
+  # endpoint ingest query — the same pathway users build graphs with. Four
+  # records are the exact subset that lets the standing query fire (the APT
+  # recipe's planted sequence: one WRITE by one process, then READ, DELETE,
+  # and SEND by the same other process). Node ids are deterministic because
+  # `idFrom` hashes the record values.
+  defp ingest_exfiltration_records(times \\ %{write: 10, read: 20, delete: 30, send: 40}) do
+    records = %{
+      write: %{
+        "pid" => "excel",
+        "event_type" => "WRITE",
+        "object" => @planted_file,
+        "time" => times.write,
+        "sequence" => "s1"
+      },
+      read: %{
+        "pid" => "ntclean",
+        "event_type" => "READ",
+        "object" => @planted_file,
+        "time" => times.read,
+        "sequence" => "s2"
+      },
+      delete: %{
+        "pid" => "ntclean",
+        "event_type" => "DELETE",
+        "object" => @planted_file,
+        "time" => times.delete,
+        "sequence" => "s3"
+      },
+      send: %{
+        "pid" => "ntclean",
+        "event_type" => "SEND",
+        "object" => "10.1.2.3:9000",
+        "time" => times.send,
+        "sequence" => "s4"
+      }
     }
 
-    write_event_properties(graph_id, {node_ids.write_event, "WRITE", times.write})
-    write_event_properties(graph_id, {node_ids.read_event, "READ", times.read})
-    write_event_properties(graph_id, {node_ids.delete_event, "DELETE", times.delete})
-    write_event_properties(graph_id, {node_ids.send_event, "SEND", times.send})
+    path = Path.join(System.tmp_dir!(), "apt-recipe-#{System.unique_integer()}.ndjson")
+    on_exit(fn -> File.rm(path) end)
+    File.write!(path, SyntheticAptRecords.to_ndjson!(Map.values(records)))
 
-    for {source, target} <- [
-          {:writer, :write_event},
-          {:write_event, :file},
-          {:read_event, :file},
-          {:process, :read_event},
-          {:delete_event, :file},
-          {:process, :delete_event},
-          {:process, :send_event},
-          {:send_event, :destination}
-        ] do
-      create_event_edge(graph_id, Map.fetch!(node_ids, source), Map.fetch!(node_ids, target))
-    end
+    assert {:ok, %{records: 4, applied: 4, malformed_lines: 0, failed: 0}} =
+             StreamingGraph.ingest_records(@graph_id, %NDJSONFile{path: path}, @ingest_query)
 
-    node_ids
-  end
-
-  defp write_event_properties(graph_id, {node_id, type, time}) do
-    assert {:ok, []} =
-             StreamingGraph.run_query(
-               graph_id,
-               "MATCH (n) WHERE id(n) = $id SET n.type = $type, n.time = $time",
-               %{"id" => node_id, "type" => type, "time" => time}
-             )
-  end
-
-  defp create_event_edge(graph_id, source_id, target_id) do
-    assert {:ok, []} =
-             StreamingGraph.run_query(
-               graph_id,
-               "MATCH (source), (target) " <>
-                 "WHERE id(source) = $sourceId AND id(target) = $targetId " <>
-                 "CREATE (source)-[:EVENT]->(target)",
-               %{"sourceId" => source_id, "targetId" => target_id}
-             )
+    %{
+      file: NodeId.from_values(["object", @planted_file]),
+      write_event: NodeId.from_values(["endpoint_event", records.write]),
+      read_event: NodeId.from_values(["endpoint_event", records.read]),
+      delete_event: NodeId.from_values(["endpoint_event", records.delete]),
+      send_event: NodeId.from_values(["endpoint_event", records.send])
+    }
   end
 
   defp next_neighbors(node_id, direction) do
