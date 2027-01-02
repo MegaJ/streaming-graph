@@ -11,24 +11,16 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
   alias StreamingGraph.Testing
   alias StreamingGraph.Testing.PrivateGraph
   alias StreamingGraph.Testing.SyntheticAptRecords
+  alias StreamingGraph.Testing.Tier0Queries
 
   @graph_id PrivateGraph.unique_id("standing-query-output-acceptance-test")
   @standing_query_name "exfiltration-detection"
   @planted_file "/tmp/miscellaneous.data"
 
-  # The section 10.2 endpoint ingest query. The fixture builds the graph the
-  # way users do — records through the ingest pipeline — so the acceptance
-  # test exercises ingest, the standing query, and enrichment end to end.
-  @ingest_query ~S"""
-  MATCH (process), (event), (object)
-  WHERE id(process) = idFrom("process", $that.pid)
-    AND id(event) = idFrom("endpoint_event", $that)
-    AND id(object) = idFrom("object", $that.object)
-  SET process:Process, process.pid = $that.pid,
-      event:EndpointEvent, event.type = $that.event_type, event.time = $that.time,
-      object.data = $that.object
-  CREATE (process)-[:EVENT]->(event)-[:EVENT]->(object)
-  """
+  # The fixture builds the graph the way users do — records through the
+  # ingest pipeline — so the acceptance test exercises ingest, the standing
+  # query, and enrichment end to end.
+  @ingest_query Tier0Queries.endpoint_ingest_query()
 
   @standing_query ~S"""
   MATCH (write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event),
