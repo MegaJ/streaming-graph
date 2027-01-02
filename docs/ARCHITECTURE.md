@@ -822,7 +822,7 @@ StreamingGraph.ingest_records(graph_id, source, ingest_query_text, options \\ []
 - `query` is lowered once with `Cypher.parse_and_lower_standing_query/2` at registration. An optional `enrichment_query` is also lowered once at registration, into the shared `Expression` IR (section 10.6) plus the pattern, filters, and projections it needs. `mode` must be `:distinct_id`. The `standing_query_id` is the query's `name` (a stable id provider is tracked separately as sg-jj9).
 - On a match the manager records it and invokes its `on_match` callback; `register_standing_query/1` builds that callback from the outputs. **Enrichment and delivery never run in the manager process.** For each output the callback starts a task under `StreamingGraph.TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/2` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task calls the destination callback with every row and decrements the counter in an `after` block.
 - An error in an enrichment query or in a destination callback is logged with the standing-query and output names. It never crashes the manager and never stops the other outputs.
-- `{:callback, fun}` is the only destination in the MVP; the shape leaves room for others.
+- `{:callback, fun}` is the only destination in the MVP; the shape leaves room for others. Destination adapters, delivery semantics (at-least-once, retries, dead-lettering), and milestones are designed in [domains/egress.md](domains/egress.md).
 
 ---
 
@@ -996,7 +996,7 @@ graph LR
   a --> f["M6.12 sample data (deferrable)"]
 ```
 
-**M7 (post-MVP).** Tiers 1-3 of the parser, persistence, historical queries, an HTTP API compatible with a graph exploration UI, `MULTIPLE_VALUES` mode. The persistence design lives in [`docs/domains/persistence.md`](domains/persistence.md) (ticket sg-k4j).
+**M7 (post-MVP).** Tiers 1-3 of the parser, persistence, historical queries, an HTTP API compatible with a graph exploration UI, `MULTIPLE_VALUES` mode. The persistence design lives in [`docs/domains/persistence.md`](domains/persistence.md) (ticket sg-k4j); egress destinations and the result read surface are planned in [domains/egress.md](domains/egress.md).
 
 ---
 
