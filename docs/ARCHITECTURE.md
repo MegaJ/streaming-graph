@@ -47,15 +47,14 @@ This document is written for a coding agent. Work milestone by milestone (sectio
 - **One-shot queries**, including ingest queries and result-enrichment queries.
 - **Standing queries** in `DISTINCT_ID` mode over tree-shaped patterns.
 - Ingest driven by an ingest query through source strategies (NDJSON file in M6; other file formats and stream sources later).
-- Output of standing-query matches to a callback, optionally after an enrichment query.
 
 ### 2.2 MVP: out (do not build yet)
 
-REST API, exploration UI, persistence/journals/snapshots, historical (time-travel) queries, recipes (YAML), Kafka and other ingest sources, clustering, `MULTIPLE_VALUES` mode, atomic property procedures (`int.add` and friends), Gremlin, LLM procedures.
+REST API, exploration UI, persistence/journals/snapshots, historical (time-travel) queries, recipes (YAML), Kafka and other ingest sources, clustering, `MULTIPLE_VALUES` mode, atomic property procedures (`int.add` and friends), Gremlin, LLM procedures, and standing-query composition — enrichment and destination steps organized as pipelines (`docs/domains/egress.md`, issue #189).
 
 ### 2.3 MVP acceptance
 
-A default-suite test ingests synthetic endpoint and network events (section 14.3), registers the exfiltration standing query, and observes **exactly one** match, for the correct file node. The enrichment query then creates `NEXT` edges and returns a URL-shaped string. The same assertion may be run manually against the published sample data as a local sanity check; the sample data is never downloaded by the default suite or committed.
+A default-suite test ingests synthetic endpoint and network events (section 14.3), registers the exfiltration standing query, and observes **exactly one** match, for the correct file node. The full acceptance — an enrichment query creating `NEXT` edges and returning a URL-shaped string, delivered to a destination — lands with pipeline composition (`docs/domains/egress.md`), not in the MVP. The same assertion may be run manually against the published sample data as a local sanity check; the sample data is never downloaded by the default suite or committed.
 
 ---
 
@@ -129,7 +128,6 @@ StreamingGraph.Application
 StreamingGraph.Graph.Supervisor (one per graph id; started by the host)
 ├── StreamingGraph.NodeRegistry                   (Registry, unique keys: node_id)
 ├── StreamingGraph.NodeSupervisor                 (DynamicSupervisor, restart: :temporary)
-├── StreamingGraph.TaskSupervisor                 (DynamicSupervisor for the graph's delivery tasks)
 ├── StreamingGraph.StandingQuery.Registry         (ETS table, read-only for nodes)
 ├── StreamingGraph.StandingQuery.Manager          (GenServer)
 └── StreamingGraph.InFlightCounter                (:atomics ref, for quiescence)
@@ -170,7 +168,7 @@ Stopping a managed graph kills its supervisor: the graph's ETS table, its `:atom
 
 #### Per graph vs shared
 
-- **Per graph:** `NodeRegistry` (a registry process owning an unnamed `:public` ETS table keyed by `node_id` only, implementing the `:via` callbacks for node processes), `NodeSupervisor`, `TaskSupervisor` (the graph's delivery tasks run under it, so stopping a graph takes its in-flight deliveries down with it and graphs never share one task pool), `StandingQuery.Registry` (an unnamed `:public` ETS table owned by the per-graph registry process), `StandingQuery.Manager`, `InFlightCounter`, all supervised by that graph's `StreamingGraph.Graph.Supervisor`.
+- **Per graph:** `NodeRegistry` (a registry process owning an unnamed `:public` ETS table keyed by `node_id` only, implementing the `:via` callbacks for node processes), `NodeSupervisor`, `StandingQuery.Registry` (an unnamed `:public` ETS table owned by the per-graph registry process), `StandingQuery.Manager`, `InFlightCounter`, all supervised by that graph's `StreamingGraph.Graph.Supervisor`.
 - **Shared across graphs:** `StreamingGraph.Graphs` (the atom-named directory registry) and the stateless decypher port (a single named server).
 
 Per-graph processes are **never** registered under dynamic atoms. `NodeRegistry` is named `{:via, Registry, {StreamingGraph.Graphs, {graph_id, :node_registry}}}`, and its ETS table ref is registered in `Graphs` under `{graph_id, :node_table}`. Each node process is then named `{:via, StreamingGraph.NodeRegistry, {node_table, node_id}}`, so node keys are just `node_id`.
@@ -261,7 +259,7 @@ Evaluation rules, implemented in `Cypher.Values` and `OneShot.Expression` (secti
 
 ## 8. Standing queries
 
-The subscription protocol never writes graph data: nodes create their own subscriptions and exchange answers about the physical graph. (A standing query's outputs may later run an enrichment query, section 11, which writes edges through the executor like any other caller — that is a caller creating an edge, not the subscription protocol writing.) The distinction from edge creation is in section 6.1 and the glossary.
+The subscription protocol never writes graph data: nodes create their own subscriptions and exchange answers about the physical graph. (An enrichment query run per match — a future pipeline step, section 11.2 — would write edges through the executor like any other caller; that is a caller creating an edge, not the subscription protocol writing.) The distinction from edge creation is in section 6.1 and the glossary.
 
 ### 8.1 What is supported (MVP, `DISTINCT_ID` mode)
 
@@ -783,7 +781,7 @@ Rules: a chained comparison (`a < b < c`) is `:unsupported` in tier 0. `IS NULL`
 
 ---
 
-## 11. Ingest and outputs
+## 11. Ingest and standing queries
 
 ### 11.1 Ingest
 
@@ -801,30 +799,21 @@ StreamingGraph.ingest_records(graph_id, source, ingest_query_text, options \\ []
 - The call returns only after every record's writes have been applied, because the executor's writes are synchronous (section 9.5). Standing-query cascades may still be running; `Testing.wait_for_quiescence/2` waits for them.
 - Blank NDJSON lines are skipped. Malformed source items (for example malformed JSON lines) are counted and logged with their origin; they are not fatal. A record whose plan fails (a missing parameter, for example) is logged with its origin and counted as failed; it does not abort the ingest.
 - The summary is `%{records: n, applied: n, malformed_lines: n, failed: n}`: `records` counts decoded records, `applied` the records whose plan ran without error, `malformed_lines` counts source items that could not be decoded into records.
-### 11.2 Standing query outputs
+### 11.2 Standing queries
 
 ```elixir
 {:ok, standing_query_id} =
-  StreamingGraph.register_standing_query(%{
+  StreamingGraph.register_standing_query(graph_id, %{
     name: "exfiltration-detection",
     query: standing_query_text,
-    mode: :distinct_id,
-    enrichment_query: enrichment_query_text,     # optional, one per standing query
-    parameter_name: "that",                      # optional, default "that"
-    outputs: [
-      %{
-        name: "stolen-data",
-        destination: {:callback, fn row -> ... end}
-      }
-    ]
+    mode: :distinct_id
   })
 ```
 
-- `query` is lowered once with `Cypher.parse_and_lower_standing_query/2` at registration. The optional `enrichment_query` is also lowered once at registration, into the shared `Expression` IR (section 10.6) plus the pattern, filters, and projections it needs. **Enrichment is compute, and there is one enrichment per standing query**: it derives rows from a match (and writes any `CREATE`-produced edges) once, and the rows fan out to every output's destination. A standing query that needs several enrichments bundles them in the same Cypher query today; a composable enrichment/destination pipeline is future work, designed in `docs/domains/egress.md` (issue #189). `mode` must be `:distinct_id`. The `standing_query_id` is the query's `name` (a stable id provider is tracked separately as sg-jj9).
-- The graph id is the first argument (`StreamingGraph.register_standing_query(graph_id, definition)`), matching every graph-scoped entry point (section 5.2).
-- On a match the manager records it and invokes its `on_match` callback; `register_standing_query/2` builds that callback from the compiled enrichment plan and the outputs. **Enrichment and delivery never run in the manager process.** The callback starts one task per match under the graph's `TaskSupervisor` that increments `InFlightCounter` (so `Testing.wait_for_quiescence/2` covers delivery), then runs the enrichment query centrally with the match bound to `parameter_name`: the task is the only caller, holds the matched node ids, collects the remaining bindings by asking `NodeRouter` for snapshots along the pattern's edges, applies the filters, evaluates the projections with the shared expression evaluator, and writes any `CREATE`-produced edges with the same `NodeRouter` operations as any other caller. Without an enrichment query the match row is the only row. The task fans every row to every output destination and decrements the counter in an `after` block.
-- An error in the enrichment query or in a destination callback is logged with the standing-query and output names. It never crashes the manager and never stops the other outputs.
-- `{:callback, fun}` is the only destination in the MVP; the shape leaves room for others.
+- The standing query is a **standalone component**: it watches the graph and records matches, and it forces neither an enrichment nor a destination to exist. A standing query with no destination is not a half-built feature — detection with recorded, observable matches is the whole contract (section 8.7: the manager stores matches; `Manager.matches/2` reads them).
+- `query` is lowered once with `Cypher.parse_and_lower_standing_query/2` at registration. `mode` must be `:distinct_id`. The `standing_query_id` is the query's `name` (a stable id provider is tracked separately as sg-jj9).
+- The definition takes exactly `:name`, `:query`, and `:mode`; unknown keys (including `outputs` or `enrichment_query` from the pre-decoupling shape) are rejected with `{:error, {:invalid_definition, description}}` so a silently dropped destination can never look like a successful registration.
+- **Composition is future work, and its shape is already decided.** Enrichment (a one-shot query run per match) and destinations (terminal callbacks, later egress sinks) are separate components, composed by a *pipeline*: a tree of steps rooted at a standing query, executing a match by fanning out in parallel down the tree. That design lives in `docs/domains/egress.md` (issue #189); the MVP builds none of it. When it lands, `register_standing_query/2` keeps exactly this detection-only shape — the pipeline is a separate public API taking a whole-pipeline map, so the standing query never grows enrichment or output keys again.
 
 ---
 
@@ -843,7 +832,7 @@ StreamingGraph.Testing.wait_for_quiescence(graph_id, timeout_in_milliseconds \\ 
 
 - A `row` is a map of column name to Cypher value (section 9.1); a node value is its 16-byte node id.
 - `parameters` is a map of `String.t() => term()`. `options` are the `Cypher` injection options (`:parser`, `:normalizer`, `:catalog`).
-- `definition` is the map shown in section 11.2. A malformed definition (an unknown mode, a missing name, or an output without a destination) returns `{:error, {:invalid_definition, description}}`.
+- `definition` is the map shown in section 11.2: `:name`, `:query`, and `:mode` (`:distinct_id`). A malformed definition (an unknown mode, a missing name, or an unknown key) returns `{:error, {:invalid_definition, description}}`.
 - `source` is an ingest strategy struct (section 11.1), e.g. `%StreamingGraph.Ingest.NDJSONFile{path: path}`.
 - The application supervision tree starts only the shared `StreamingGraph.Graphs` registry and the optional parser port; hosts start graphs with `StreamingGraph.start_graph/1` or a `StreamingGraph.Graph.Supervisor` child (section 5.2).
 - Every graph-scoped entry point takes the graph id as its first argument.
@@ -869,9 +858,6 @@ lib/streaming_graph/standing_query/evaluator.ex   evaluate_subpattern/3, build_n
 lib/streaming_graph/standing_query/manager.ex
 lib/streaming_graph/standing_query/registry.ex
 lib/streaming_graph/standing_query/patterns.ex hand-built patterns for tests
-lib/streaming_graph/standing_query/enrichment.ex  run one enrichment plan per match (M6, section 11.2)
-lib/streaming_graph/standing_query/output.ex   per-match delivery to destinations (M6, section 11.2)
-lib/streaming_graph/task_supervisor.ex         per-graph delivery-task supervisor (M6, section 5)
 lib/streaming_graph/cypher.ex                  parse, validate, parse_and_lower_standing_query/2, parse_and_lower_one_shot_query/2 (M6), default catalog
 lib/streaming_graph/cypher/parser.ex           Cypher.Parser behaviour
 lib/streaming_graph/cypher/parser/decypher_port.ex   Port adapter for tools/cypher_ast_port
@@ -912,7 +898,7 @@ LICENSE                                        MIT
 - Expression lowering: one test per construct in section 10.2 asserting the `Expression` struct, and one per rejected construct.
 - Values: `stream_data` property tests for every rule in section 7.
 - Lowering: the standing-query lowering produces the exfiltration tree of section 8.2, and the one-shot lowering produces the exact plans for the three one-shot queries of section 10.2.
-- Executor, ingest, and outputs: one test per rule in sections 9, 11.1, and 11.2 (anchor, scan, expand, cycle check, filter placement, write batching, order independence, malformed lines, enrichment, callback isolation).
+- Executor, ingest, and standing queries: one test per rule in sections 9, 11.1, and 11.2 (anchor, scan, expand, cycle check, filter placement, write batching, order independence, malformed lines, detection-only registration).
 - Standing-query validation: each unsupported construct returns the documented error.
 
 ### 14.2 Correctness oracle for standing queries
@@ -938,7 +924,7 @@ The published sample data is the primary end-to-end acceptance fixture, but it i
 
 The default suite gets its records from the committed NDJSON fixtures under `test/fixtures/apt_detection/` (`endpoint.ndjson`, `network.ndjson`), which replay deterministically. The generator `StreamingGraph.Testing.SyntheticAptRecords` (test/support) produces varied endpoint and network records in that shape (a random seed per run, optional `seed:` for reproduction), guarantees one planted exfiltration sequence plus near-misses, and renders NDJSON; determinism comes from the committed fixture files, not the generator. Regenerate the fixtures explicitly with `mix test --only regenerate_fixtures` (or `mix fixtures`, which regenerates and then runs the suite against the new fixtures). `SyntheticAptData` (write operations) stays for the M3 and M4 tests.
 
-Assertions: exactly one match (for the synthetic data, the planted file); the enrichment output contains the expected `NEXT` edges and a URL string. Run the same assertion against the fetched published sample data (`@tag :external_data`, excluded by default, needs network) and expect exactly one match.
+Assertions: exactly one match (for the synthetic data, the planted file). The enrichment-and-delivery assertions (`NEXT` edges and a URL string, delivered to a destination) land with pipeline composition (section 11.2, `docs/domains/egress.md`). Run the same exactly-one-match assertion against the fetched published sample data (`@tag :external_data`, excluded by default, needs network) and expect exactly one match.
 
 ### 14.4 Parser conformance
 
@@ -968,7 +954,7 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 
 **M6. One-shot executor and ingest.** The MVP acceptance in section 2.3 passes end to end from Cypher text. It lands as small steps, one pull request each; the design is in sections 7, 9, 10, and 11.
 
-- **M6.1. Spec.** This document extended for one-shot plans, values, ingest, and outputs.
+- **M6.1. Spec.** This document extended for one-shot plans, values, ingest, and standing queries.
 - **M6.2. Expression IR and lowering.** `Cypher.Expression` structs and `Normalizer.Decypher.Expression`. *Done when:* every tier-0 expression construct lowers to the documented struct and each rejected construct returns `kind: :unsupported`.
 - **M6.3. Values, functions, evaluator.** `Cypher.Values`, `Cypher.Functions`, `OneShot.Expression`, and the `idFrom` catalog arity. *Done when:* the property tests for section 7 pass and the enrichment query's `url` expression evaluates against a hand-built binding.
 - **M6.4. Shared pattern lowering.** Path, node, and relationship lowering moved into `Normalizer.Decypher.Pattern` with no behavior change. *Done when:* the existing standing-query tests pass unchanged.
@@ -977,7 +963,7 @@ A manual, uncommitted script may run a locally installed Quine against the same 
 - **M6.7. Executor read path.** Anchor, expand, filter, and project steps, and `run_query/4`. *Done when:* queries against a hand-written graph return the expected rows and scans warn.
 - **M6.8. Executor write path.** `anchor`, `filter`, the write steps, and `NodeRouter.apply_edge/2`. *Done when:* one record of each ingest query builds the expected graph and a second run changes nothing.
 - **M6.9. Ingest.** `ingest_records/4` with the `NDJSONFile` strategy. *Done when:* shuffled and duplicated lines produce the same graph, malformed lines are counted, and the query is lowered once per call.
-- **M6.10. Outputs with enrichment.** `register_standing_query(graph_id, definition)`, `StandingQuery.Output`, and the graph's `TaskSupervisor`. *Done when:* a match runs the enrichment query and delivers its rows outside the manager process, and callback errors are isolated.
+- **M6.10. Decoupled standing queries.** `register_standing_query(graph_id, definition)` takes a detection-only definition — `:name`, `:query`, `:mode`; no enrichment, no outputs. *Done when:* a registered standing query records exactly the matches its pattern satisfies, a malformed or unknown-key definition is rejected, and the composition design (pipelines: enrichment and destination steps, parallel execution) is specified in `docs/domains/egress.md` for the next milestone.
 - **M6.11. Acceptance from Cypher text.** Synthetic NDJSON records and the section 2.3 test in the default suite.
 - **M6.12. Published sample data (deferred).** Optional local/manual validation against the published APT sample data; no default-suite download and no committed sample data.
 
@@ -994,7 +980,7 @@ graph LR
   r --> x["M6.7 executor read path"]
   w --> y["M6.8 executor write path"]
   y --> i["M6.9 ingest"]
-  i --> o["M6.10 outputs + enrichment"]
+  i --> o["M6.10 decoupled standing queries"]
   x --> o
   o --> a["M6.11 acceptance from Cypher"]
   a --> f["M6.12 sample data (deferrable)"]
@@ -1018,7 +1004,7 @@ graph LR
 10. **Scans are expensive.** A scan visits every live node on each execution, so an unanchored variable costs work proportional to the graph. Ingest queries anchor every variable; ad hoc queries should too.
 11. **Reads can create empty nodes.** Reading a node that was never written starts an empty node process for it, the same effect as the snapshot loop in GitHub #69. A query does this whenever it reads an anchored node that does not exist yet, for example `MATCH (n) WHERE id(n) = idFrom("process", 1) RETURN n.pid`. A scan does not, because it visits only live nodes. Empty node processes hold no data but stay registered until they exit. The mirror image is a scan's blind spot (GitHub #96): an id that should logically exist — a future record will write to it, but nothing has reified it yet — is invisible to a scan until a node process exists. For the MVP a scan covers the reified nodes the registry knows; extending scans to un-reified ids is future work.
 12. **Ingest completion.** `ingest_records/4` returns when the records' writes are applied, but standing-query cascades are only observable through the global in-flight counter. Batch-scoped completion (sg-3gj) replaces that counter later; the ingest API shape does not depend on it.
-13. **Enrichment IR.** The enrichment task reuses the executor's step vocabulary (anchors, expands, filters, projections, section 9.3) and the shared `Expression` IR, but it is a single fan-out read from the matched node, not a general query execution. Settled in sg-zhn.10: the enrichment query lowers once into an `OneShot.Plan`, and the output task runs it through `OneShot.Executor.run/3` (the same mechanism as any other one-shot query, including `CREATE` and projections).
+13. **Enrichment IR.** The enrichment query is expected to reuse the executor's step vocabulary (anchors, expands, filters, projections, section 9.3) and the shared `Expression` IR, run per match as a single fan-out read from the matched node. Deferred to the pipeline milestone with the rest of composition (section 11.2, `docs/domains/egress.md`): the working expectation is that the query lowers once into an `OneShot.Plan` and runs through `OneShot.Executor.run/3` — the same mechanism as any other one-shot query, including `CREATE` and projections — but that is decided when the pipeline execution design lands.
 
 ---
 

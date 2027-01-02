@@ -6,7 +6,6 @@ defmodule StreamingGraph.Graph.Supervisor do
 
       StreamingGraph.NodeRegistry             (:via-named GenServer owning one ETS node table)
       StreamingGraph.NodeSupervisor           (dynamic supervisor for the graph's nodes)
-      StreamingGraph.TaskSupervisor           (per-graph dynamic supervisor for delivery tasks)
       StreamingGraph.StandingQuery.Registry   (unnamed public ETS table per graph)
       StreamingGraph.StandingQuery.Manager    (GenServer per graph)
       StreamingGraph.InFlightCounter          (:atomics ref per graph)
@@ -33,7 +32,6 @@ defmodule StreamingGraph.Graph.Supervisor do
   alias StreamingGraph.NodeSupervisor
   alias StreamingGraph.StandingQuery.Manager, as: StandingQueryManager
   alias StreamingGraph.StandingQuery.Registry, as: StandingQueryRegistry
-  alias StreamingGraph.TaskSupervisor
 
   @doc "Returns the child id this graph supervisor uses under the application supervisor."
   @spec child_id(Graphs.graph_id()) :: {__MODULE__, Graphs.graph_id()}
@@ -65,7 +63,6 @@ defmodule StreamingGraph.Graph.Supervisor do
     [
       {NodeRegistry, graph_id},
       {NodeSupervisor, graph_id},
-      {TaskSupervisor, graph_id},
       {StandingQueryRegistry, graph_id},
       {StandingQueryManager, graph_id},
       {InFlightCounter, graph_id}

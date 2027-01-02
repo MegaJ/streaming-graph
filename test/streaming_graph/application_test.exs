@@ -30,13 +30,10 @@ defmodule StreamingGraph.ApplicationTest do
     assert supervisor_pid == Process.whereis(StreamingGraph.Supervisor)
   end
 
-  test "the graph's task supervisor registers under {graph_id, :task_supervisor}" do
-    supervisor_pid = StreamingGraph.Graphs.fetch_component(@graph_id, :task_supervisor)
-
-    assert Process.alive?(supervisor_pid)
-    assert DynamicSupervisor.which_children(supervisor_pid) == []
-
-    # Delivery tasks are per graph: no shared, atom-named task supervisor exists.
+  test "the graph supervisor starts no task supervisor" do
+    # Delivery machinery is not part of the MVP: a graph starts no delivery
+    # task supervisor, and no shared atom-named one exists anywhere.
+    assert :error == StreamingGraph.Graphs.component(@graph_id, :task_supervisor)
     refute Process.whereis(StreamingGraph.TaskSupervisor)
   end
 

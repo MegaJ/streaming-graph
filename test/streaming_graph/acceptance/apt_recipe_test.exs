@@ -1,25 +1,21 @@
-defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
+defmodule StreamingGraph.StandingQueryDetectionAcceptanceTest do
   use ExUnit.Case, async: true
 
-  import ExUnit.CaptureLog
-
-  alias StreamingGraph.Graphs
   alias StreamingGraph.Ingest.NDJSONFile
   alias StreamingGraph.NodeId
-  alias StreamingGraph.NodeRouter
   alias StreamingGraph.StandingQuery.Manager
   alias StreamingGraph.Testing
   alias StreamingGraph.Testing.PrivateGraph
   alias StreamingGraph.Testing.SyntheticAptRecords
   alias StreamingGraph.Testing.Tier0Queries
 
-  @graph_id PrivateGraph.unique_id("standing-query-output-acceptance-test")
+  @graph_id PrivateGraph.unique_id("standing-query-detection-acceptance-test")
   @standing_query_name "exfiltration-detection"
   @planted_file "/tmp/miscellaneous.data"
 
   # The fixture builds the graph the way users do — records through the
-  # ingest pipeline — so the acceptance test exercises ingest, the standing
-  # query, and enrichment end to end.
+  # ingest pipeline — so the acceptance test exercises ingest and the
+  # standing query end to end.
   @ingest_query Tier0Queries.endpoint_ingest_query()
 
   @standing_query ~S"""
@@ -30,40 +26,17 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
   RETURN DISTINCT id(file) AS fileId
   """
 
-  @enrichment_query ~S"""
-  MATCH (writer)-[:EVENT]->(write_event)-[:EVENT]->(file)<-[:EVENT]-(read_event)<-[:EVENT]-(process),
-        (file)<-[:EVENT]-(delete_event)<-[:EVENT]-(process)-[:EVENT]->(send_event)-[:EVENT]->(destination)
-  WHERE id(file) = $that.fileId
-    AND write_event.type = "WRITE" AND read_event.type = "READ"
-    AND delete_event.type = "DELETE" AND send_event.type = "SEND"
-    AND write_event.time < read_event.time
-    AND read_event.time < delete_event.time
-    AND read_event.time < send_event.time
-  CREATE (write_event)-[:NEXT]->(read_event)-[:NEXT]->(send_event)-[:NEXT]->(delete_event)
-  WITH file, process, destination, writer,
-       "http://localhost/#" + `text.urlencode`("id(file)='" + strId(file) + "'") AS url
-  RETURN url, id(writer) AS writerId, id(destination) AS destinationId
-  """
-
   setup do
     :ok = PrivateGraph.start!(@graph_id)
   end
 
-  test "delivers one url row and creates the NEXT edges" do
-    test_pid = self()
+  test "records exactly one match for the file node" do
     node_ids = ingest_exfiltration_records()
 
     definition = %{
       name: @standing_query_name,
       query: @standing_query,
-      mode: :distinct_id,
-      enrichment_query: @enrichment_query,
-      outputs: [
-        %{
-          name: "stolen-data",
-          destination: {:callback, fn row -> send(test_pid, {:delivered, row}) end}
-        }
-      ]
+      mode: :distinct_id
     }
 
     assert {:ok, @standing_query_name} =
@@ -71,92 +44,22 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
 
     assert :ok = Testing.wait_for_quiescence(@graph_id, 5_000)
 
-    # wait_for_quiescence/1 is the barrier for delivery: by the time it
-    # returns, the destination callback has already run.
-    #
-    # The writer and the destination node never appear in the standing
-    # query's own match (`fileId` only) — asserting their ids here proves the
-    # enrichment expands the match to nodes the standing query cannot see.
-    assert_received {:delivered,
-                     %{"url" => url, "writerId" => writer_id, "destinationId" => destination_id}}
-
-    assert writer_id == node_ids.writer
-    assert destination_id == node_ids.destination
-    assert String.starts_with?(url, "http://localhost/#")
-    refute_received {:delivered, _other_row}
-
-    assert Manager.matches(@graph_id, @standing_query_name) == [
-             %{"fileId" => node_ids.file}
-           ]
-
-    assert next_neighbors(node_ids.write_event, :outgoing) == MapSet.new([node_ids.read_event])
-    assert next_neighbors(node_ids.read_event, :outgoing) == MapSet.new([node_ids.send_event])
-    assert next_neighbors(node_ids.send_event, :outgoing) == MapSet.new([node_ids.delete_event])
-  end
-
-  test "a raising destination callback neither crashes the manager nor stops other outputs" do
-    test_pid = self()
-    node_ids = ingest_exfiltration_records()
-
-    definition = %{
-      name: @standing_query_name,
-      query: @standing_query,
-      mode: :distinct_id,
-      enrichment_query: @enrichment_query,
-      outputs: [
-        %{
-          name: "raising-output",
-          destination: {:callback, fn _row -> raise "destination boom" end}
-        },
-        %{
-          name: "healthy-output",
-          destination: {:callback, fn row -> send(test_pid, {:healthy, row}) end}
-        }
-      ]
-    }
-
-    log =
-      capture_log(fn ->
-        assert {:ok, @standing_query_name} =
-                 StreamingGraph.register_standing_query(@graph_id, definition)
-
-        assert :ok = Testing.wait_for_quiescence(@graph_id, 5_000)
-
-        manager_pid = Graphs.fetch_context(@graph_id).standing_query_manager
-        assert Process.alive?(manager_pid)
-      end)
-
-    assert_received {:healthy,
-                     %{"url" => url, "writerId" => writer_id, "destinationId" => destination_id}}
-
-    assert writer_id == node_ids.writer
-    assert destination_id == node_ids.destination
-    assert String.starts_with?(url, "http://localhost/#")
-    assert log =~ "raising-output"
-    assert log =~ "destination boom"
-
+    # Detection only: the standing query records the match, and nothing is
+    # delivered anywhere. Enrichment and destinations arrive with pipelines
+    # (docs/domains/egress.md, issue #189).
     assert Manager.matches(@graph_id, @standing_query_name) == [
              %{"fileId" => node_ids.file}
            ]
   end
 
-  test "a planted sequence with inverted event times matches but delivers no enrichment rows" do
-    test_pid = self()
-
+  test "a planted sequence with inverted event times still matches" do
     node_ids =
       ingest_exfiltration_records(%{write: 30, read: 20, delete: 40, send: 50})
 
     definition = %{
       name: @standing_query_name,
       query: @standing_query,
-      mode: :distinct_id,
-      enrichment_query: @enrichment_query,
-      outputs: [
-        %{
-          name: "stolen-data",
-          destination: {:callback, fn row -> send(test_pid, {:delivered, row}) end}
-        }
-      ]
+      mode: :distinct_id
     }
 
     assert {:ok, @standing_query_name} =
@@ -164,11 +67,12 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
 
     assert :ok = Testing.wait_for_quiescence(@graph_id, 5_000)
 
+    # The standing query's pattern does not constrain event times, so the
+    # inverted sequence still satisfies it. Filtering by time is the
+    # enrichment's job — a pipeline concern, not a detection concern.
     assert Manager.matches(@graph_id, @standing_query_name) == [
              %{"fileId" => node_ids.file}
            ]
-
-    refute_received {:delivered, _row}
   end
 
   # Ingests the planted exfiltration sequence through the section 10.2
@@ -221,17 +125,7 @@ defmodule StreamingGraph.StandingQueryOutputAcceptanceTest do
       write_event: NodeId.from_values(["endpoint_event", records.write]),
       read_event: NodeId.from_values(["endpoint_event", records.read]),
       delete_event: NodeId.from_values(["endpoint_event", records.delete]),
-      send_event: NodeId.from_values(["endpoint_event", records.send]),
-      writer: NodeId.from_values(["process", records.write["pid"]]),
-      destination: NodeId.from_values(["object", records.send["object"]])
+      send_event: NodeId.from_values(["endpoint_event", records.send])
     }
-  end
-
-  defp next_neighbors(node_id, direction) do
-    snapshot = NodeRouter.get_node_snapshot(@graph_id, node_id)
-
-    for {^direction, "NEXT", neighbor_id} <- snapshot.half_edges,
-        into: MapSet.new(),
-        do: neighbor_id
   end
 end

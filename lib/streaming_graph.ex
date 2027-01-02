@@ -15,8 +15,7 @@ defmodule StreamingGraph do
 
   The module also exposes `run_query/4`, the one-shot Cypher entry point,
   `ingest_records/4` (record ingest through a source strategy), and
-  `register_standing_query/2` (standing queries with outputs; the
-  single-argument form reads the graph id from the definition).
+  `register_standing_query/2` (detection-only standing queries).
   """
 
   alias StreamingGraph.Cypher
@@ -26,27 +25,15 @@ defmodule StreamingGraph do
   alias StreamingGraph.OneShot.Executor
   alias StreamingGraph.StandingQuery
   alias StreamingGraph.StandingQuery.Manager
-  alias StreamingGraph.StandingQuery.Output
-
-  @default_parameter_name "that"
 
   @typedoc "One result row: output column name to Cypher value."
   @type row :: Executor.row()
-
-  @typedoc "One output definition inside a standing-query definition map."
-  @type standing_query_output_definition :: %{
-          required(:name) => String.t(),
-          required(:destination) => Output.destination()
-        }
 
   @typedoc "A standing-query definition map (docs/ARCHITECTURE.md section 11.2)."
   @type standing_query_definition :: %{
           required(:name) => String.t(),
           required(:query) => String.t(),
-          required(:mode) => :distinct_id,
-          required(:outputs) => [standing_query_output_definition()],
-          optional(:enrichment_query) => String.t() | nil,
-          optional(:parameter_name) => String.t()
+          required(:mode) => :distinct_id
         }
 
   @typedoc "The result of registering a standing query."
@@ -83,14 +70,16 @@ defmodule StreamingGraph do
     do: {:error, Error.new(:semantic, "parameters must be a map")}
 
   @doc """
-  Registers a standing query in `graph_id` with its outputs and returns its
-  id (`definition.name`).
+  Registers a detection-only standing query in `graph_id` and returns its id
+  (`definition.name`).
 
-  The definition is a map with `:name`, `:query`, `:mode` (`:distinct_id`),
-  an optional `:enrichment_query` and `:parameter_name` (default `"that"`),
-  and `:outputs`. Each output needs a `:name` and a `:destination` of the
-  form `{:callback, fun}`. The standing query and its enrichment query are
-  lowered once at registration.
+  The definition is a map with `:name`, `:query`, and `:mode` (only
+  `:distinct_id` today). The standing query is a standalone component: it
+  watches the graph and records matches, and it forces neither an enrichment
+  nor a destination to exist. Composition — running an enrichment query per
+  match and delivering rows to destinations, organized as a pipeline rooted
+  at a standing query — is specified in `docs/domains/egress.md` (issue #189)
+  and is not built yet.
 
   A malformed definition returns `{:error, {:invalid_definition, description}}`;
   a query that cannot be parsed or lowered returns its
@@ -100,23 +89,8 @@ defmodule StreamingGraph do
           register_standing_query_result()
   def register_standing_query(graph_id, definition) when is_binary(graph_id) do
     with {:ok, validated} <- validate_standing_query_definition(definition),
-         {:ok, standing_query} <- lower_standing_query(validated),
-         {:ok, enrichment_plan} <- lower_enrichment_plan(validated.enrichment_query),
-         {:ok, outputs} <- lower_outputs(validated.outputs) do
-      on_match = fn match ->
-        Output.deliver_match(
-          graph_id,
-          standing_query.standing_query_id,
-          %{
-            enrichment_plan: enrichment_plan,
-            parameter_name: validated.parameter_name,
-            outputs: outputs
-          },
-          match
-        )
-      end
-
-      Manager.register(graph_id, standing_query, on_match: on_match)
+         {:ok, standing_query} <- lower_standing_query(validated) do
+      Manager.register(graph_id, standing_query)
     end
   end
 
@@ -177,35 +151,37 @@ defmodule StreamingGraph do
   # Validates the standing-query definition shape before anything is lowered or
   # registered. Returns the normalized fields the lowering needs.
   @spec validate_standing_query_definition(term()) ::
-          {:ok,
-           %{
-             name: String.t(),
-             query: String.t(),
-             enrichment_query: String.t() | nil,
-             parameter_name: String.t(),
-             outputs: [map()]
-           }}
+          {:ok, %{name: String.t(), query: String.t()}}
           | {:error, {:invalid_definition, String.t()}}
   defp validate_standing_query_definition(definition) when is_map(definition) do
     with {:ok, :distinct_id} <- validate_standing_query_mode(definition),
          {:ok, name} <- validate_required_string(definition, :name),
          {:ok, query} <- validate_required_string(definition, :query),
-         {:ok, enrichment_query} <- validate_optional_string(definition, :enrichment_query),
-         {:ok, parameter_name} <- validate_optional_string(definition, :parameter_name),
-         {:ok, outputs} <- validate_outputs(definition) do
-      {:ok,
-       %{
-         name: name,
-         query: query,
-         enrichment_query: enrichment_query,
-         parameter_name: parameter_name || @default_parameter_name,
-         outputs: outputs
-       }}
+         :ok <- validate_known_keys(definition) do
+      {:ok, %{name: name, query: query}}
     end
   end
 
   defp validate_standing_query_definition(_definition) do
     {:error, {:invalid_definition, "definition must be a map"}}
+  end
+
+  # The detection-only definition takes exactly name, query, and mode. Unknown
+  # keys — outputs or enrichment options from the pre-decoupling shape, or
+  # typos — must fail loudly instead of being silently ignored: a silently
+  # dropped destination would look like a working registration.
+  @spec validate_known_keys(map()) :: :ok | {:error, {:invalid_definition, String.t()}}
+  defp validate_known_keys(definition) do
+    extra_keys = Map.keys(definition) -- [:name, :query, :mode]
+
+    if extra_keys == [] do
+      :ok
+    else
+      {:error,
+       {:invalid_definition,
+        "unknown definition keys #{inspect(Enum.sort(extra_keys))} " <>
+          "(only :name, :query, and :mode are accepted)"}}
+    end
   end
 
   @spec validate_standing_query_mode(map()) ::
@@ -232,74 +208,9 @@ defmodule StreamingGraph do
     end
   end
 
-  @spec validate_outputs(map()) ::
-          {:ok, [map()]} | {:error, {:invalid_definition, String.t()}}
-  defp validate_outputs(%{outputs: outputs}) when is_list(outputs) do
-    outputs
-    |> Enum.with_index(1)
-    |> Enum.reduce_while({:ok, []}, fn {output, index}, {:ok, validated} ->
-      case validate_output(output, index) do
-        {:ok, valid_output} -> {:cont, {:ok, [valid_output | validated]}}
-        {:error, _reason} = error -> {:halt, error}
-      end
-    end)
-    |> reverse_ok()
-  end
-
-  defp validate_outputs(_definition) do
-    {:error, {:invalid_definition, "outputs must be a list"}}
-  end
-
-  @spec validate_output(term(), pos_integer()) ::
-          {:ok, map()} | {:error, {:invalid_definition, String.t()}}
-  defp validate_output(output, _index) when is_map(output) do
-    with {:ok, name} <- validate_required_string(output, :name),
-         {:ok, destination} <- validate_destination(output, name) do
-      {:ok, %{name: name, destination: destination}}
-    end
-  end
-
-  defp validate_output(_output, index) do
-    {:error, {:invalid_definition, "output #{index} must be a map"}}
-  end
-
-  @spec validate_destination(map(), String.t()) ::
-          {:ok, Output.destination()} | {:error, {:invalid_definition, String.t()}}
-  defp validate_destination(%{destination: {:callback, callback}}, _name)
-       when is_function(callback, 1) do
-    {:ok, {:callback, callback}}
-  end
-
-  defp validate_destination(_output, name) do
-    {:error,
-     {:invalid_definition,
-      "output #{inspect(name)} must have a destination of the form {:callback, fun}"}}
-  end
-
-  @spec validate_optional_string(map(), atom()) ::
-          {:ok, String.t() | nil} | {:error, {:invalid_definition, String.t()}}
-  # Enrichment is per standing query: one compiled enrichment plan delivers
-  # its rows to every output destination (docs/domains/egress.md, PR #189).
-  defp validate_optional_string(definition, key) do
-    case Map.get(definition, key) do
-      nil ->
-        {:ok, nil}
-
-      value when is_binary(value) ->
-        if String.trim(value) == "" do
-          {:error, {:invalid_definition, "#{key} must be a non-empty string"}}
-        else
-          {:ok, value}
-        end
-
-      _value ->
-        {:error, {:invalid_definition, "#{key} must be a non-empty string"}}
-    end
-  end
-
   # Lowers the standing query once, naming it with the definition's name so the
   # standing_query_id is stable and readable.
-  @spec lower_standing_query(%{name: String.t(), query: String.t(), outputs: [map()]}) ::
+  @spec lower_standing_query(%{name: String.t(), query: String.t()}) ::
           {:ok, StandingQuery.t()} | {:error, Error.t()}
   defp lower_standing_query(%{name: name, query: query}) do
     Cypher.parse_and_lower_standing_query(query,
@@ -307,30 +218,4 @@ defmodule StreamingGraph do
       standing_query_id: name
     )
   end
-
-  # Outputs are pure data now: they carry only an egress point, so there is
-  # nothing left to lower per output (the enrichment plan is lowered once per
-  # standing query).
-  @spec lower_outputs([map()]) :: {:ok, [Output.t()]}
-  defp lower_outputs(outputs) do
-    {:ok, Enum.map(outputs, &lower_output/1)}
-  end
-
-  @spec lower_output(map()) :: Output.t()
-  defp lower_output(%{name: name, destination: destination}) do
-    %Output{name: name, destination: destination}
-  end
-
-  @spec lower_enrichment_plan(String.t() | nil) ::
-          {:ok, StreamingGraph.OneShot.Plan.t() | nil} | {:error, Error.t()}
-  defp lower_enrichment_plan(nil), do: {:ok, nil}
-
-  defp lower_enrichment_plan(enrichment_query) do
-    Cypher.parse_and_lower_one_shot_query(enrichment_query, [])
-  end
-
-  @spec reverse_ok({:ok, [term()]} | {:error, term()}) ::
-          {:ok, [term()]} | {:error, term()}
-  defp reverse_ok({:ok, items}), do: {:ok, Enum.reverse(items)}
-  defp reverse_ok({:error, _reason} = error), do: error
 end
